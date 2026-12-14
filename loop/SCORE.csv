@@ -1,3 +1,4 @@
 run,date,commit,direction,dir,tests_pass,tests_total,designed_protocols,heldout_protocols,local_cells,local_ffs,ci_cells,ci_util_pct,ci_slack_ns,precheck,gl_test,note
 R000,2026-12-14,c8ad992,D0,src,3,3,0,0,153,27,,,,,,fixed UART TX baseline
 R001,2026-12-14,fec91a0,B0,bench,7,7,,,,,,,,,,SPI modes 0-3 models + pins lost-write fix; bench self-tests
+R002,2026-12-15,9aeea2d,B0,bench,12,12,,,,,,,,,,I2C slave/master + open-drain line models; bench self-tests

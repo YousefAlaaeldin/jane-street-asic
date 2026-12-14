@@ -26,3 +26,9 @@ gds action gives real numbers in about 20 to 40 minutes. Compare directions with
   model with a negative test showing a wrong configuration fails.
 - **C2 (R001). In cocotb, read-modify-write of a shared input bus loses writes within one timestep.** Several models
   driving bits of `ui_in` need a shared pending value (now in `bench/protocols/pins.py`).
+- **C3 (R002). Count a clock-qualified protocol's bits as "clocks begun", and allow framing events in the first
+  clock.** I2C START/STOP happen while SCL is high, during a clock a counter has already taken as bit 1 of the next
+  byte; the first I2C slave flagged every STOP as a bus error. A design's own I2C program meets the same off-by-one.
+- **C4 (R002). A check that a timing feature is present must use a value larger than the stimulus' own slack.**
+  A 6-clock I2C stretch was invisible to a hand waveform that already waited 10 clocks, so the check passed without
+  seeing it; 20 clocks made it bite.

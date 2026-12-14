@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R002 · 2026-12-15 00:10 · WORK · B0 benchmark
+**Hypothesis:** If I add an I2C slave model (open-drain lines, ACK/NACK, clock stretching, repeated START) plus a
+partner master to `bench/`, then bench self-tests grow from 7 to about 12, including negative tests that a wrong
+edge, a bus error and a master ignoring clock stretching all fail, because the SPI model's style carries over.
+**Did:** `bench/protocols/i2c.py`: `OpenDrainLine` (wired-AND of the design's pull, via `design_puller(out, oe)`,
+and the models' pulls; feeds the resolved level back to the design's input pin every clock), `I2cSlave`
+(register-pointer memory, event log, `stretch` clocks after every ACK, not after a NACK) and `I2cMaster` (partner,
+`honor_stretch=False` makes it a broken master). Five self-tests in `bench/selftest/test_models.py`. Updated
+`bench/README.md` and `bench/CHANGELOG.md`. No RTL change.
+**Measured:** bench self-tests 7/7 -> 12/12. `src/` tests 3/3 (rerun this run, unchanged). CI before push: R001
+test, docs and gds all green (gds 69 min); the LF-endings gds green (54 min); R000's gds still "in progress" after
+79 min, probably stuck, superseded by the later green runs.
+**Result:** worked, after one model bug. The first slave counted every rising SCL as a data bit and flagged any
+START/STOP with a non-zero count as a bus error, so every STOP and repeated START failed: those happen while SCL is
+high, during a clock already counted as bit 1 of the next byte. Now a START/STOP is legal at bit count 1 and an error
+from 2 on. Two test-side fixes: the hand waveform spends 10 clocks between an ACK and the next SCL rise, which hid a
+6-clock stretch (now 20); the broken-master test now captures the slave's error instead of letting it escape.
+The broken master fails as intended: the slave reports "STOP after 3 bits of a byte" and the master sees NACKs.
+**Lesson:** candidate C3: count a clock-qualified protocol's bits as "clocks begun", because framing events
+(START/STOP) happen inside a clock; a design's I2C program will meet the same off-by-one. Candidate C4: a check that a
+timing feature is present must use a value larger than the stimulus' own slack, or it passes without seeing it.
+**Inbox:** none open.
+**Next:** B0: write `loop/ci_metrics.py` to read cells, utilisation, slack, precheck and GL test from a finished gds
+run (R001's gds run 49367504772 is green), and record the D0 numbers. Known debts, for a later run: each
+`i2c_setup()` leaves its `OpenDrainLine.run()` tasks running until the test ends (harmless while every slave
+releases its pulls; add `stop()`), and `design_puller(out, oe)` has no test yet, so the first real design wired to
+it doubles as its test.
+
+---
+
 ## R001 · 2026-12-14 19:00 · WORK · B0 benchmark
 **Hypothesis:** If I add an SPI slave model plus a partner master to `bench/`, then the self-test suite grows from
 2 to about 6 passing tests and covers all 4 SPI modes, because the pin-callable style of the UART models carries over.
