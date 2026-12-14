@@ -11,3 +11,11 @@ test/sim_build
 test/__pycache__/
 test/results.xml
 test/gate_level_netlist.v
+loop/.build/
+loop/.lock
+test/.last_run.log
+**/.last_run.log
+**/sim_build/
+**/results.xml
+**/__pycache__/
+bench/selftest/*.fst

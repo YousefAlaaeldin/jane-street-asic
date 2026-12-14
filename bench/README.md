@@ -1,0 +1,35 @@
+# Benchmark
+
+The shared yardstick every direction is measured with. Protocol models live in `bench/protocols/` and talk to a design
+only through pin-access callables (`bench/protocols/pins.py`), so the same model works for any pin mapping and for the
+gate-level netlist. Model self-tests live in `bench/selftest/` (`bash loop/test.sh bench/selftest` in WSL).
+
+Rules (see `loop/GUARDRAILS.md`): the benchmark only grows, changes happen in review runs, and every change is logged
+in `CHANGELOG.md`.
+
+## Designed protocols (the chip is built with these in mind)
+
+| Protocol | Model | Status |
+|---|---|---|
+| UART TX side (design transmits) | `uart.UartSink` | done |
+| UART RX side (design receives) | `uart.UartSource` | done |
+| SPI master (design is master), modes 0-3 | SPI slave model | to do |
+| I2C master (design is master), ACK/NACK, clock stretching | I2C slave model | to do |
+
+## Held-out protocols (the flexibility score)
+
+These must be done later with **only a new program and a new testbench model, no RTL change** (GUARDRAILS rule 6).
+Directions must not add hardware aimed at one of these by name; they should come for free from general primitives.
+
+| Protocol | Why it is a good test | Model |
+|---|---|---|
+| 1-Wire (master) | open-drain, timed slots, reading a bit the slave drives | to do |
+| WS2812 / NeoPixel | pulse-width encoding with tight timing, no clock | to do |
+| PS/2 (device side) | device drives clock, open-drain, odd parity | to do |
+| NEC infrared | pulse-distance coding with long gaps | to do |
+| DMX512 | UART at 250 kbaud plus a long break and mark-after-break | to do |
+| SWD (host) | bidirectional data with turnaround on one pin | to do |
+| JTAG (host) | 4-wire state machine driving TMS/TDI, sampling TDO | to do |
+| Manchester-coded serial | clock recovery from data | to do |
+
+Stretch (may need assists, see D4): low-speed USB, 10BASE-T, CAN.

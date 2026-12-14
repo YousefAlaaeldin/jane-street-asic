@@ -36,6 +36,22 @@ The design is built on the [Tiny Tapeout IHP template](https://github.com/TinyTa
 - [test/test.py](test/test.py): cocotb tests with a software UART receiver
 - [src/config.json](src/config.json): `CLOCK_PERIOD` set to 16.6 ns (60 MHz)
 
+## The improvement loop
+
+A scheduled Claude task works on this repo every 4 hours, one small measured step at a time. To follow along and steer:
+
+| Read | What it tells you |
+|---|---|
+| [loop/STATUS.md](loop/STATUS.md) | One-screen dashboard: phase, current direction, scores, what's next, what needs you |
+| [loop/JOURNAL.md](loop/JOURNAL.md) | Every run: hypothesis, what changed, measurements, result, lesson |
+| [loop/LESSONS.md](loop/LESSONS.md) | Transferable principles learned so far, with evidence |
+| [loop/DIRECTIONS.md](loop/DIRECTIONS.md) | Architectures tried or planned, with budgets and exit criteria |
+| [loop/SCORE.csv](loop/SCORE.csv) | Every measurement over time |
+
+To steer it, write in [loop/INBOX.md](loop/INBOX.md); the next run handles that first. The rules it follows are
+[loop/PROTOCOL.md](loop/PROTOCOL.md) (it may refine these) and [loop/GUARDRAILS.md](loop/GUARDRAILS.md) (only you
+change these).
+
 ## Running the tests
 
 The tests run in WSL Ubuntu, which already has Icarus Verilog and make. Python 3.11 and cocotb live in `~/.venvs/tt`, and
