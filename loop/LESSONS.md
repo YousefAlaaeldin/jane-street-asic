@@ -21,4 +21,8 @@ gds action gives real numbers in about 20 to 40 minutes. Compare directions with
 
 ## Candidates (from work runs, to be judged in the next review)
 
-(none yet)
+- **C1 (R001). A protocol model that polls pins once per clock must sample the value held *before* the edge it sees,
+  and check it still holds at the edge.** Sampling after the edge let an SPI master with the wrong CPHA pass. Pair every
+  model with a negative test showing a wrong configuration fails.
+- **C2 (R001). In cocotb, read-modify-write of a shared input bus loses writes within one timestep.** Several models
+  driving bits of `ui_in` need a shared pending value (now in `bench/protocols/pins.py`).

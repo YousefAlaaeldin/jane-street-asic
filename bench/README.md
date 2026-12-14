@@ -13,7 +13,7 @@ in `CHANGELOG.md`.
 |---|---|---|
 | UART TX side (design transmits) | `uart.UartSink` | done |
 | UART RX side (design receives) | `uart.UartSource` | done |
-| SPI master (design is master), modes 0-3 | SPI slave model | to do |
+| SPI master (design is master), modes 0-3 | `spi.SpiSlave` (partner: `spi.SpiMaster`) | done |
 | I2C master (design is master), ACK/NACK, clock stretching | I2C slave model | to do |
 
 ## Held-out protocols (the flexibility score)
