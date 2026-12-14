@@ -1,0 +1,4 @@
+# Keep LF line endings on Windows too: the tests and scripts run in WSL bash and make.
+* text=auto eol=lf
+*.png binary
+*.gds binary
