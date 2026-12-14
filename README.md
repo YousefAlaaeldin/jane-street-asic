@@ -1,42 +1,84 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# Protocol Emulator ASIC
 
-- [Read the documentation for project](docs/info.md)
+My entry for the [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).
+The design is built on the [Tiny Tapeout IHP template](https://github.com/TinyTapeout/ttihp-verilog-template)
+(IHP 130nm CMOS5L, 8x4 tiles).
 
-## What is Tiny Tapeout?
+## Competition at a glance
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+| | |
+|---|---|
+| **Deadline** | **Jan 18, 2027, 11:59pm AoE** |
+| Goal | A chip that can be *reprogrammed* to speak protocols: UART, SPI, I2C first; USB low-speed, 10M Ethernet, JTAG, SWD, PS/2 and CAN are stretch goals |
+| Area | 8x4 tiles max (~1 mm², roughly 1K cells per tile) |
+| Pins | 8 in, 8 out, 8 bidirectional, plus clk and rst_n |
+| Clock | 60 MHz from the demo board (RP2350 120 MHz / 2) |
+| Prize | Jane Street fabricates about 4 favourite designs; winners get their chip on a demo board |
+| Judged on | Flexibility first (can it do protocols it was not designed for?), then protocols shown, novel features, design and verification method. The write-up weighs heavily |
+| Submit | Link to the public repo: RTL, tests, passing GDS and precheck, architecture and ISA docs, assembler or toolchain with example programs, verification write-up. The submission form appears on the blog page near the deadline |
+| Contact | asic-competition@janestreet.com |
+| Teammates | Tiny Tapeout Discord, competitions channel: https://discord.gg/rMmn8kXJng |
+| Updates sign-up (optional) | https://docs.google.com/forms/d/e/1FAIpQLSeF7fq756MegxZRQxotBwUJYZx-cL9MrGjxV0z4uD_J0sADxQ/viewform |
 
-To learn more and get started, visit https://tinytapeout.com.
+## Current state: milestone 1, a UART transmitter
 
-## Set up your Verilog project
+| Pin | Use |
+|---|---|
+| `ui_in[7:0]` | byte to send |
+| `uio_in[0]` | SEND: a rising edge starts a transmission |
+| `uo_out[0]` | UART TX, 115200 baud 8N1 |
+| `uo_out[1]` | BUSY |
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+- [src/project.v](src/project.v): top module `tt_um_yousefalaaeldin_protoemu`
+- [src/uart_tx.v](src/uart_tx.v): fixed-function UART transmitter
+- [test/test.py](test/test.py): cocotb tests with a software UART receiver
+- [src/config.json](src/config.json): `CLOCK_PERIOD` set to 16.6 ns (60 MHz)
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+## Running the tests
 
-## Enable GitHub actions to build the results page
+The tests run in WSL Ubuntu, which already has Icarus Verilog and make. Python 3.11 and cocotb live in `~/.venvs/tt`, and
+`~/jsasic` is a symlink to this folder (make breaks on the space in `R projects`).
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+```powershell
+wsl -d Ubuntu -- bash -lc "source ~/.venvs/tt/bin/activate && cd ~/jsasic/test && make clean && make"
+```
 
-## Resources
+Open `test/tb.fst` in GTKWave or Surfer to see the waveforms. GitHub Actions runs the same tests on every push.
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
+## Plan
 
-## What next?
+1. ~~UART TX on a pin~~ (done, tests pass)
+2. Put it on GitHub and get the `gds` action (synthesis, place and route, precheck) green, to learn the real area and timing
+3. Replace the fixed UART with a small programmable engine: instructions to set and read pins, wait N cycles,
+   wait for a pin level, shift in and out, jump and loop (in the style of RP2040 PIO and TI PRU)
+4. A program loader: the demo board's RP2350 writes programs into the chip
+5. An assembler (Python) and example programs: UART TX and RX, SPI master, I2C master
+6. Verification: cocotb tests per protocol, then gate-level simulation (`make GATES=yes`), plus formal or random tests if time allows
+7. Stretch: several engines in parallel, low-speed USB, more protocols
+8. Write-up: architecture, instruction set, verification approach
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+## Putting it on GitHub
+
+The folder is a shallow git clone of the Tiny Tapeout template (remote `template`). Run git from Windows
+(PowerShell or Git Bash), not from WSL: WSL's git sees every file as changed because of line endings and file modes.
+To publish it (it can stay private until you submit):
+
+```powershell
+git fetch --unshallow template
+```
+
+```powershell
+git add -A
+```
+
+```powershell
+git commit -m "Milestone 1: UART transmitter"
+```
+
+```powershell
+gh repo create jane-street-asic --private --source . --remote origin --push
+```
+
+Then, in the repo's settings, enable GitHub Pages with "GitHub Actions" as the source so the `docs` and `gds` actions can publish their results.
