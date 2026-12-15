@@ -12,6 +12,9 @@ If a rule here seems wrong, the loop writes that in STATUS.md under "Questions f
 4. **No history rewriting.** No force-push, no rebase of pushed commits, no deleting branches or tags.
 5. **Benchmark changes only in review runs, and only additions.** Each change is logged in `bench/CHANGELOG.md`
    with the reason. The loop must not raise its score by editing what the score measures.
+   *Exception, confirmed by Yousef on 2026-12-15:* while B0 (the first build of the benchmark) is still active, work
+   runs may add to the benchmark, logged in `bench/CHANGELOG.md` as usual. Once B0 is marked done in DIRECTIONS.md,
+   the review-only rule applies.
 6. **Held-out protocols count only with zero RTL change.** A held-out protocol passes only if it was done with a new
    program and a new testbench model, and `git diff <isa-freeze-tag> -- <rtl dir>` is empty.
 

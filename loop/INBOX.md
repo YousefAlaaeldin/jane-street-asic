@@ -9,7 +9,8 @@ directly from your PC).
 
 ## Open
 
-(none yet)
+- 2026-12-15, answering the STATUS question about GUARDRAILS rule 5: yes, work runs may add to the benchmark during
+  B0 only. Rule 5 now says so. After B0 is done, benchmark changes are review-only again.
 
 ## Addressed
 
