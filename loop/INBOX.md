@@ -9,7 +9,9 @@ directly from your PC).
 
 ## Open
 
-(none)
+- 2026-12-15, answering the STATUS question about tile count: keep 8x4 as a deliberate budget. Every winner gets a
+  full 8x4 slot anyway, so shrinking saves nothing. Spend the area on flexibility (more engines, bigger program
+  memory, useful assists), but keep watching gds build time and routing risk as the design grows.
 
 ## Addressed
 
