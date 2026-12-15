@@ -26,7 +26,7 @@ class OpenDrainLine:
     pullers:   callables returning 1 while that party pulls the line low (e.g. the design's output enable with a
                0 output; see `design_puller`).
     observers: setters that receive the resolved level (e.g. in_bit(dut, "uio_in", k) for the design's input).
-    Models pull the line directly with `pull(owner, low)`. Call `start()` (or run `run()`) so that changes made by
+    Models pull the line directly with `pull(owner, low)`. Run `run()` (e.g. cocotb.start_soon(line.run()); end it with `stop()`) so that changes made by
     the design reach the observers every clock.
     """
 
@@ -35,6 +35,11 @@ class OpenDrainLine:
         self.pullers = list(pullers)
         self.observers = list(observers)
         self._models: dict[str, int] = {}
+        self._stopped = False
+
+    def stop(self) -> None:
+        """End run() at its next clock, so a finished test leaves no task driving the observers."""
+        self._stopped = True
 
     def level(self) -> int:
         if any(self._models.values()):
@@ -51,7 +56,7 @@ class OpenDrainLine:
             obs(v)
 
     async def run(self) -> None:
-        while True:
+        while not self._stopped:
             self._push()
             await FallingEdge(self.clk)
 

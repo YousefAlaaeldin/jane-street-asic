@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R004 · 2026-12-15 20:07 · INBOX + WORK · B0 benchmark
+**Hypothesis:** If I write a 1-Wire device model that judges every slot by its low-pulse width (with forbidden bands
+between write-1, write-0 and reset), plus a parametrised partner master, then bench self-tests grow from 12 to about
+18 and the first held-out protocol has a model whose negative tests each fail for the stated reason, because the
+open-drain line and the once-per-clock sampling style from I2C carry over.
+**Did:** `bench/protocols/onewire.py`: `OneWireSlave` (64-bit ROM with CRC-8, 8-byte scratchpad; Read, Skip, Match
+and Search ROM; Write and Read Scratchpad; logical layer is a generator that yields "receive a bit" or "send a bit",
+under a slot layer that checks timing), `OneWireMaster` (all timings are parameters; Maxim search over many devices),
+`crc8`, `make_rom`. Timing in standard-speed microseconds times `us` clocks per microsecond. Added
+`OpenDrainLine.stop()` (R002 debt) and used it in the new tests. Six self-tests in `bench/selftest/test_models.py`.
+Updated `bench/README.md`, `bench/CHANGELOG.md`. Recorded the R003 commit's gds run. No RTL change.
+**Measured:** bench self-tests 12/12 -> 18/18 (about 11 s of wall time, 1-Wire is 10 s of it). `src/` tests 3/3.
+CI gds for e95208e (run 49426665208): 278 cells, 0.339 %, setup slack 11.379 ns, precheck 10/10, GL 3/3 (same as
+R003, as expected with no RTL change). Negative tests: write-0 of 30 us -> "ambiguous", 300 us reset -> "neither a
+slot nor a reset", slot 100 us after reset -> "presence window", 40 us slots -> "apart", read slot held 20 us ->
+"held a read slot", 1 clock of recovery -> "recovery"; a master sampling at 20 us reads FF x 8 instead of the ROM.
+Hand waveform: presence starts 30 us after a 480 us reset and lasts 120 us (within 3 clocks); the slave holds a 0
+bit 15 us after the master's edge and leaves a 1 alone.
+**Result:** worked, after four fixes found by the tests. (1) The recovery check fired on the very first fall because
+"last rise" started at cycle 0. (2) A check that the master did not pull during the presence pulse was unsound with
+several devices: one device's presence ending while another's still holds the line looks the same. Removed; a master
+talking in the presence window is still caught by the 480 us rule on its next slot. (3) With several devices, a
+device sending 1 sees another's 0 end one clock later or not depending on task order, so the read-slot limit has one
+clock of slack (`t <= hold`), and all devices on one line are assumed to share `hold_us`. (4) Test side: the hand
+trace has to skip the tail of its own reset pulse, and the recovery case needs a real 1-clock gap (a gap of 0 merges
+two slots into one long pulse, which fails for a different reason).
+**Lesson:** candidate C6: on a shared open-drain line a model cannot tell who is pulling, so every check must be
+phrased as something visible on the wire (pulse widths, gaps), not as "the master did X". The one check that broke
+this rule failed as soon as a second device joined the line.
+**Inbox:** the GUARDRAILS rule 5 note (benchmark additions allowed in work runs during B0): understood and applied;
+moved to Addressed.
+**Next:** B0: model for the second held-out protocol, WS2812 (the design drives pulse widths with no clock; the model
+decodes 24-bit GRB words by high-time bands and detects the reset gap). After that B0 is done (run 6 of 6 budget at
+most) and R006 is the first review.
+
+---
+
 ## R003 · 2026-12-15 04:10 · WORK · B0 benchmark
 **Hypothesis:** If I write `loop/ci_metrics.py` to download a finished gds run's `tt_submission`, `precheck_reports`
 and `gatelevel_test_results` artifacts and parse them, then every later run can record real cells, utilisation,

@@ -35,3 +35,7 @@ gds action gives real numbers in about 20 to 40 minutes. Compare directions with
 - **C5 (R003). At 8x4 tiles area is not the binding constraint.** D0 uses 4095 um^2 of a 1.208e6 um^2 core (0.34 %),
   so about 100x D0 fits before routing gets hard; directions should be judged on timing at 60 MHz and flexibility
   first, and "fits N engines" exit criteria need a real number from CI, not a guess.
+- **C6 (R004). On a shared open-drain line a model cannot tell who is pulling, so phrase every check as something
+  visible on the wire** (pulse widths, gaps), not as "the master did X". The 1-Wire slave's "master held the line
+  during presence" check broke as soon as a second device shared the line; the 480 us rule on the next slot catches
+  the same fault from wire evidence alone.

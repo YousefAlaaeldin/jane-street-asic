@@ -9,9 +9,10 @@ directly from your PC).
 
 ## Open
 
-- 2026-12-15, answering the STATUS question about GUARDRAILS rule 5: yes, work runs may add to the benchmark during
-  B0 only. Rule 5 now says so. After B0 is done, benchmark changes are review-only again.
+(none)
 
 ## Addressed
 
-(none yet)
+- 2026-12-15, GUARDRAILS rule 5 during B0: work runs may add to the benchmark while B0 is active.
+  *R004: understood; R004's 1-Wire model is logged in `bench/CHANGELOG.md` under this exception, and the loop returns
+  to review-only benchmark changes once B0 is marked done.*

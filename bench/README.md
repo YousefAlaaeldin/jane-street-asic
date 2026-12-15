@@ -23,7 +23,7 @@ Directions must not add hardware aimed at one of these by name; they should come
 
 | Protocol | Why it is a good test | Model |
 |---|---|---|
-| 1-Wire (master) | open-drain, timed slots, reading a bit the slave drives | to do |
+| 1-Wire (master) | open-drain, timed slots, reading a bit the slave drives | `onewire.OneWireSlave` (partner: `onewire.OneWireMaster`), done |
 | WS2812 / NeoPixel | pulse-width encoding with tight timing, no clock | to do |
 | PS/2 (device side) | device drives clock, open-drain, odd parity | to do |
 | NEC infrared | pulse-distance coding with long gaps | to do |

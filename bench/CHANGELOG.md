@@ -13,3 +13,13 @@
   address NACKed with memory untouched, a hand-built waveform (ACKs on the bus, memory written, SCL held only after
   ACKs), negative tests (SDA changing on the clock SCL rises, STOP inside a byte, a master that ignores stretching).
   Work-run addition while B0 is still being built, same reading of GUARDRAILS rule 5 as R001.
+- 2026-12-15 (R004): added the first held-out model, `onewire.OneWireSlave` (the design is the 1-Wire master; one
+  device with a 64-bit ROM with CRC-8 and an 8-byte scratchpad; Read/Skip/Match/Search ROM, Write/Read Scratchpad),
+  and its partner `onewire.OneWireMaster` (every timing a parameter; Search ROM over many devices). Timing is in
+  standard-speed microseconds scaled by `us` clocks per microsecond. The slave judges each slot by the width of its
+  low pulse: write-1 < 15 us, write-0 60-120 us, anything between is an error, as are short resets, slots inside the
+  480 us presence window, slots closer than 61 us, recovery under 1 us, and read slots the master holds past 15 us.
+  Self-tests: CRC against Maxim's published ROM example, transfers at 2 and 3 clocks/us, search finding 3 devices on
+  one line, an empty line without presence, a hand-built waveform at the limits, six broken-master timings each caught
+  with the right reason, and a late-sampling master that reads the wrong ROM. Also `i2c.OpenDrainLine.stop()`.
+  Work-run addition during B0 (GUARDRAILS rule 5 exception confirmed by Yousef on 2026-12-15).

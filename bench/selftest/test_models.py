@@ -10,6 +10,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge
 
 from bench.protocols.i2c import I2cMaster, I2cSlave, OpenDrainLine
+from bench.protocols.onewire import OneWireMaster, OneWireSlave, crc8, make_rom
 from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster, SpiSlave
 from bench.protocols.uart import UartSink, UartSource
@@ -386,3 +387,185 @@ async def test_i2c_master_ignoring_stretch_fails(dut):
     ok = (err is None and log is not None and acks == [True] * 4 and acks2 == [True] * 3 and data == [0xDE, 0xAD])
     dut._log.info(f"ignoring stretch: acks={acks} acks2={acks2} data={data} err={err} log={log}")
     assert not ok, "a master that ignores clock stretching passed the I2C slave"
+
+
+# ---------------------------------------------------------------- 1-Wire (held-out)
+# Loopback bus: drive[2] = the "design" (OneWireMaster or a hand-built waveform) pulls the line low,
+# drive[3] = resolved line fed back to the "design". The slaves pull the line directly.
+
+def ow_setup(dut, us, roms=(None,), **master_kw):
+    line = OpenDrainLine(dut.clk, pullers=[out_bit(dut, "sense", 2)], observers=[in_bit(dut, "drive", 3)])
+    cocotb.start_soon(line.run())
+    master = OneWireMaster(dut.clk, in_bit(dut, "drive", 2), out_bit(dut, "sense", 3), us, **master_kw)
+    slaves = [OneWireSlave(dut.clk, line, us, rom=r, name=f"ow{i}") for i, r in enumerate(roms)]
+    return master, slaves, line
+
+
+@cocotb.test()
+async def test_onewire_crc(dut):
+    """CRC-8 against Maxim's published ROM example (family 02, serial 00000001B81C, CRC A2)."""
+    assert crc8([0x02, 0x1C, 0xB8, 0x01, 0x00, 0x00, 0x00]) == 0xA2
+    assert crc8([0x02, 0x1C, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xA2]) == 0
+    assert make_rom(0x02, 0x00000001B81C) == [0x02, 0x1C, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xA2]
+
+
+@cocotb.test()
+async def test_onewire_transfers(dut):
+    """Read ROM, Skip ROM + write/read scratchpad, Match ROM right and wrong, at two clock rates."""
+    await start(dut)
+    for us in (2, 3):
+        master, (slave,), line = ow_setup(dut, us)
+        await ClockCycles(dut.clk, 4)
+        task = cocotb.start_soon(slave.serve(timeout_cycles=60_000 * us))
+        assert await master.reset()
+        await master.write_byte(0x33)
+        assert [await master.read_byte() for _ in range(8)] == slave.rom
+        data = [0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x80, 0x55, 0xAA]
+        assert await master.reset()
+        await master.write_byte(0xCC)
+        await master.write_byte(0x4E)
+        for b in data:
+            await master.write_byte(b)
+        assert await master.reset()
+        await master.write_byte(0x55)
+        for b in slave.rom:
+            await master.write_byte(b)
+        await master.write_byte(0xBE)
+        got = [await master.read_byte() for _ in range(9)]
+        assert got == data + [crc8(data)]
+        assert await master.reset()
+        await master.write_byte(0x55)
+        for b in make_rom(0x28, 0x999):  # someone else
+            await master.write_byte(b)
+        await master.write_byte(0xBE)
+        assert await master.read_byte() == 0xFF  # nobody answers
+        log = await task
+        line.stop()
+        assert log.count(("reset",)) == 4
+        assert ("match", True) in log and ("match", False) in log
+        assert [e[1] for e in log if e[0] == "write"] == data
+        assert [e[1] for e in log if e[0] == "read"] == data + [crc8(data)]
+
+
+@cocotb.test()
+async def test_onewire_search_and_absence(dut):
+    """Search ROM finds both devices on one line (they collide on the wire bit by bit); an empty line has no
+    presence pulse."""
+    await start(dut)
+    roms = [make_rom(0x28, 0x0000_1234_5678), make_rom(0x28, 0x0000_1234_5679), make_rom(0x10, 0xABCDEF)]
+    master, slaves, line = ow_setup(dut, 2, roms=roms)
+    await ClockCycles(dut.clk, 4)
+    tasks = [cocotb.start_soon(s.serve(timeout_cycles=400_000)) for s in slaves]
+    found = await master.search()
+    for t in tasks:
+        await t
+    line.stop()
+    key = lambda r: r[::-1]  # noqa: E731
+    assert sorted(found, key=key) == sorted(roms, key=key), found
+    for s in slaves:
+        assert ("search", True) in s.log
+
+    master, _, line = ow_setup(dut, 2, roms=())
+    await ClockCycles(dut.clk, 4)
+    assert not await master.reset()
+    line.stop()
+
+
+@cocotb.test()
+async def test_onewire_slave_hand_waveform(dut):
+    """Hand-built pulses at the limits: a 480 us reset gets a presence pulse 30 us later lasting 120 us; Read ROM
+    sent with 14 us ones and 60 us zeros; in read slots the slave holds a 0 for 15 us after the master's edge and
+    leaves a 1 alone."""
+    await start(dut)
+    us = 2
+    _, (slave,), line = ow_setup(dut, us)
+    pull = in_bit(dut, "drive", 2)
+    sense = out_bit(dut, "sense", 3)
+    pull(0)
+    await ClockCycles(dut.clk, 4)
+    task = cocotb.start_soon(slave.serve(timeout_cycles=20_000))
+
+    async def low(t_us, then_us):
+        pull(1)
+        for _ in range(t_us * us):
+            await FallingEdge(dut.clk)
+        pull(0)
+        for _ in range(then_us * us):
+            await FallingEdge(dut.clk)
+
+    async def trace(n):
+        seen = []
+        for _ in range(n):
+            await FallingEdge(dut.clk)
+            seen.append(sense())
+        return seen
+
+    pull(1)
+    for _ in range(480 * us):
+        await FallingEdge(dut.clk)
+    pull(0)
+    seen = await trace(480 * us)
+    rise = seen.index(1)  # the end of our own reset pulse takes a clock or two to show
+    first = seen.index(0, rise)
+    width = seen.index(1, first) - first
+    # The line takes 1-2 clocks to show each edge here; presence must start ~30 us and last ~120 us.
+    assert abs(first - 30 * us) <= 3 and abs(width - 120 * us) <= 2, (first, width)
+    for i in range(8):  # 0x33, LSB first
+        await low(14 if (0x33 >> i) & 1 else 60, 50 if (0x33 >> i) & 1 else 5)
+    assert ("rom", 0x33) in slave.log
+    # ROM byte 0 is 0x28: bits 0..3 = 0 0 0 1.
+    for bit in (0, 0, 0, 1):
+        pull(1)
+        await FallingEdge(dut.clk)
+        pull(0)
+        seen = await trace(70 * us)
+        held = seen.index(1) if 1 in seen else len(seen)
+        if bit == 0:
+            assert abs(held - 15 * us) <= 3, held
+        else:
+            assert held <= 3, held
+    line.stop()
+    task.cancel()
+
+
+@cocotb.test()
+async def test_onewire_slave_rejects_bad_masters(dut):
+    """Each broken master timing is caught by the slave, with the right reason."""
+    await start(dut)
+    cases = [
+        (dict(write0_us=30), "ambiguous"),            # a zero that is neither 1 nor 0
+        (dict(reset_us=300), "neither a slot"),       # reset too short
+        (dict(after_reset_us=100), "presence window"),  # talks during the presence window
+        (dict(slot_us=40), "apart"),                  # slots too short
+        (dict(read_low_us=20, sample_us=22), "held a read slot"),  # holds read slots too long
+        (dict(write0_us=65, slot_us=65, recovery_us=0.5), "recovery"),  # 1 clock high after a zero
+    ]
+    for kw, reason in cases:
+        master, (slave,), line = ow_setup(dut, 2, **kw)
+        await ClockCycles(dut.clk, 4)
+        task = cocotb.start_soon(expect_error(slave.serve(timeout_cycles=20_000)))
+        await master.reset()
+        await master.write_byte(0x33)
+        for _ in range(2):
+            await master.read_byte()
+        await ClockCycles(dut.clk, 2500)
+        assert task.done(), kw
+        msg = task.result()
+        line.stop()
+        assert reason in msg, (kw, msg)
+
+
+@cocotb.test()
+async def test_onewire_late_sampling_master_reads_wrong(dut):
+    """A master that samples after the slave has let go is not a timing error the slave can see, but it must read
+    the wrong ROM. (Positive control: the same read with the default sample time passes in test_onewire_transfers.)"""
+    await start(dut)
+    master, (slave,), line = ow_setup(dut, 2, sample_us=20)
+    await ClockCycles(dut.clk, 4)
+    task = cocotb.start_soon(slave.serve(timeout_cycles=40_000))
+    assert await master.reset()
+    await master.write_byte(0x33)
+    got = [await master.read_byte() for _ in range(8)]
+    await task
+    line.stop()
+    assert got != slave.rom and got == [0xFF] * 8, got
