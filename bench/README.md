@@ -24,7 +24,7 @@ Directions must not add hardware aimed at one of these by name; they should come
 | Protocol | Why it is a good test | Model |
 |---|---|---|
 | 1-Wire (master) | open-drain, timed slots, reading a bit the slave drives | `onewire.OneWireSlave` (partner: `onewire.OneWireMaster`), done |
-| WS2812 / NeoPixel | pulse-width encoding with tight timing, no clock | to do |
+| WS2812 / NeoPixel | pulse-width encoding with tight timing, no clock | `ws2812.Ws2812Chain` (partner: `ws2812.Ws2812Driver`), done |
 | PS/2 (device side) | device drives clock, open-drain, odd parity | to do |
 | NEC infrared | pulse-distance coding with long gaps | to do |
 | DMX512 | UART at 250 kbaud plus a long break and mark-after-break | to do |

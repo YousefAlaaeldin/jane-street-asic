@@ -5,3 +5,5 @@ R002,2026-12-15,9aeea2d,B0,bench,12,12,,,,,,,,,,I2C slave/master + open-drain li
 R003,2026-12-15,db242d7,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,first CI numbers via loop/ci_metrics.py (gds run 49382661749); synth 209 cells; hold slack 0.151 ns
 R004,2026-12-15,e95208e,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,"gds run 49426665208; unchanged RTL, same numbers as R003"
 R004,2026-12-15,acdd0c1,B0,bench,18,18,,,,,,,,,,1-Wire slave/master models (first held-out model) + OpenDrainLine.stop(); bench self-tests
+R005,2026-12-16,f20d340,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds run 49586518889; unchanged RTL
+R005,2026-12-16,f20d340,B0,bench,22,22,,,,,,,,,,WS2812 chain/driver models (second held-out model); bench self-tests

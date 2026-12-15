@@ -23,3 +23,15 @@
   one line, an empty line without presence, a hand-built waveform at the limits, six broken-master timings each caught
   with the right reason, and a late-sampling master that reads the wrong ROM. Also `i2c.OpenDrainLine.stop()`.
   Work-run addition during B0 (GUARDRAILS rule 5 exception confirmed by Yousef on 2026-12-15).
+- 2026-12-16 (R005): added the second held-out model, `ws2812.Ws2812Chain` (the design drives a chain of `n`
+  WS2812 LEDs on one push-pull pin; GRB, MSB first; each LED takes the first 24 bits after a reset and forwards the
+  rest; bits past the last LED are counted as overflow), and its partner `ws2812.Ws2812Driver` (every timing a
+  parameter, byte order selectable). Timing in nanoseconds scaled by `mhz` clocks per microsecond, limits from the
+  WS2812B datasheet: 0 = high 250-550 ns, 1 = high 650-950 ns, anything between is "ambiguous", anything outside both is
+  an error; bit period 650-1850 ns and >= 300 ns low between bits inside a frame; a low gap longer than a bit but
+  shorter than the 50 us reset (parameter) is an error; a frame must end on a 24-bit boundary. Self-tests: full,
+  short and long frames at 20 and 60 clocks/us, a hand-built waveform at every band edge that latches only after 50 us
+  of low, seven broken driver timings plus a 23-bit frame each caught with the right reason, and RGB byte order
+  decoding to the wrong colours. Mutation check (not committed): narrowing T0H_MAX to 500 ns, PERIOD_MAX to 1800 ns
+  or raising the reset to 80 us each makes the hand-waveform test fail. Work-run addition during B0 (GUARDRAILS rule 5
+  exception).

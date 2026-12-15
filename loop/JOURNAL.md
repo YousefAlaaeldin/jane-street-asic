@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R005 · 2026-12-16 · INBOX + WORK · B0 benchmark
+**Hypothesis:** If I write a WS2812 chain model that sees the data pin once per clock and judges every bit by its
+high time against datasheet bands (with a forbidden zone between 0 and 1) and every gap against the bit period and
+the reset, plus a parametrised partner driver, then bench self-tests grow from 18 to about 22, each broken timing is
+caught with its own reason, and B0's "done when" is met, because the 1-Wire "judge pulse widths, never guess" style
+carries over to a push-pull line with no clock.
+**Did:** `bench/protocols/ws2812.py`: `Ws2812Chain` (chain of `n` LEDs, GRB MSB first, first 24 bits per LED, extra
+bits counted as overflow, frames latched after `reset_us` of low, keeps the colours of LEDs a short frame does not
+reach) and `Ws2812Driver` (every timing a parameter, selectable byte order). Timing in ns scaled by `mhz` clocks per
+microsecond. Four self-tests in `bench/selftest/test_models.py`. Updated `bench/README.md` (held-out table) and
+`bench/CHANGELOG.md`. Recorded the gds run of f20d340. No RTL change.
+**Measured:** bench self-tests 18/18 -> 22/22 (WS2812 adds about 1 s). `src/` tests 3/3. CI for f20d340 (gds run
+49586518889, 50 min): 278 cells, 0.339 %, setup slack 11.379 ns, hold 0.151 ns, precheck 10/10, GL 3/3 (unchanged,
+as expected). Negative tests: 600 ns high -> "ambiguous"; 200 ns and 1000 ns high -> "neither a 0 nor a 1"; 2.5 us
+period and a 30 us reset -> "neither a bit gap nor a reset"; 250 ns low after a 1 -> "low for only"; 600 ns period
+of 300/300 ns -> "bit period"; a 23-bit frame -> "pixel boundary"; RGB order decodes to swapped colours. Mutation
+check (reverted, not committed): T0H_MAX 550 -> 500 ns, PERIOD_MAX 1850 -> 1800 ns and reset 50 -> 80 us each make
+the hand-waveform test fail with the matching message.
+**Result:** worked. Every test passed on the first run, which is exactly the case where a test might not be checking
+anything, so the mutation check above was the real verification: the hand waveform sits on every band edge and each
+narrowed limit is caught. Two choices to note: limits are the strict datasheet ones (period <= 1.85 us), stricter
+than many real LEDs (which tolerate several us between bits); a design that passes works on any WS2812B, and a
+design that needs longer gaps will show up here rather than on hardware. The 300 ns minimum low plus the 250 ns
+minimum high leave only an all-zero stream able to break the 650 ns period rule, so that case sends black pixels.
+Side note: Python on Windows writes CRLF in text mode; files written that way were converted back to LF.
+**Lesson:** candidate C7: when a new model's self-tests all pass on the first run, narrow each limit in the model by
+a little and check a test fails with the matching message; a passing suite alone does not show the tests reach the
+limits. (R005: three mutations, three catches.)
+**Inbox:** Yousef's 2026-12-15 answer on tile count (keep 8x4 as a deliberate budget, spend area on flexibility,
+watch gds time and routing risk): understood; the question is removed from STATUS, C5 will be rewritten in the R006
+review to match, and gds build time (now about 50 min) is tracked in STATUS from this run. Moved to Addressed.
+**Next:** R006 is the first REVIEW (6 is a multiple of 6): B0's "done when" is now met (UART, SPI, I2C models, held-out
+list with 2 models, ci_metrics), so mark B0 done, reread FUNDAMENTALS, judge C1-C7, and write D1 pio's hypothesis
+with its exit criteria checked against the 8x4 budget before starting it.
+
+---
+
 ## R004 · 2026-12-15 20:07 · INBOX + WORK · B0 benchmark
 **Hypothesis:** If I write a 1-Wire device model that judges every slot by its low-pulse width (with forbidden bands
 between write-1, write-0 and reset), plus a parametrised partner master, then bench self-tests grow from 12 to about

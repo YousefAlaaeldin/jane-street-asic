@@ -14,6 +14,7 @@ from bench.protocols.onewire import OneWireMaster, OneWireSlave, crc8, make_rom
 from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster, SpiSlave
 from bench.protocols.uart import UartSink, UartSource
+from bench.protocols.ws2812 import Ws2812Chain, Ws2812Driver
 
 
 async def start(dut):
@@ -569,3 +570,111 @@ async def test_onewire_late_sampling_master_reads_wrong(dut):
     await task
     line.stop()
     assert got != slave.rom and got == [0xFF] * 8, got
+
+
+# ---------------------------------------------------------------- WS2812 (held-out)
+
+async def ws_setup(dut, mhz, n=3, **driver_kw):
+    drv = Ws2812Driver(dut.clk, in_bit(dut, "drive", 4), mhz, **driver_kw)
+    await ClockCycles(dut.clk, 3)  # start() leaves the bus high; let the driver's idle low reach the pin
+    chain = Ws2812Chain(dut.clk, out_bit(dut, "sense", 4), mhz, n=n)
+    return drv, chain
+
+
+@cocotb.test()
+async def test_ws2812_frames(dut):
+    """Full frame, short frame (the last LED keeps its colour), and a long frame (extra bits fall off the end),
+    at 20 and 60 clocks per microsecond."""
+    await start(dut)
+    rng = random.Random(5)
+    for mhz in (20, 60):
+        drv, chain = await ws_setup(dut, mhz)
+        task = cocotb.start_soon(chain.serve(timeout_cycles=200_000, frames=3))
+        a = [tuple(rng.randrange(256) for _ in range(3)) for _ in range(3)]
+        b = [(0xFF, 0x00, 0x80), (0x01, 0x02, 0x03)]
+        c = [(0x11, 0x22, 0x33), (0x44, 0x55, 0x66), (0x77, 0x88, 0x99), (0xAA, 0xBB, 0xCC)]
+        await drv.send(a)
+        await drv.send(b)
+        await drv.send(c)
+        frames = await task
+        assert frames[0] == a, frames[0]
+        assert frames[1] == b + [a[2]], frames[1]
+        assert frames[2] == c[:3], frames[2]
+        assert chain.overflow == [0, 0, 24], chain.overflow
+
+
+@cocotb.test()
+async def test_ws2812_hand_waveform(dut):
+    """Hand-built pulses at 20 clocks/us (50 ns per clock) at the edges of every band: 0s high 250 and 550 ns,
+    1s high 650 and 950 ns, periods of 650 and 1850 ns. G=0xA5 R=0x0F B=0xC3 must decode, and the frame must latch
+    only once the line has been low for 50 us."""
+    await start(dut)
+    mhz = 20
+    set_ = in_bit(dut, "drive", 4)
+    set_(0)
+    await ClockCycles(dut.clk, 3)
+    chain = Ws2812Chain(dut.clk, out_bit(dut, "sense", 4), mhz, n=1)
+    task = cocotb.start_soon(chain.serve(timeout_cycles=10_000))
+    word = (0xA5 << 16) | (0x0F << 8) | 0xC3
+    bits = [(word >> (23 - i)) & 1 for i in range(24)]
+    for i, bit in enumerate(bits):
+        high = (19 if i % 2 else 13) if bit else (11 if i % 2 else 5)
+        period = 37 if i % 3 == 0 else max(13, high + 6)  # low >= 6 clocks = 300 ns
+        set_(1)
+        await ClockCycles(dut.clk, high, rising=False)
+        set_(0)
+        await ClockCycles(dut.clk, period - high, rising=False)
+    # Already low for (period - high) clocks after the last bit; 50 us = 1000 clocks in all.
+    await ClockCycles(dut.clk, 990 - (period - high), rising=False)
+    assert chain.frames == [], "latched before 50 us of low"
+    await ClockCycles(dut.clk, 20, rising=False)
+    assert task.done(), "no latch after 50 us of low"
+    assert chain.frames == [[(0x0F, 0xA5, 0xC3)]], chain.frames
+
+
+@cocotb.test()
+async def test_ws2812_rejects_bad_drivers(dut):
+    """Each broken driver timing is caught by the chain, with the right reason."""
+    await start(dut)
+    cases = [
+        (dict(t0h_ns=600), "ambiguous"),                   # a 0 in the gap between the bands
+        (dict(t0h_ns=200), "neither a 0"),                 # a 0 too short
+        (dict(t1h_ns=1000, period_ns=1500), "neither a 0"),  # a 1 too long
+        (dict(period_ns=2500), "neither a bit gap"),       # bits too far apart
+        (dict(reset_us=30), "neither a bit gap"),          # reset too short: the next frame looks like a long gap
+        (dict(t1h_ns=800, period_ns=1050), "low for only"),  # 250 ns low after a 1
+        # Period 600 ns with 300 ns high and 300 ns low: each part legal, the period is not. Only 0s can be sent
+        # this way (a 1 needs 650 ns high), so this case sends black pixels.
+        (dict(t0h_ns=300, period_ns=600), "bit period"),
+    ]
+    colours = [(0x80, 0x01, 0xFF), (0x00, 0xFF, 0x00)]
+    for kw, reason in cases:
+        drv, chain = await ws_setup(dut, 20, **kw)
+        task = cocotb.start_soon(expect_error(chain.serve(timeout_cycles=20_000, frames=2)))
+        black = reason == "bit period"
+        await drv.send([(0, 0, 0)] * 2 if black else colours)
+        await drv.send([(0, 0, 0)] if black else [(0x12, 0x34, 0x56)])
+        await ClockCycles(dut.clk, 50)
+        assert task.done(), kw
+        msg = task.result()
+        assert reason in msg, (kw, msg)
+    # A frame that stops inside a pixel.
+    drv, chain = await ws_setup(dut, 20)
+    task = cocotb.start_soon(expect_error(chain.serve(timeout_cycles=20_000)))
+    await drv.send_bits([1, 0] * 11 + [1])
+    await drv.latch()
+    await ClockCycles(dut.clk, 5)
+    assert task.done()
+    assert "pixel boundary" in task.result(), task.result()
+
+
+@cocotb.test()
+async def test_ws2812_wrong_byte_order_shows_wrong_colours(dut):
+    """RGB on the wire instead of GRB is not a timing error, but the LEDs must show the wrong colours.
+    (Positive control: the same pixels in GRB order pass in test_ws2812_frames.)"""
+    await start(dut)
+    drv, chain = await ws_setup(dut, 20, n=1, order="rgb")
+    task = cocotb.start_soon(chain.serve(timeout_cycles=20_000))
+    await drv.send([(0xFF, 0x10, 0x00)])
+    frames = await task
+    assert frames == [[(0x10, 0xFF, 0x00)]], frames

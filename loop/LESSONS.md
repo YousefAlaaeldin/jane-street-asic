@@ -39,3 +39,7 @@ gds action gives real numbers in about 20 to 40 minutes. Compare directions with
   visible on the wire** (pulse widths, gaps), not as "the master did X". The 1-Wire slave's "master held the line
   during presence" check broke as soon as a second device shared the line; the 480 us rule on the next slot catches
   the same fault from wire evidence alone.
+- **C7 (R005). When a new model's self-tests all pass on the first run, mutate the model's limits.** Narrow each limit
+  a little (a band edge, a period, the reset time) and check a test fails with the matching message. A green suite on
+  the first try is exactly when the tests may not reach the limits; for the WS2812 model all three mutations were
+  caught.
