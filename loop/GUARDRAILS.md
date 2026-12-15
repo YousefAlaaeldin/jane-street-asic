@@ -27,8 +27,10 @@ If a rule here seems wrong, the loop writes that in STATUS.md under "Questions f
 10. Run git and gh from Windows (Git Bash), never from WSL. Run simulations and synthesis in WSL.
 
 ## Pace
-11. **One run is one focused step, about 45 minutes at most.** Commit what is done and leave a clear next step
-    instead of rushing. Slow and consistent beats big and broken.
+11. **One run is a work session of up to 2 hours, made of small focused steps** (changed from 45 minutes by Yousef
+    on 2026-12-16). Each step is tested, journaled, committed and pushed on its own before the next one starts.
+    Start no new step after 1 hour 45 minutes; at 2 hours stop cleanly with a clear "Next". Never rush or batch steps
+    to fill the time: if no useful step is left (waiting on Yousef or on CI), end the session early.
 12. **INBOX first.** Every item in `loop/INBOX.md` is handled before planned work, and answered in the journal.
 13. **Deadline phases** (the competition deadline is 2027-01-18 23:59 AoE):
     - **Explore** until 2026-12-31: cheap prototypes of different architectures in `explore/`, plus the benchmark.

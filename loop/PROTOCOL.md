@@ -27,10 +27,15 @@ lessons (and reusable code in `bench/` and `tools/`) into the next direction ins
 
 ## Every run, in order
 
+A **run** is one scheduled session of up to 2 hours (GUARDRAILS rule 11). It is made of **steps**. Each step has its
+own id (R006, R007, ...), its own run type, journal entry, commit and push, so everything below that says "run id" or
+"work run" means one step. Section 1 happens once per session; sections 2 to 6 repeat for each step (see section 7).
+
 ### 1. Preflight (stop early if unsafe)
 - `cd "/c/Users/youse/R projects/hardware/jane-street-asic"` in Git Bash.
 - If `loop/.lock` exists and is less than 3 hours old, another run is active: exit without changes.
-  Otherwise write the current time into `loop/.lock` (it is gitignored).
+  Otherwise write the session start time into `loop/.lock` (it is gitignored); it is also the clock for the
+  2-hour limit.
 - `git status --porcelain`. Changes to files under `loop/` that Yousef made (INBOX.md especially) are his:
   commit them first as `Notes from Yousef` and never stash or discard them. Any other uncommitted change means a
   previous run died: run `git stash push -u -m "orphan from crashed run <date>"`, note it in this run's journal
@@ -88,8 +93,15 @@ candidate.
 - Before committing anything under `src/` or `test/`: `bash loop/test.sh test` must pass.
 - `git add -A && git commit` with a message starting with the run id, e.g. `R014 pio: add WAIT pin instruction`,
   ending with the line `Co-Authored-By: Claude <noreply@anthropic.com>`.
-- `git push origin main`. Each push runs the chip build on GitHub; the next run reads its results.
-- Delete `loop/.lock`.
+- `git push origin main`. Each push runs the chip build on GitHub (about 50 minutes); a later step reads its results.
+
+### 7. Next step or end the session
+- Check the time against the start time in `loop/.lock`. If less than 1 hour 45 minutes has passed, go back to
+  section 2 for the next step: reread INBOX.md (Yousef may have written meanwhile) and CI, then pick the run type
+  again. A review is due whenever its rule says so, also in the middle of a session.
+- End the session when the time is up, when no useful step is left, or when a guardrail says stop. Do not start a
+  step you cannot finish, test and commit before the 2-hour mark.
+- At the end: make sure STATUS.md describes the state after the last step, then delete `loop/.lock`.
 
 ## Scoring (what "better" means)
 
@@ -105,3 +117,6 @@ Never trade a higher item for a lower one without saying so in the journal.
 
 ## Changelog
 - 2026-12-14: first version, written with Yousef before the first run.
+- 2026-12-16 (Yousef): runs become 2-hour sessions of several steps (sections intro and 7, lock holds the start
+  time). Runs R001-R005 each used only 3 to 8 minutes of their 45-minute budget. Step size and direction budgets are
+  unchanged: a budget of N runs now means N steps.
