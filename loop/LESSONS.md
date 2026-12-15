@@ -32,3 +32,6 @@ gds action gives real numbers in about 20 to 40 minutes. Compare directions with
 - **C4 (R002). A check that a timing feature is present must use a value larger than the stimulus' own slack.**
   A 6-clock I2C stretch was invisible to a hand waveform that already waited 10 clocks, so the check passed without
   seeing it; 20 clocks made it bite.
+- **C5 (R003). At 8x4 tiles area is not the binding constraint.** D0 uses 4095 um^2 of a 1.208e6 um^2 core (0.34 %),
+  so about 100x D0 fits before routing gets hard; directions should be judged on timing at 60 MHz and flexibility
+  first, and "fits N engines" exit criteria need a real number from CI, not a guess.

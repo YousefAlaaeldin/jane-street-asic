@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R003 · 2026-12-15 04:10 · WORK · B0 benchmark
+**Hypothesis:** If I write `loop/ci_metrics.py` to download a finished gds run's `tt_submission`, `precheck_reports`
+and `gatelevel_test_results` artifacts and parse them, then every later run can record real cells, utilisation,
+slack, precheck and GL results in one command, and D0 gets its first CI row, because all of those numbers are already
+in `tt_submission/stats/metrics.csv` and two JUnit files.
+**Did:** `loop/ci_metrics.py` (stdlib only, uses `gh`): newest completed gds run on main by default, or a run id, or
+`--from-dir` for artifacts already downloaded. Prints job conclusions, P&R cells (without fill), synth cells,
+flip-flops, utilisation, worst setup and hold slack over all corners, DRC/LVS/antenna counts, precheck and GL test
+pass counts with failed names, and the `record.py` arguments. Exits 1 on a failed precheck, failed GL test or any
+timing violation. Falls back to the job conclusion when an artifact is missing. Recorded D0's CI row. No RTL change.
+**Measured:** D0 at db242d7 (gds run 49382661749): 278 cells after P&R (209 after synthesis; P&R adds 63 timing
+repair buffers, 46 of them hold buffers, plus clock buffers), 27 flip-flops, 4095 um^2 of standard cells in a
+1.208e6 um^2 core = 0.339 % utilisation, setup slack 11.379 ns at the 16.6 ns clock (worst corner, slow 1.08 V
+125 C), hold slack 0.151 ns, 0 DRC / LVS / antenna errors, precheck 10/10, GL test 3/3. Negative check: a copy of the
+artifacts with one precheck `<failure>` injected and the GL folder removed reports "precheck fail (9/10) failed: Pin
+check", "GL test None", and exits 1. `src/` tests 3/3 (rerun). CI before this run: R002 test, docs, gds all green.
+**Result:** worked. B0 "done when" now has every item except the held-out list and its 2 models.
+**Lesson:** candidate C5: area is far from the constraint at 8x4 tiles: D0 fills 0.34 % of the core, so roughly
+100x D0's cell area fits before utilisation reaches the 40-60 % that routing tolerates. Exit criteria phrased as
+"fits N engines" will hardly ever bite; timing at 60 MHz and flexibility should decide between directions, and the
+review should check whether a smaller tile count would be the better trade (Yousef's call).
+**Inbox:** none open.
+**Next:** B0: write the held-out protocol list in `bench/README.md` (protocols the designs are not built for, e.g.
+1-Wire, WS2812/NeoPixel, Manchester, DMX512 or a CAN-like bit-stuffed frame) and a self-tested model for the first
+of them. Small debts still open: `OpenDrainLine.stop()`, a test for `design_puller`.
+
+---
+
 ## R002 · 2026-12-15 00:10 · WORK · B0 benchmark
 **Hypothesis:** If I add an I2C slave model (open-drain lines, ACK/NACK, clock stretching, repeated START) plus a
 partner master to `bench/`, then bench self-tests grow from 7 to about 12, including negative tests that a wrong
