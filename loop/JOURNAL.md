@@ -17,6 +17,45 @@ Template:
 
 ---
 
+## R013 · 2026-12-16 04:40 · WORK · D1 pio (step 6 of 10)
+**Hypothesis:** If I add WAIT (stall until a synchronised pin, indexed from the IN base, reaches a level) and let
+side-set act while an instruction stalls, then an I2C master with START, repeated START, STOP, ACK/NACK and clock
+stretching runs from a program against the bench `I2cSlave`, with local depth staying at or under the R012 guard of
+46, because open drain is just pin directions with values held at 0, and "release SCL, wait for it" is one WAIT with
+side-set.
+**Did:** `explore/pio/src/pio_engine.v`: WAIT (opcode 6); side-set applies while stalled (needed: with side-set
+only at completion, "release SCL and wait for SCL high" deadlocks). First synthesis gave depth 49, above the guard,
+on a path that did not involve WAIT. Two behaviour-preserving changes brought it back: every OUT/IN shift is now
+by n itself (`{32'b0, OSR} << n` for OUT left, `{in_bits, ISR} >> n` for IN right), with no `32 - n` subtract in
+front of a shifter; and the pin update no longer depends on stall, since the stalling instructions (PULL, PUSH,
+WAIT) only write pins by side-set. The WAIT pin is taken from the IN rotation (no adder). A third try (masks without
+a subtract) gave 48 and was reverted. `test/pioasm.py`: `wait`, model stalls with side-set. `test/test.py`:
+`test_wait_pin` (loopback, model clock for clock, IN base 1, side pin high while stalled),
+`i2c_master_program(half)` (23 instructions), `i2c_word`, `i2c_run` (OpenDrainLine with `design_puller` on SDA
+and SCL), `test_i2c_master_write_and_read` (half 5, half 5 with stretch 9, half 3), `test_i2c_master_nack`.
+README updated.
+**Measured:** explore/pio tests 18/18 -> 21/21; the I2C slave's event log matches exactly (write with pointer;
+pointer + repeated START + 3 reads with ACK, ACK, NACK) in all three timings, and a wrong address is NACKed with
+ack = 1 in the host's RX word. Mutation check (L7, reverted): no side-set while stalled -> WAIT and both I2C tests
+fail (I2C hangs until its timeout); WAIT ignoring the IN base -> WAIT test fails; WAIT polarity inverted -> 3 fail;
+the stall-gated pin update re-checked after the restructuring -> 3 fail. Local synth 8729 -> 8708 cells, flip-flops
+1400; depth 46 (49 before the fix). `src/` tests 3/3.
+**Result:** worked. Designed protocols from programs alone: 3 (UART TX, SPI master modes 0-3, I2C master with
+stretching). `design_puller` now has its first real test (R002 debt closed). The I2C program passed on its first
+run; the only first-run failure was an off-by-one in my own WAIT test (the stall starts the clock after the SET
+that drove the pin). Program size is the new pressure: I2C takes 23 of 32 instructions, so these programs cannot
+share an engine's memory, which feeds the shared-memory decision (L4). The host sending inverted data for SDA is a
+small wart; an invert bit in OUTCFG would remove it, but it is not needed for function.
+**Lesson:** candidate C6: when a stall exists, decide where its side effects go before writing the pipeline: the
+side-set-at-completion rule deadlocked I2C, and keeping stall out of the pin-update logic both fixed the semantics and
+removed 3 levels of depth.
+**Inbox:** none open.
+**Next:** D1 step 7: decide the clock divider (measure UART program size with an opt-in per-engine divider, depth
+must stay <= 46), then freeze the ISA by recording the commit hash in DIRECTIONS.md; held-out WS2812 and 1-Wire
+after the freeze.
+
+---
+
 ## R012 · 2026-12-16 04:37 · REVIEW · D1 pio (mid-point)
 **Hypothesis:** If I judge D1 against the criteria R006 wrote, with the numbers from R007-R011 and not the ones I
 hoped for, then the review either confirms D1's plan or changes it on evidence, because by now there are two

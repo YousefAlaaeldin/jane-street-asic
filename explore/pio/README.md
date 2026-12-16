@@ -41,12 +41,13 @@ bit 6 RX FIFO full, bit 7 engine 0 running.
 
 `[23:20]` opcode, `[19:12]` delay, `[11:10]` side-set, `[9:0]` operand. **Every instruction takes 1 + delay
 clocks**, whether a jump is taken or not, so a program's edges land on cycles you can count. The exceptions: `PULL`
-from an empty TX FIFO and `PUSH` to a full RX FIFO wait (their delay starts once they complete). Program memory: 32
-instructions.
+from an empty TX FIFO, `PUSH` to a full RX FIFO and `WAIT` wait (their delay starts once they complete). Program
+memory: 32 instructions.
 
 **Side-set:** when SIDECFG enables 1 or 2 side pins, every instruction also drives them (values, or directions) with
-its `[11:10]` bits, in the clock it takes effect; side-set wins over SET/OUT on a shared pin. This lets a program
-move a clock pin in the same instruction that shifts data (SPI) or release an open-drain line while it waits.
+its `[11:10]` bits, in the clock it takes effect, and already while it waits; side-set wins over SET/OUT on a shared
+pin. This lets a program move a clock pin in the same instruction that shifts data (SPI), or release SCL and wait
+for it to rise in one instruction (I2C clock stretching).
 
 | Opcode | Name | Operand | Effect |
 |---|---|---|---|
@@ -56,7 +57,8 @@ move a clock pin in the same instruction that shifts data (SPI) or release an op
 | 3 | `OUT` | `[7:5]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
 | 4 | `IN` | `[7:5]` source, `[4:0]` bit count (0 = 32) | shifts count bits of the source into the ISR (32 bits, per SHIFTCFG); source 0 pins (from INCFG's base, 8 pins, higher bits 0), 1 X, 2 Y, 3 zeros |
 | 5 | `PUSH` | unused | RX FIFO = ISR, then ISR = 0; waits while the RX FIFO is full |
-| 6-15 | reserved | | no-op (still 1 + delay clocks) |
+| 6 | `WAIT` | `[7]` level, `[2:0]` pin index | waits until input pin `in_base + index` (mod 8, synchronised) equals level |
+| 7-15 | reserved | | no-op (still 1 + delay clocks) |
 
 `JMP X--` (cond 2) loops X + 1 times. Long waits: two nested loops with an 8-bit delay reach about 16 million clocks
 (NEC IR's 9 ms leader is 540,000), e.g. the 3000-clock WS2812 reset in `test_long_wait_3000`.
@@ -74,6 +76,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R013 | 21/21 | 8708 / 1400 | 46 | + WAIT, side-set while stalled; shifts by n without a 32 - n subtract; stall off the pin path; I2C master program |
 | R011 | 18/18 | 8729 / 1400 | 46 | no RTL change: SPI master program, 4 modes, plus negative tests |
 | R010 | 15/15 | 8729 / 1400 | 46 | + side-set, IN, PUSH, 4 x 32 RX FIFO, host READ_FIFO, input synchroniser; yosys shares the OUT and IN shifters into one deep path |
 
@@ -82,4 +85,5 @@ traces must match clock for clock.
 | Protocol | Instructions | Test | Notes |
 |---|---|---|---|
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 13 | `test_uart_tx_exact`, `test_uart_tx_flow_control` | each bit is 3 instructions because the delay field stops at 256 clocks |
+| I2C master: START, repeated START, STOP, 9-bit transfers (data + ACK), clock stretching | 23 | `test_i2c_master_write_and_read`, `test_i2c_master_nack` | open drain through pin directions; SCL by side-set on directions, `WAIT` on SCL for stretching; one host word per byte with START/STOP flags; the host sends data inverted (a 1 pulls SDA low) |
 | SPI master, modes 0-3, MSB first, 8-bit frames | 11 | `test_spi_master_modes`, `test_spi_master_slower_clock`, `test_spi_master_negative` | SCK on side-set, MOSI by OUT, CS by SET, MISO by IN; the mode is only the side-set values; half period = a delay field, at least 3 clocks (input latency) |

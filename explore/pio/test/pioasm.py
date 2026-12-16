@@ -7,7 +7,7 @@ Keep it in step with explore/pio/README.md and explore/pio/src/pio_engine.v.
 AW = 5
 DEPTH = 1 << AW
 
-OP_JMP, OP_SET, OP_PULL, OP_OUT, OP_IN, OP_PUSH = 0, 1, 2, 3, 4, 5
+OP_JMP, OP_SET, OP_PULL, OP_OUT, OP_IN, OP_PUSH, OP_WAIT = 0, 1, 2, 3, 4, 5, 6
 ALWAYS, X_ZERO, X_DEC, Y_ZERO, Y_DEC = 0, 1, 2, 3, 4
 PINS, PINDIRS, X, Y, NULL = 0, 1, 2, 3, 4     # destinations
 SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS = 0, 1, 2, 3  # IN sources
@@ -49,6 +49,12 @@ def in_(src: int, bits: int, delay: int = 0, side: int = 0) -> int:
 def push(delay: int = 0, side: int = 0) -> int:
     """RX FIFO <= ISR, ISR = 0; stalls while the RX FIFO is full."""
     return _word(OP_PUSH, delay, side, 0)
+
+
+def wait(level: int, index: int, delay: int = 0, side: int = 0) -> int:
+    """Stall until input pin (in_base + index) mod 8, as synchronised, equals level."""
+    assert level in (0, 1) and 0 <= index < 8
+    return _word(OP_WAIT, delay, side, (level << 7) | index)
 
 
 def nop(delay: int = 0, side: int = 0, op: int = 15) -> int:
@@ -134,8 +140,13 @@ class Engine:
             return
         w = self.imem[self.pc]
         op, delay, side, arg = w >> 20, (w >> 12) & 0xFF, (w >> 10) & 3, w & 0x3FF
-        if (op == OP_PULL and not self.fifo) or (op == OP_PUSH and len(self.rx) >= FIFO_DEPTH):
-            return  # stall
+        stall = (op == OP_PULL and not self.fifo) or (op == OP_PUSH and len(self.rx) >= FIFO_DEPTH)
+        if op == OP_WAIT:
+            pin = (self.in_base + (arg & 7)) & 7
+            stall = ((self.pins_in(t) >> pin) & 1) != (arg >> 7) & 1
+        if stall:
+            self._side(side)  # side-set applies while stalled
+            return
         self.delay = delay
         self.pc = (self.pc + 1) % DEPTH
         sel, n = arg >> 5, (arg & 0x1F) or 32
@@ -188,6 +199,9 @@ class Engine:
         elif op == OP_PUSH:
             self.rx.append(self.isr)
             self.isr = 0
+        self._side(side)
+
+    def _side(self, side: int) -> None:
         if self.side_count:
             if self.side_dirs:
                 self.pins_oe = self._win(self.side_base, self.side_count, side, self.pins_oe)

@@ -4,11 +4,12 @@
  *
  * One D1 engine: a small state machine running a program from a register-file instruction memory.
  * See explore/pio/README.md for the instruction set. Every instruction takes 1 + delay clocks, taken or not;
- * only PULL from an empty TX FIFO and PUSH to a full RX FIFO stall (the delay starts once they complete).
+ * only PULL from an empty TX FIFO, PUSH to a full RX FIFO and WAIT stall (the delay starts once they complete).
  *
  * Instruction (24 bits): [23:20] opcode, [19:12] delay, [11:10] side-set, [9:0] operand
  *   side-set: when enabled (side_count 1 or 2), bits [side_count-1:0] of [11:10] go to the side pins (values, or
- *             directions if side_dirs) in the clock the instruction takes effect; they win over SET/OUT on a shared pin
+ *             directions if side_dirs) in the clock the instruction takes effect, and already while it stalls (so
+ *             "release SCL, wait for SCL high" works); they win over SET/OUT on a shared pin
  *   0 JMP  [7:5] cond, [AW-1:0] target
  *          cond 0 always, 1 X==0, 2 X!=0 then X-- (X-- always happens), 3 Y==0, 4 Y!=0 then Y--, 5-7 never
  *   1 SET  [9:8] dest (0 pins, 1 pindirs, 2 X, 3 Y), [7:0] value
@@ -20,7 +21,8 @@
  *          shifts count bits of the source into the ISR: in_right puts them in at the MSB end (ISR >> n), otherwise
  *          at the LSB end (ISR << n). Pins: pin in_base is bit 0, then upward, wrapping at 8; bits 8-31 are 0
  *   5 PUSH RX FIFO <= ISR, ISR = 0; stalls while the RX FIFO is full
- *   6-15   reserved, executes as a no-op (still takes 1 + delay clocks)
+ *   6 WAIT [7] level, [2:0] pin index relative to in_base: stalls until that (synchronised) pin equals level
+ *   7-15   reserved, executes as a no-op (still takes 1 + delay clocks)
  *
  * Fetch: the instruction register `instr` always holds imem[pc]; it is loaded with imem[pc_next] in the same clock
  * that pc becomes pc_next, so the memory read is not on the execute path and programs see no extra clocks.
@@ -107,9 +109,11 @@ module pio_engine #(
   wire [5:0] n = {arg[4:0] == 5'd0, arg[4:0]};
   wire [31:0] nmask = (n == 6'd32) ? 32'hFFFF_FFFF : ((32'd1 << n) - 32'd1);
 
-  // OUT: take n bits from the OSR.
-  wire [31:0] out_bits = out_right ? (osr & nmask) : ((osr >> (6'd32 - n)) & nmask);
-  wire [31:0] osr_next = (n == 6'd32) ? 32'd0 : (out_right ? (osr >> n) : (osr << n));
+  // OUT: take n bits from the OSR. Every shift is by n itself (no 32 - n subtract in front of a shifter, L10):
+  // shifting left, {out bits, new OSR} = {32'b0, OSR} << n.
+  wire [63:0] osr_l = {32'd0, osr} << n;
+  wire [31:0] out_bits = out_right ? (osr & nmask) : osr_l[63:32];
+  wire [31:0] osr_next = out_right ? ((n == 6'd32) ? 32'd0 : (osr >> n)) : osr_l[31:0];
   wire [15:0] out_w = window(out_base, out_count, out_bits[7:0]);
 
   // IN: shift n bits of the source into the ISR.
@@ -124,8 +128,8 @@ module pio_engine #(
     endcase
   end
   wire [31:0] in_bits = in_src & nmask;
-  wire [31:0] isr_next = (n == 6'd32) ? in_bits :
-                         in_right ? ((isr >> n) | (in_bits << (6'd32 - n))) : ((isr << n) | in_bits);
+  wire [63:0] isr_r = {in_bits, isr} >> n;  // shifting right: new bits enter at the MSB end
+  wire [31:0] isr_next = in_right ? isr_r[31:0] : ((n == 6'd32) ? in_bits : ((isr << n) | in_bits));
 
   reg jmp_take;
   always @(*) begin
@@ -140,7 +144,8 @@ module pio_engine #(
   end
 
   wire exec = run & running & (delay_cnt == 8'd0);
-  wire stall = ((op == 4'd2) & tx_empty) | ((op == 4'd5) & rx_full);
+  wire wait_pin = pins_rot2[arg[2:0]];  // pin in_base + index, from the IN rotation (no adder)
+  wire stall = ((op == 4'd2) & tx_empty) | ((op == 4'd5) & rx_full) | ((op == 4'd6) & (wait_pin != arg[7]));
   assign tx_pop = exec & (op == 4'd2) & ~tx_empty;
   assign rx_push = exec & (op == 4'd5) & ~rx_full;
   assign rx_data = isr;
@@ -150,7 +155,8 @@ module pio_engine #(
                           (op == 4'd0 && jmp_take)     ? arg[AW-1:0] : pc + 1'b1;
   always @(posedge clk) instr <= imem[pc_next];
 
-  // Pin updates of this instruction (before side-set).
+  // Pin updates of this instruction. Only PULL, PUSH and WAIT stall, and they write pins by side-set alone, so the
+  // same update applies whether or not the instruction stalls (stall stays off the pin path).
   reg [7:0] p_out, p_oe;
   always @(*) begin
     p_out = pins_out;
@@ -186,10 +192,12 @@ module pio_engine #(
         delay_cnt <= 8'd0;
       end else if (delay_cnt != 8'd0) begin
         delay_cnt <= delay_cnt - 1'b1;
-      end else if (!stall) begin
+      end else begin
+        pins_out <= p_out;
+        pins_oe  <= p_oe;
+      end
+      if (exec && !stall) begin
         delay_cnt <= delay;
-        pins_out  <= p_out;
-        pins_oe   <= p_oe;
         case (op)
           4'd0: begin  // JMP
             if (arg[7:5] == 3'd2) x <= x - 1'b1;

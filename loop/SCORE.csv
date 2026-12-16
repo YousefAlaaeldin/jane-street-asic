@@ -13,3 +13,4 @@ R008,2026-12-16,d1b98ec,D1,explore/pio,10,10,1,,7022,1158,,,,,,"OSR, PULL/OUT, 4
 R009,2026-12-16,4043634,D1,explore/pio,11,11,1,,6555,1177,,,,,,"registered fetch, 5-bit OUT count; ltp depth 54 -> 37; 3/3 mutations caught"
 R010,2026-12-16,98d6573,D1,explore/pio,15,15,1,,8729,1400,,,,,,"side-set, IN/PUSH, RX FIFO + host READ_FIFO, input sync; ltp depth 46; 5/5 mutations caught"
 R011,2026-12-16,15763bc,D1,explore/pio,18,18,2,,8729,1400,,,,,,SPI master modes 0-3 from one 11-instr program; negative tests; no RTL change
+R013,2026-12-16,126407e,D1,explore/pio,21,21,3,,8708,1400,,,,,,"WAIT, side-set while stalled, I2C master program (23 instr) with stretching; depth 46 (49 before restructuring); design_puller tested"

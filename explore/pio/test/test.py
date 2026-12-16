@@ -14,7 +14,8 @@ from bench.protocols.spi import SpiMaster, SpiSlave
 
 import pioasm as pa
 from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
-from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS
+from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS, wait
+from bench.protocols.i2c import OpenDrainLine, I2cSlave, design_puller
 from bench.protocols.uart import UartSink
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -71,7 +72,7 @@ def first_change(trace):
     return i
 
 
-async def run_and_compare(dut, host, program, cycles, base=0, count=8, pins_in=None, **cfg):
+async def run_and_compare(dut, host, program, cycles, base=0, count=8, pins_in=None, engine=None, **cfg):
     """Load and start `program`, capture `cycles` clocks of pins, check them against the reference model.
 
     The capture starts before the run bit is written; RTL and model are aligned on their first pin change, so every
@@ -82,7 +83,7 @@ async def run_and_compare(dut, host, program, cycles, base=0, count=8, pins_in=N
     cap = cocotb.start_soon(capture(dut, cycles + 200))
     await start(host)
     rtl = await cap
-    eng = pa.Engine(program, base, count, pins_in=pins_in, **cfg)
+    eng = engine or pa.Engine(program, base, count, pins_in=pins_in, **cfg)
     eng.pins_out, eng.pins_oe = before
     ref = [before] + eng.trace(cycles + 200)
     r0, m0 = first_change(rtl), first_change(ref)
@@ -609,3 +610,177 @@ async def test_spi_master_negative(dut):
     got_mosi, rx, _ = await spi_run(dut, 0, 2, [0xA5, 0x3C], [0x5A, 0xC3], check=False)
     assert got_mosi == [0xA5, 0x3C], "MOSI does not depend on input latency"
     assert [w & 0xFF for w in rx] != [0x5A, 0xC3], f"half period 2 read MISO correctly: {rx}"
+
+
+# ---- R013: WAIT, I2C master ----
+
+class LoopbackEngine(pa.Engine):
+    """Reference model with the testbench's loopback: input pin `dst` follows output pin `src`, seen 3 clocks after
+    the instruction that drove it (R010)."""
+
+    def __init__(self, program, src=0, dst=1, **kw):
+        self.hist, self.src, self.dst = [], src, dst
+        super().__init__(program, pins_in=self._lb, **kw)
+
+    def _lb(self, t):
+        return (((self.hist[t - 3] >> self.src) & 1) << self.dst) if t >= 3 else 0
+
+    def step(self):
+        super().step()
+        self.hist.append(self.pins_out)
+
+
+def start_loopback(dut, src=0, dst=1):
+    async def lb():
+        while True:
+            await FallingEdge(dut.clk)
+            dut.uio_in.value = ((int(dut.uio_out.value) >> src) & 1) << dst
+    return cocotb.start_soon(lb())
+
+
+@cocotb.test()
+async def test_wait_pin(dut):
+    """WAIT stalls until a pin reaches a level, then runs its delay; side-set applies while it stalls."""
+    host = await reset(dut)
+    lb = start_loopback(dut)
+    prog = [
+        set_(PINDIRS, 0x0D, side=0),
+        set_(PINS, 0, delay=15, side=0),
+        set_(PINS, 1, side=0),          # 2: drive pin 0 high (looped back to pin 1)
+        wait(1, 0, delay=4, side=1),    # pin in_base+0 = 1; side pin 3 high while waiting; 3 clocks, then 5 more
+        set_(PINS, 0b100, side=0),      # pin 2 marker, pin 0 low
+        wait(0, 0, side=1),
+        set_(PINS, 0, delay=7, side=0),
+        jmp(2, side=0),
+    ]
+    cfg = dict(side_base=3, side_count=1, in_base=1)  # WAIT indices are relative to the IN base
+    eng = LoopbackEngine(prog, **cfg)
+    tr = await run_and_compare(dut, host, prog, 300, engine=eng, **cfg)
+    lb.kill()
+    # From pin 0 rising to the pin 2 marker: the WAIT sees the pin 3 clocks after the SET, then 1 + 4 clocks.
+    rise = next(i for i, (o, _) in enumerate(tr) if o & 1)
+    mark = next(i for i, (o, _) in enumerate(tr) if o & 4)
+    assert mark - rise == 3 + 1 + 4, f"pin 0 high at {rise}, marker at {mark}"
+    # In clock `rise` the SET (side 0) is still current; the WAIT is current from the next clock on.
+    assert (tr[rise][0] >> 3) & 1 == 0
+    assert all((o >> 3) & 1 for o, _ in tr[rise + 1:mark]), "side pin 3 must be high while WAIT stalls"
+
+
+def i2c_master_program(half: int):
+    """I2C master. Pins: 0 SDA, 1 SCL, both open drain (values stay 0; a pin direction of 1 pulls the line low).
+    SCL is side-set on directions (side 1 = pull low); SDA is OUT/SET on directions; IN reads SDA; WAIT reads SCL, so
+    a slave can stretch the clock. One TX word per byte, MSB first:
+      [31] START (or repeated START) before the byte, [30:22] 9 bits to put on SDA as pull-low bits (8 data bits
+      inverted, then the ACK bit: 0 = release so the slave can ACK, 1 = master ACK), [21] STOP after the byte.
+    One RX word per byte: the 9 SDA bits as read, (byte << 1) | ack, ack 0 = acknowledged. 23 instructions."""
+    h = half - 1
+    return [
+        set_(PINDIRS, 0, side=0),            # 0: idle, both lines released
+        pull(side=0),                        # 1
+        out(X, 1, side=0),                   # START flag
+        jmp(6, X_ZERO, side=0),
+        wait(1, 1, delay=h, side=0),         # 4: SCL really high
+        set_(PINDIRS, 1, delay=h, side=0),   # START: SDA low while SCL high
+        set_(Y, 8, side=1),                  # 6: SCL low; 9 bits
+        out(PINDIRS, 1, delay=h, side=1),    # 7: SDA changes while SCL is low
+        wait(1, 1, delay=h, side=0),         # release SCL, wait for it (stretching), hold
+        in_(SRC_PINS, 1, side=0),            # sample SDA while SCL is high
+        jmp(7, Y_DEC, side=1),               # 10: SCL low
+        push(delay=h, side=1),
+        out(X, 1, side=1),                   # STOP flag
+        jmp(18, X_ZERO, side=1),
+        set_(PINDIRS, 1, delay=h, side=1),   # 14: SDA low while SCL low
+        wait(1, 1, delay=h, side=0),
+        set_(PINDIRS, 0, delay=h, side=0),   # STOP: SDA released while SCL high
+        jmp(1, side=0),
+        pull(side=1),                        # 18: next byte, SCL held low meanwhile
+        out(X, 1, side=1),
+        jmp(6, X_ZERO, side=1),
+        set_(PINDIRS, 0, delay=h, side=1),   # repeated START: release SDA while SCL low,
+        jmp(4, side=0),                      # then release SCL and go to START
+    ]
+
+
+def i2c_word(byte=None, start=False, stop=False, read=False, master_ack=False):
+    """TX word for i2c_master_program: write `byte`, or read a byte (release SDA) and ACK it if master_ack."""
+    if read:
+        bits = (0x00 << 1) | int(master_ack)
+    else:
+        bits = ((~byte & 0xFF) << 1) | 0
+    return (int(start) << 31) | (bits << 22) | (int(stop) << 21)
+
+
+async def i2c_run(dut, half, stretch, words, stops):
+    host = await reset(dut)
+    sda = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                        observers=[in_bit(dut, "uio_in", 0)])
+    scl = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
+                        observers=[in_bit(dut, "uio_in", 1)])
+    lines = [cocotb.start_soon(sda.run()), cocotb.start_soon(scl.run())]
+    slave = I2cSlave(dut.clk, sda, scl, address=0x50, stretch=stretch)
+    await load(host, i2c_master_program(half), base=0, count=1, out_base=0, out_count=1, shift_right=False,
+               in_base=0, in_right=False, side_base=1, side_count=1, side_dirs=True)
+
+    async def serve():
+        try:
+            return await slave.serve(stops=stops, timeout_cycles=60_000)
+        except (AssertionError, TimeoutError) as e:
+            return e
+
+    srv = cocotb.start_soon(serve())
+    await start(host)
+    pending, rx = list(words), []
+    for _ in range(4000):
+        if not pending and len(rx) >= len(words):
+            break
+        st = await status(host)
+        if st & 0x20:
+            rx += await read_words(host, 1)
+        elif pending and not st & 0x01:
+            await host.transfer(pa.write_fifo(pending.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 100)
+    log = await srv
+    sda.stop()
+    scl.stop()
+    if isinstance(log, Exception):
+        raise log
+    return log, rx
+
+
+def acks(rx):
+    return [(w & 1) == 0 for w in rx]
+
+
+def bytes_of(rx):
+    return [(w >> 1) & 0xFF for w in rx]
+
+
+@cocotb.test()
+async def test_i2c_master_write_and_read(dut):
+    """I2C master from a program against the benchmark slave: a write with pointer, then pointer write + repeated
+    START + read of 3 bytes (master ACK, ACK, NACK), with and without clock stretching."""
+    for half, stretch in ((5, 0), (5, 9), (3, 0)):
+        words = [i2c_word(0xA0, start=True), i2c_word(0x10), i2c_word(0xDE), i2c_word(0xAD), i2c_word(0xBE, stop=True),
+                 i2c_word(0xA0, start=True), i2c_word(0x10), i2c_word(0xA1, start=True),
+                 i2c_word(read=True, master_ack=True), i2c_word(read=True, master_ack=True),
+                 i2c_word(read=True, master_ack=False, stop=True)]
+        log, rx = await i2c_run(dut, half, stretch, words, stops=2)
+        tag = f"half {half} stretch {stretch}"
+        assert log == [
+            ("start",), ("addr", 0x50, "W", True), ("write", 0x10), ("write", 0xDE), ("write", 0xAD),
+            ("write", 0xBE), ("stop",),
+            ("start",), ("addr", 0x50, "W", True), ("write", 0x10), ("restart",), ("addr", 0x50, "R", True),
+            ("read", 0xDE, 1), ("read", 0xAD, 1), ("read", 0xBE, 0), ("stop",),
+        ], (tag, log)
+        assert acks(rx[:8]) == [True] * 8, (tag, [hex(w) for w in rx])
+        assert bytes_of(rx[8:]) == [0xDE, 0xAD, 0xBE], (tag, [hex(w) for w in rx])
+
+
+@cocotb.test()
+async def test_i2c_master_nack(dut):
+    """A wrong address is NACKed: the host sees ack = 0 in the RX word and the slave logs it."""
+    words = [i2c_word(0xA2, start=True, stop=True)]
+    log, rx = await i2c_run(dut, 4, 0, words, stops=1)
+    assert log == [("start",), ("addr", 0x51, "W", False), ("stop",)], log
+    assert acks(rx) == [False] and bytes_of(rx) == [0xA2], [hex(w) for w in rx]
