@@ -17,6 +17,44 @@ Template:
 
 ---
 
+## R007 · 2026-12-16 04:30 · WORK · D1 pio (step 1 of 10)
+**Hypothesis:** If I build one engine with a 32-instruction register-file program memory loaded through a host SPI
+port, and only SET (pins, pin directions, X, Y), JMP (always, X/Y zero, X--/Y--) and a delay field, then programs
+alone produce exact edges (a square wave with fixed widths, X+1 loop counts, a 3000-clock wait from nested loops) and
+the RTL matches a Python reference model clock for clock, at roughly 1-2k local cells, because these are the
+"drive a pin", "wait" and "count and branch" primitives with nothing protocol-specific.
+**Did:** `explore/pio/`: `src/project.v` (same top module and ports as `src/`; host SPI on `ui_in[2:0]` and
+`uo_out[0]`, engine pins on `uio`), `src/host_spi.v` (synchronised SPI slave; commands WRITE_IMEM and WRITE_REG with
+auto-increment), `src/pio_engine.v` (24-bit instructions: opcode, 8-bit delay, 12-bit operand; SET to a
+base/count pin window that wraps; reserved opcodes are no-ops), `test/pioasm.py` (encoder, host frames, cycle-exact
+reference `Engine`), `test/test.py` (6 tests through the pins only, using `bench.protocols.spi.SpiMaster` as the
+host), `test/Makefile`, `README.md` (pins, host commands, ISA, measurements). Choice to note: the host port is a
+serial SPI slave so the RP2350's hardware SPI can load programs while 21 pins stay free for protocols; it is
+reversible, and the program-load path is not a taste decision at this stage. No change to `src/` or `bench/`.
+**Measured:** explore/pio tests 6/6 (idle after reset, exact 10/10-clock square wave over 30+ periods with a reserved
+opcode as no-op, X=4 gives exactly 5 pulses and X==0 / Y==0 jumps behave, 3000-clock high time from nested loops,
+SET window base 6 count 3 wraps to pins 6, 7, 0, stop freezes pins and a reloaded program runs from PC 0); every
+program matches the reference model on every clock. Mutation check (L7, reverted): delay off by one -> 4 tests fail;
+window without wrap -> window test fails; restart keeping the PC -> restart test fails; X-- only when taken -> loop
+test fails (4/4 caught). Local synth: 4600 cells, 930 flip-flops (D0: 153 / 27); 768 flip-flops are the 32 x 24-bit
+program memory. Logic depth (yosys `ltp`): 26 (D0: 11, which has 11.4 ns slack on CI). `src/` tests 3/3.
+**Result:** partial. Function worked as hypothesised (the first failures were a test-alignment bug: the capture
+started after the engine had already run its first instruction; fixed by starting the capture before the run
+frame). Area was 2-3x my guess: scaling D0's ratio (153 local cells -> 0.339 % on CI) puts this one engine near
+10 % utilisation, almost all of it program memory in flip-flops plus its 32:1 read mux. That weakens L4 for this
+design: with a private flip-flop memory per engine, about 4 engines reach the 40-50 % routing comfort zone.
+Logic depth 26 is untested on CI; D0's numbers suggest it fits 16.6 ns, but this is the first thing CI must confirm
+if D1 is promoted. Process slip: an inline Python edit opened test.py with an invalid newline argument and truncated
+it; the file was rewritten from the version in this session.
+**Lesson:** candidate C1: program memory in flip-flops dominates an engine's area (768 of 930 flip-flops, ~10 % of
+the 8x4 core per 32 x 24-bit memory), so "area is free" (L4) holds for logic but not for memory; share one program
+memory between engines, narrow the instruction word, or test an SRAM macro before multiplying engines.
+**Inbox:** none open.
+**Next:** D1 step 2: OUT/PULL with an output shift register and a host TX FIFO (WRITE_REG to a FIFO register), then
+UART TX at 115200 from a program, checked by `bench.protocols.uart.UartSink`.
+
+---
+
 ## R006 · 2026-12-16 04:10 · REVIEW · B0 -> D1 pio
 **Hypothesis:** If I mark B0 done, promote the seven candidates, turn the bench's timing constants into clock counts
 in FUNDAMENTALS and write D1 with exit criteria that can actually fail at 8x4, then D1 starts with requirements it

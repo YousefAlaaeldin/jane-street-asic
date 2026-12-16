@@ -54,5 +54,8 @@ bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with th
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
+- **C1 (R007). Program memory in flip-flops dominates an engine's area.** 768 of the first engine's 930 flip-flops
+  are its 32 x 24-bit program memory (about 10 % of the core estimated); L4's "area is free" holds for logic, not for
+  memory. Share program memory between engines, narrow the word, or test an SRAM macro before multiplying engines.
+- (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
   C6 -> L8.)
