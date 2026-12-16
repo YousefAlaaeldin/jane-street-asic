@@ -38,3 +38,4 @@ R037,2026-12-16,b7ebee4,B2,explore/pio,40,40,5,5,9173,1437,,,,,,Manchester recei
 R038,2026-12-16,e85d739,B2,explore/pru,27,27,4,5,7120,1257,,,,,,Manchester receiver held-out from a 15-instr program on frozen D2; down to 10 clk/bit with 3% senders (D1 program 28: boundary not compensated); git diff 11653de -- explore/pru/src empty
 R039,2026-12-16,b7e85ed,B2,explore/pio,41,41,5,5,9173,1437,,,,,,Manchester RX with compensated byte boundary (15 instr) reaches 10 clk/bit like D2 (was 28); git diff e1c89ef -- explore/pio/src empty
 R040,2026-12-16,4caed94,B2,explore/pio,43,43,5,5,9173,1437,,,,,,"Manchester transmitter from a 29-instr program on frozen D1; exact half bits, RTL = model; down to 18 clk/bit; git diff e1c89ef -- explore/pio/src empty"
+R040,2026-12-16,9d90ba4,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for 9d90ba4 (src unchanged since e336186): same numbers as before

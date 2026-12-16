@@ -6,16 +6,18 @@
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
 | Working on | **B2 held-out breadth campaign** (steps 1-4 of 8 done: Manchester receiver on D1 and D2, both down to 10 clocks per bit; Manchester transmitter on D1): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
-| `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
-| gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
+| `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9d90ba4, unchanged since e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
+| gds build time | 50, 56, 77 min for single pushes; this session's builds took 65-74 min, but up to 10 ran at once (every push rebuilds the unchanged `src/`), so durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036); self-tests 32/32 |
 | Flexibility score | **D1: 5 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); **D2: 5** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); zero RTL change since each freeze; 5 of 8 held-out models written, all pass on both designs. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
-| CI on `main` | test and docs green through 7834666 (R035); gds green for 08c4a46; the 9 gds builds of R027-R035 were still running together at R036 (`src/` unchanged since e336186) |
+| CI on `main` | no failures this session: test and docs green for every push through 6b7641e (R040); gds green for R027-R031 (17fa144 to 9d90ba4), the rest still running at the session's end |
 
 ## Last runs
 - R040 (work, B2): Manchester transmitter on D1's frozen ISA (29 instructions, every half bit exact, down to 18 clocks per bit); 43/43. Counted under the same held-out protocol as the receiver.
 - R039 (work, B2): D1's Manchester receiver with a compensated byte boundary reaches 10 clocks per bit like D2 (was 28); 41/41.
 - R038 (work, B2): Manchester receiver held-out on D2's frozen ISA (15 instructions), down to 10 clocks per bit (6 Mbit/s); D2 now 5 held-out; 27/27.
+
+Session note (R027-R040): INBOX.md was re-read only at the start and before R028, not before every step; `git diff` shows it (and GUARDRAILS.md) unchanged all session.
 
 ## Next up
 1. R041: Manchester transmitter on D2 (32 instructions at most: expect a tight fit). R042 (review): next held-out model (DMX512, SWD or JTAG).
