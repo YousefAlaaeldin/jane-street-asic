@@ -17,3 +17,4 @@ R013,2026-12-16,126407e,D1,explore/pio,21,21,3,,8708,1400,,,,,,"WAIT, side-set w
 R014,2026-12-16,cb986fa,D1,explore/pio,24,24,3,,9173,1437,,,,,,"16-bit clock divider (UART 13->9 instr), JMP PIN cond 5; depth 46; 3/3 mutations caught"
 R015,2026-12-16,fbfb185,D1,explore/pio,26,26,3,1,9173,1437,,,,,,WS2812 held-out from a 9-instr program; git diff e1c89ef -- explore/pio/src empty
 R016,2026-12-16,4f6ab34,D1,explore/pio,28,28,3,2,9173,1437,,,,,,1-Wire held-out from a 21-instr program (1 us ticks); git diff e1c89ef -- explore/pio/src empty
+R017,2026-12-16,76c412a,D1,explore/pio,28,28,3,2,9177,1437,,,,,,area breakdown: read port dominates memory; mux-aware top 4877 cells (D0 102); shared imem saves 7-11% of a 2nd engine; no RTL change

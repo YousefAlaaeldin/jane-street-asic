@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R016 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R017 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **D1 pio**, step 9 of 10 done (R016). ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). One engine is about 19-20 % of the core (estimate) |
+| Working on | **D1 pio**, step 10 of 10 done (R017): budget used, review next. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire and WS2812; self-tests 22/22 |
@@ -13,16 +13,15 @@
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R017 (work, D1): area breakdown: the program memory's read port, not its flip-flops, dominates; shared memory
+  saves only 7-11 % of a second engine; keep private memories, no second engine before real area numbers.
 - R016 (work, D1): second held-out protocol: 1-Wire master (21 instructions, 1 us ticks) passes Read ROM and
   scratchpad write/read; a 50 us write-0 is rejected.
-- R015 (work, D1): first held-out protocol: WS2812 in 9 instructions on the frozen ISA, two frames to 8 LEDs
-  within datasheet bands; a 600 ns high time is rejected.
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
 
 ## Next up
-1. D1 step 10: shared program memory / second engine decision, with flip-flop counts.
-2. R018 review: judge D1 against its exit criteria; plan the D2 comparison; held-out models for the review.
+1. R018 review: judge D1 against its exit criteria; correct L4 with the MUX-aware numbers; plan the D2 comparison.
 3. If D1 ends on track, a short D2 comparison (about 6 steps) before Converge (2027-01-01).
 
 ## Needs you

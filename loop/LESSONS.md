@@ -87,5 +87,8 @@ defined reset level for the same reason. *Evidence: R008 (UART), R011 (SPI). Con
 - **C7 (R016). Once a divider sets the tick, a slow protocol's time scale fits one 8-bit delay field.** 1-Wire at
   1 us ticks needs no nested loops (21 instructions, readable delays); only protocols that need resolution (WS2812)
   run at full speed.
+- **C8 (R017). Generic cmos2 gate counts overstate multiplexers 2-3x against flip-flops.** A 32 x 24 read port is
+  2361 cmos2 cells but 833 with MUX cells; memory-heavy designs look larger than they are. Compare them with a
+  MUX-aware gate set (`explore/pio/area_sweep.sh`).
 - (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
   L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

@@ -88,6 +88,22 @@ traces must match clock for clock.
 | R011 | 18/18 | 8729 / 1400 | 46 | no RTL change: SPI master program, 4 modes, plus negative tests |
 | R010 | 15/15 | 8729 / 1400 | 46 | + side-set, IN, PUSH, 4 x 32 RX FIFO, host READ_FIFO, input synchroniser; yosys shares the OUT and IN shifters into one deep path |
 
+## Area breakdown (R017, `bash explore/pio/area_sweep.sh`)
+
+| Part | Generic cmos2 cells | With MUX/AOI/OAI cells |
+|---|---|---|
+| Whole design (engine, host port, 2 FIFOs, registers) | 9177 (1437 flip-flops) | 4877 |
+| Engine alone, 32 instructions | 7340 | 3759 |
+| Each extra instruction word (24 bits) | about 103 (flat from 8 to 64 words) | |
+| Program memory 32 x 24, one read port | 3206 | 1654 |
+| Its second read port | +2361 | +833 |
+| Host SPI port | 653 | |
+| D0 (`src/`), for scale | 153 | 102 |
+
+Most of a register program memory is its read multiplexer, not its flip-flops. A second engine sharing the program
+memory still needs its own read port, so sharing saves only about 7-11 % against a private memory. By D0's single
+CI calibration point the whole design is an estimated 16 % (MUX-aware count) to 20 % (cmos2) of the 8x4 core.
+
 ## Programs
 
 | Protocol | Instructions | Test | Notes |

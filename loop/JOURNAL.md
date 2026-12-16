@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R017 · 2026-12-16 05:00 · WORK · D1 pio (step 10 of 10)
+**Hypothesis:** If I break D1's area into engine logic, program memory (storage and read port), FIFOs and host port,
+and price a second engine with private and with shared program memory, then the memory decision can be made on
+numbers; I expect sharing to save most of the memory cost, because R007 found the memory flip-flops to be most of
+the engine's flip-flops.
+**Did:** `explore/pio/area_sweep.sh`: synthesizes the top, the engine at program depths 8, 16, 32 and 64, the host
+port, and a bare 32 x 24 register memory with 1 and 2 read ports; then repeats the main ones with a gate set that has
+MUX/AOI/OAI cells, since generic cmos2 gates (NAND/NOR/NOT) make multiplexers look expensive. README area table.
+No RTL change (the freeze at `e1c89ef` stands; held-out tests still pass).
+**Measured:** cmos2: top 9177 cells / 1437 flip-flops; engine 4870 / 5696 / 7340 / 10672 cells at 8 / 16 / 32 / 64
+instructions, about 103 cells per instruction word throughout, so about 4040 cells of engine logic; host port 653;
+memory 3206 cells with one read port, +2361 for a second. With MUX cells: top 4877, engine 3759, memory 1654, second
+read port +833, D0 102. A first attempt to find an IHP liberty file by searching the whole WSL filesystem took over
+5 minutes and was stopped (no install; GUARDRAILS rule 9).
+**Result:** the hypothesis was wrong. The memory's cost is mostly its read multiplexer, not its flip-flops, and a
+second engine needs its own read port even with a shared memory, so sharing saves only about 7-11 % of a second
+engine. Decision for D1: keep private program memories; do not add a second engine before a real area figure
+exists. With the MUX-aware count the whole design is about 16 % of the core by D0's ratio (20 % with cmos2), so two
+engines would land near 32-40 %, inside the routing band but with little room. Both estimates rest on one CI
+calibration point, which makes real IHP numbers (STATUS question) the deciding input again.
+**Lesson:** candidate C8: generic cmos2 gate counts overstate multiplexers about 2-3x against flip-flops (a 32 x 24
+read port: 2361 vs 833 cells), so memory-heavy designs look larger than they are; compare such designs with a
+MUX-aware gate set, and treat "flip-flops dominate" claims from cmos2 counts with care (R007's C1 rested on them).
+**Inbox:** none open.
+**Next:** R018 REVIEW (multiple of 6, and D1's budget is used): judge D1 against its exit criteria, correct L4 with the
+MUX-aware numbers, plan the D2 comparison, and add one held-out bench model if time allows.
+
+---
+
 ## R016 · 2026-12-16 04:55 · WORK · D1 pio (step 9 of 10, second held-out)
 **Hypothesis:** If I write a 1-Wire master program for the frozen ISA (CLKDIV = 60 so delays are in microseconds;
 open drain through the pin direction; one loop for both writes and reads, since a read slot is a write-1 slot that
