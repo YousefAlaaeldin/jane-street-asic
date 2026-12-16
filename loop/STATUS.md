@@ -1,24 +1,24 @@
 # Status
 
-*Updated by run R032 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R033 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **B1 comparison campaign** (5 of 8 steps done: UART RX and SPI slave on both designs, NEC IR held-out on D1; NEC on D2 and PS/2 next): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
+| Working on | **B1 comparison campaign** (6 of 8 steps done: UART RX, SPI slave and held-out NEC IR on both designs; PS/2 host next): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812, NEC IR and PS/2 host (R030); self-tests 29/29 |
-| Flexibility score | **D1: 3 held-out protocols** (WS2812, 1-Wire, NEC IR); **D2: 2** (WS2812, 1-Wire); zero RTL change since each freeze; 4 of 8 held-out models ready (NEC IR not yet tried on D2, PS/2 on neither). Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
+| Flexibility score | **D1: 3 held-out protocols** (WS2812, 1-Wire, NEC IR); **D2: 3** (WS2812, 1-Wire, NEC IR); zero RTL change since each freeze; 4 of 8 held-out models ready (PS/2 not yet tried). Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
 | CI on `main` | test, docs and gds green for 08c4a46 (R026's last commit) |
 
 ## Last runs
+- R033 (work, B1): NEC IR held-out on D2's frozen ISA in all 32 instructions (D1 22), exact to the clock; D2 now 3 held-out; 22/22.
 - R032 (work, B1): NEC IR held-out on D1's frozen ISA (22 instructions, clock divider 527), frame and repeat exact to the tick; D1 now 3 held-out; 35/35.
 - R031 (work, B1): SPI slave modes 0-3 on D2's frozen ISA, 12 instructions, half period 10 / 6 clocks (D1 7 / 6), no RTL change; D2 20/20.
-- R030 (review): B1 continues, reordered so NEC IR and PS/2 come next on both designs; PS/2 host model added; L19 (slaves following a foreign clock).
 
 ## Next up
-1. R033: NEC IR held-out on D2 (no divider: 9 ms waits need nested DELAY loops). R034-R035: PS/2 host on both.
+1. R034-R035: PS/2 host (held-out, model R030) on D1, then D2.
 2. R036 (review): add one more held-out model (DMX512, SWD, JTAG or Manchester).
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
@@ -35,8 +35,8 @@
 | SPI slave, modes 0-3 (B1) | 14 (CPHA 0) / 11 (CPHA 1); minimum half period 7 / 6 clocks | 12 in every mode; minimum half period 10 / 6 clocks |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
-| NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | next (R033) |
-| Held-out protocols passed | 3 | 2 |
+| NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
+| Held-out protocols passed | 3 | 3 |
 | Real (IHP) timing | unknown | unknown |
 
 ## Needs you

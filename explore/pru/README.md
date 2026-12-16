@@ -38,6 +38,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Protocol | Instructions (D1) | Test | Notes |
 |---|---|---|---|
+| **NEC IR transmitter (held-out)**, frames and repeat codes, active high | 32 of 32 (D1: 22) | `test_nec_heldout`, `test_nec_heldout_negative` | written after the freeze, no RTL change; no divider, so every wait is a loop of 16385-clock iterations (2 per NEC unit: 546 us, 2.9 % short, inside every band); r3:r2 shift as one 32-bit register (two SHIFTs per bit, carry chained); the stop mark is the bit-mark code with no bits left; host sends a control word, then two 16-bit halves; every run equals its hand-counted clocks and the model's. Fills the whole program memory |
 | **1-Wire master (held-out)**, reset/presence, byte slots | 28 (D1: 21) | `test_onewire_heldout`, `test_onewire_heldout_negative` | written after the freeze, no RTL change; no divider, so delays are in clocks (60 per us); PIN = not C on the direction means the host sends data as is; CRC-8 on the chip would need about 9 more instructions and does not fit |
 | **WS2812 (held-out)**, 60 MHz, two words per LED ((G << 8) \| R, then B << 8) | 22 (D1: 9) | `test_ws2812_heldout`, `test_ws2812_heldout_negative` | written after the freeze, no RTL change; per bit PIN high, SHIFT, DELAY, PIN = C, DELAY, PIN low, DELAY, DJNZ: 75 clocks; two copies of the bit loop because PULL loads 16 bits |
 | SPI slave, modes 0-3, MSB first, 8-bit words | 12 (D1: 14 / 11) | `test_spi_slave_modes`, `test_spi_slave_min_half_and_negative` | written after the freeze, no RTL change; the same pins, frames and replies as D1 (host queues byte << 8); MISO by SHIFT into C and PIN = C; minimum half period 10 clocks for CPHA 0 (D1: 7), because 7 one-clock instructions run between a byte's last trailing edge and the next MISO bit; 6 for CPHA 1 (D1: 6) |
@@ -49,6 +50,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R033 | 22/22 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: NEC IR held-out program |
 | R031 | 20/20 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: SPI slave program, modes 0-3 (B1) |
 | R028 | 18/18 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: UART RX program (B1) |
 | R025 | 15/15 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: 1-Wire held-out program |

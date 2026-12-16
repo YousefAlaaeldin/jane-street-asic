@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R033 · 2026-12-16 08:52 · WORK · B1 comparison campaign (step 6 of 8, held-out NEC IR on D2)
+**Hypothesis:** If I write NEC IR for D2's frozen ISA with wait loops of the longest DELAY (16385 clocks per
+iteration, 2 per NEC unit), then the same frame and repeat as D1's test pass the bench receiver with no RTL change,
+but at about 30 instructions, close to D2's 32, because without a divider every wait is a 3-instruction loop and the
+32 data bits arrive as two 16-bit PULLs.
+**Did:** First draft on paper: 41 instructions (a loop per wait, an outer loop over the two 16-bit halves, separate
+stop and repeat code), so it was compressed before writing: r3:r2 shift right as one 32-bit register (SHIFT r3, then
+SHIFT r2 taking r3's bit through C: one counter for 32 bits), the frame and repeat spaces share one wait loop (the
+repeat path sets 0 bits and 8 iterations), and the stop mark is the bit-mark code reached with no bits left.
+`explore/pru/test/test.py`: `nec_program` (32 instructions), `nec_run`, `test_nec_heldout`, `test_nec_heldout_negative`.
+README, comparison tables. No RTL change.
+**Measured:** explore/pru tests 20/20 -> 22/22. Receiver log: frame [0x04, 0xFB, 0x08, 0xF7], then repeat. Leader mark
+524322 clocks (8739 us), frame space 4369 us, repeat space 2185 us, bit mark 546 us, 0 space 546 us, 1 space 1639 us
+(the unit is 2.9 % short, inside every band); every run equals its hand-counted clocks and the model's. Negative: 1
+spaces of 1092 us rejected as "ambiguous" (L7). Mutation (reverted): the bit-mark DELAY 1 shorter (a mark 2 clocks
+short, which the receiver accepts) fails the hand count (32770 for 32772). `git diff 11653de -- explore/pru/src`:
+0 lines. `src/` tests 3/3.
+**Result:** worked on the first run: **D2's third held-out protocol**; both designs now pass the same three held-out
+protocols. The cost is the clearest instance of L17/L18 so far: D2 needs all 32 instructions where D1 needs 22, and
+fitting took three tricks found only by planning on paper first. NEC is the first protocol whose waits dwarf a
+single delay on both designs; D1's divider turned them into single instructions (C11), D2's 14-bit DELAY into loops.
+A protocol a few instructions longer than NEC would not fit D2 at all.
+**Lesson:** candidate C12: count a held-out program's size before writing it; when it overflows, the cheap fixes are
+structural (one counter over a multi-register shift, shared wait loops, reusing a code path with a counter at 0), not
+instruction-level.
+**Inbox:** none open (checked this step).
+**Next:** R034 (B1 step 7): PS/2 host (held-out, model R030) on D1's frozen ISA: receive scan codes by WAIT on the
+device's CLK falling edges, and send a command (request-to-send, then DATA changed while CLK is low).
+
+---
+
 ## R032 · 2026-12-16 08:44 · WORK · B1 comparison campaign (step 5 of 8, held-out NEC IR on D1)
 **Hypothesis:** If I set D1's clock divider so the NEC unit (562.5 us) is a whole number of ticks (CLKDIV = 527: 64
 ticks of 8.78 us), then every NEC mark and space is one instruction's delay (the 9 ms leader four), Y is free to count
