@@ -60,8 +60,9 @@ Consequences **[belief, from the table]**:
 9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester). For
    one start edge per frame (UART), WAIT plus counted delays is enough: both designs sample within 1 clock of every
    bit's middle, with glitch and framing checks, in 10 (D1) and 12 (D2) instructions **[evidence: R027, R028]**.
-   Streams with an edge in every bit (Manchester: bench model since R036) or long runs without edges (USB) are
-   untested on the designs.
+   With an edge in every bit (Manchester), D1 recovers the clock by re-timing on each mid-bit edge: 14
+   instructions, down to 28 clocks per bit with senders 3 % off **[evidence: R037]**; 10BASE-T's 6 clocks per bit is
+   far beyond it (D4). Long runs without edges (USB) are untested.
 9b. **Follow a foreign clock** (SPI slave, PS/2, I2C slave): the input synchroniser (2 clocks) plus the instructions
    between seeing an edge and moving a reply pin set the speed limit: D1's SPI slave needs a half period of 7 clocks
    (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
@@ -87,6 +88,7 @@ Consequences **[belief, from the table]**:
 | I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
 | 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
+| Manchester receiver (held-out, R037) | 14 | re-times on every mid-bit edge; down to 28 clocks per bit |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
 Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
@@ -106,7 +108,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
-| Held-out protocols passed | 4 | 4 |
+| Manchester receiver (held-out, B2) | 14; clock recovered from every mid-bit edge; 500 kbit/s, down to 28 clocks per bit | next (R038) |
+| Held-out protocols passed | 5 | 4 |
 | Real (IHP) timing | unknown | unknown |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges

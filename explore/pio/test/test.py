@@ -21,6 +21,7 @@ from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.nec import NecReceiver
 from bench.protocols.ps2 import Ps2Device, odd_parity
+from bench.protocols.manchester import ManchesterSource, manchester_bits
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -1622,3 +1623,98 @@ async def test_ps2_heldout_negative(dut):
         except AssertionError as e:
             err = str(e)
         assert err and reason in err, f"expected '{reason}', got {err}"
+
+
+# ---- R037 (B2): held-out Manchester receiver (ISA frozen at e1c89ef; no RTL change) ----
+
+def manchester_rx_program(cpb: int):
+    """Manchester receiver (IEEE 802.3: 1 = rising edge at mid-bit) on input pin 0, full clock rate, `cpb` clocks per
+    bit. Syncs on the start bit's mid-bit rise, then for every bit: waits to 3/4 of a bit after the last mid-bit edge
+    (the next bit's first half), and if the line is high there the bit is a 0: WAIT for the falling mid-bit edge; if
+    low, the bit is a 1 or the frame has ended: poll for the rise (JMP PIN, 2 clocks a poll) for half a bit, else back
+    to waiting for a frame. Every mid-bit edge re-times the next sample, so the sender's clock is recovered from the
+    data. IN reads the level just after the edge: the bit. One RX word per byte. 14 instructions."""
+    d = (3 * cpb) // 4 - 4
+    assert 0 <= d < 256 and cpb // 4 < 256
+    return [
+        wait(1, 0),                # 0: the start bit's mid-bit rise
+        set_(X, 7),                # 1: 8 bits per byte
+        nop(delay=d),              # 2: to 3/4 bit after the last mid-bit edge
+        jmp(8, PIN),               # first half high: a 0 follows
+        set_(Y, cpb // 4),         # 4: first half low: a 1, or the end of the frame
+        jmp(9, PIN),               # 5: poll for the rise
+        jmp(5, Y_DEC),
+        jmp(0),                    # 7: no edge for half a bit: end of frame
+        wait(0, 0),                # 8: the falling mid-bit edge of a 0
+        in_(SRC_PINS, 1),          # 9: the second half is the bit
+        jmp(2, X_DEC),
+        in_(SRC_ZEROS, 24),        # 11: right-justify the byte
+        push(),
+        jmp(1),                    # 13
+    ]
+
+
+def manchester_line(frames, cpb, idle_bits=3, lead=200):
+    line = [0] * lead
+    for f in frames:
+        for b in manchester_bits(f):
+            line += [1 - b] * (cpb // 2) + [b] * (cpb - cpb // 2)
+        line += [0] * (idle_bits * cpb)
+    return line + [0] * (2 * cpb)
+
+
+def manchester_rx_model(frames, cpb):
+    line = manchester_line(frames, cpb)
+    eng = pa.Engine(manchester_rx_program(cpb), in_base=0, jmp_pin=0, in_right=True,
+                    pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 0)
+    got = []
+    for _ in range(len(line)):
+        eng.step()
+        got += eng.rx
+        eng.rx = []
+    return got
+
+
+async def manchester_rx_run(dut, frames, cpb, cpb_src=None, **src_kw):
+    host = await reset(dut)
+    src = ManchesterSource(dut.clk, in_bit(dut, "uio_in", 0), cpb_src or cpb, **src_kw)
+    await load(host, manchester_rx_program(cpb), in_base=0, jmp_pin=0, in_right=True)
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    got = []
+    for f in frames:
+        await src.send(f)
+        while (await status(host)) & 0x20:
+            got += await read_words(host, 1)
+    return got
+
+
+MAN_FRAMES = [[0x00, 0xFF, 0xA5], [0x3C], [0x80, 0x01, 0x5A]]
+
+
+@cocotb.test()
+async def test_manchester_rx_heldout(dut):
+    """Held-out protocol Manchester from a program alone: three frames at 120 clocks per bit (500 kbit/s), with idle
+    gaps of 3 bits between them, decoded exactly and equal to the reference model's words; senders 3 % slow and 3 %
+    fast are also decoded exactly (the program re-times on every mid-bit edge)."""
+    flat = [b for f in MAN_FRAMES for b in f]
+    assert manchester_rx_model(MAN_FRAMES, 120) == flat
+    assert await manchester_rx_run(dut, MAN_FRAMES, 120) == flat
+    for cpb_src in (123.6, 116.4):
+        got = await manchester_rx_run(dut, MAN_FRAMES, 120, cpb_src=cpb_src)
+        assert got == flat, f"sender at {cpb_src} clocks per bit: {[hex(b) for b in got]}"
+
+
+@cocotb.test()
+async def test_manchester_rx_heldout_limits_and_negative(dut):
+    """The fastest rate measured with senders 3 % off: 28 clocks per bit (2.1 Mbit/s) decodes exactly at the nominal
+    rate and 3 % either side. Checks seen to fail (L7): at 20 clocks per bit, and with senders 40 % slow or 30 % fast
+    at 120 (the 3/4-bit sample then lands outside the next bit's first half), the words are wrong."""
+    flat = [b for f in MAN_FRAMES for b in f]
+    for cpb_src in (28, 28 * 1.03, 28 * 0.97):
+        got = await manchester_rx_run(dut, MAN_FRAMES, 28, cpb_src=cpb_src)
+        assert got == flat, f"28 clocks per bit, sender at {cpb_src}: {[hex(b) for b in got]}"
+    assert await manchester_rx_run(dut, MAN_FRAMES, 20) != flat, "20 clocks per bit still works: the limit is wrong"
+    for cpb_src in (168, 84):
+        got = await manchester_rx_run(dut, MAN_FRAMES, 120, cpb_src=cpb_src)
+        assert got != flat, f"a sender at {cpb_src} clocks per bit was decoded exactly: the check is too loose"

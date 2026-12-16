@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R037 · 2026-12-16 09:16 · WORK · B2 held-out breadth campaign (step 1 of 8, Manchester receiver on D1)
+**Hypothesis:** If D1 decodes Manchester by sampling each bit's first half at 3/4 bit after the last mid-bit edge and
+then waiting for the next mid-bit edge (WAIT for a 0's fall; for a 1's rise, a JMP PIN poll with a timeout that also
+detects the end of the frame), then it decodes frames from the bench `ManchesterSource` with no RTL change in about
+14 instructions, and re-timing on every edge makes it tolerate senders a few percent off rate.
+**Did:** `explore/pio/test/test.py`: `manchester_rx_program(cpb)` (14 instructions), a model run, `manchester_rx_run`,
+`test_manchester_rx_heldout` (three frames at 120 clocks per bit, RTL = model, senders 3 % slow and fast) and
+`test_manchester_rx_heldout_limits_and_negative`. A temporary sweep (removed) measured the fastest rate. README,
+program and comparison tables. No RTL change.
+**Measured:** explore/pio tests 38/38 -> 40/40. All three frames (7 bytes, runs of equal bits, 3-bit idle gaps between
+frames) decode exactly, equal to the model. Sweep (exact / 3 % slow / 3 % fast): 60, 40, 32 and 28 clocks per bit all
+pass; 24 fails the fast sender; 20 and 16 fail. Negatives (L7): 20 clocks per bit, and senders 40 % slow or 30 % fast
+at 120, give wrong words. Mutation (reverted): a poll timeout of cpb/16 misses an on-time rise and the model decodes
+only [0, 0]. `git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked on the first run: **D1's fifth held-out protocol**, and the first that recovers its clock from an
+edge in every bit (FUNDAMENTALS primitive 9's open half). Fastest rate 28 clocks per bit (2.1 Mbit/s) with 3 %
+senders: the 3/4-bit point must sit between the next boundary and the next mid-bit edge after the instruction overhead
+(about 5 clocks) and the synchroniser. 10BASE-T (6 clocks per bit) stays out of reach of software, as D4 assumed.
+Limit worth stating: frame ends are not reported to the host (bytes only).
+**Lesson:** none new (re-timing on every edge is the standard Manchester method; the measured rate limit is recorded
+in FUNDAMENTALS).
+**Inbox:** none open (checked this step).
+**Next:** R038 (B2 step 2): the Manchester receiver on D2's frozen ISA, same tests (expect a lower top rate, since D2
+has no JMP-on-pin loop with a delay field, and more instructions).
+
+---
+
 ## R036 · 2026-12-16 09:10 · REVIEW · B1 comparison campaign (done) -> B2 held-out breadth campaign
 **Hypothesis:** If I close B1 on its evidence and point the rest of Explore at held-out breadth, then the next 15
 days raise the top score item on both designs and test where each design's ceiling is, which is what the Converge
