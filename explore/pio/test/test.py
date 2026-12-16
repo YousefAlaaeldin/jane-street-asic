@@ -13,7 +13,8 @@ from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster
 
 import pioasm as pa
-from pioasm import jmp, set_, nop, pull, out, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
+from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
+from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS
 from bench.protocols.uart import UartSink
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -37,10 +38,13 @@ def pins(dut):
     return int(dut.uio_out.value), int(dut.uio_oe.value)
 
 
-async def load(host, program, base=0, count=8, out_base=0, out_count=8, shift_right=True, fifo=()):
+async def load(host, program, base=0, count=8, out_base=0, out_count=8, shift_right=True, in_base=0, in_right=True,
+               side_base=0, side_count=0, side_dirs=False, fifo=()):
     await host.transfer(pa.write_reg(0, 0))  # stop
     await host.transfer(pa.write_imem(program))
-    await host.transfer(pa.write_reg(1, pa.setcfg(base, count), pa.setcfg(out_base, out_count), int(shift_right)))
+    await host.transfer(pa.write_reg(1, pa.setcfg(base, count), pa.setcfg(out_base, out_count),
+                                     int(shift_right) | (int(in_right) << 1), in_base,
+                                     pa.sidecfg(side_base, side_count, side_dirs)))
     if fifo:
         await host.transfer(pa.write_fifo(*fifo))
 
@@ -62,10 +66,12 @@ async def capture(dut, cycles):
 
 
 def first_change(trace):
-    return next(i for i, t in enumerate(trace) if t != trace[0])
+    i = next((i for i, t in enumerate(trace) if t != trace[0]), None)
+    assert i is not None, "pins never changed: the program's first instruction must change a pin"
+    return i
 
 
-async def run_and_compare(dut, host, program, cycles, base=0, count=8, **cfg):
+async def run_and_compare(dut, host, program, cycles, base=0, count=8, pins_in=None, **cfg):
     """Load and start `program`, capture `cycles` clocks of pins, check them against the reference model.
 
     The capture starts before the run bit is written; RTL and model are aligned on their first pin change, so every
@@ -76,7 +82,7 @@ async def run_and_compare(dut, host, program, cycles, base=0, count=8, **cfg):
     cap = cocotb.start_soon(capture(dut, cycles + 200))
     await start(host)
     rtl = await cap
-    eng = pa.Engine(program, base, count, **cfg)
+    eng = pa.Engine(program, base, count, pins_in=pins_in, **cfg)
     eng.pins_out, eng.pins_oe = before
     ref = [before] + eng.trace(cycles + 200)
     r0, m0 = first_change(rtl), first_change(ref)
@@ -85,6 +91,7 @@ async def run_and_compare(dut, host, program, cycles, base=0, count=8, **cfg):
     for i in range(n):
         assert rtl[r0 + i] == ref[m0 + i], (
             f"clock {i} after first pin change: RTL out/oe {rtl[r0 + i]} != model {ref[m0 + i]}")
+    run_and_compare.engine = eng  # lets a test look at the model's RX FIFO
     return rtl[r0:r0 + n]
 
 
@@ -346,3 +353,137 @@ async def test_out_to_counters(dut):
     tr = await run_and_compare(dut, host, prog, 400, fifo=[0x0002_0005, 0xABCD_0004])
     highs = [n for lvl, n in widths(tr) if lvl == 1]
     assert highs == [2] * 6 + [3] * 3 + [4] * 5, f"high runs {highs}"
+
+
+# ---- R010: side-set, IN / PUSH, RX FIFO, host reads ----
+
+async def read_words(host, n):
+    return pa.words_from_read(await host.transfer(pa.read_fifo(n)))
+
+
+@cocotb.test()
+async def test_side_set_values_and_dirs(dut):
+    """Side-set drives its pins in the clock the instruction takes effect, wins over SET on a shared pin, and can
+    drive pin directions instead (the open-drain form)."""
+    host = await reset(dut)
+    prog = [
+        set_(PINDIRS, 0x0F, side=0),
+        set_(PINS, 0b0110, delay=2, side=1),   # 1: side pin 0 = 1, SET writes pins 1, 2 (and pin 0, overridden)
+        set_(PINS, 0b1001, delay=3, side=0),   # side pin 0 = 0 although SET asks for 1
+        jmp(1, side=1, delay=1),
+    ]
+    tr = await run_and_compare(dut, host, prog, 120, side_base=0, side_count=1)
+    vals = {o for o, _ in tr[1:]}
+    # 0b1001: the JMP's side-set raises pin 0 while pins 1-3 still hold SET's 0b100x
+    assert vals == {0b0111, 0b1000, 0b1001}, f"pin values {sorted(vals)}"
+    highs = [n for lvl, n in widths(tr) if lvl == 1][1:-1]
+    assert highs and all(n == 5 for n in highs), f"side pin high runs {highs}"
+    # Directions: 2 side pins at base 6 drive pin directions; values stay 0 (open drain).
+    prog2 = [set_(PINS, 0), nop(side=0b01, delay=4), nop(side=0b10, delay=4), nop(side=0b11, delay=4), jmp(1, side=0)]
+    tr2 = await run_and_compare(dut, host, prog2, 120, side_base=6, side_count=2, side_dirs=True)
+    oes = []
+    for o, oe in tr2:
+        assert o & 0xC0 == 0
+        if not oes or oes[-1] != oe & 0xC0:
+            oes.append(oe & 0xC0)
+    assert oes[1:5] == [0x40, 0x80, 0xC0, 0x00], f"side-set directions {[hex(v) for v in oes]}"
+
+
+@cocotb.test()
+async def test_in_push_read(dut):
+    """IN shifts pins (rotated by INCFG), X and zeros into the ISR in either direction; PUSH queues it for the host."""
+    host = await reset(dut)
+    dut.uio_in.value = 0xA5
+    prog = [
+        set_(PINDIRS, 0x02),       # changes a pin, so RTL and model can be aligned
+        set_(X, 0x3C),
+        in_(SRC_PINS, 8),          # ISR = 0xA5       (shift left: new bits at the LSB end)
+        in_(SRC_X, 8),             # ISR = 0xA53C
+        in_(SRC_ZEROS, 4),         # ISR = 0xA53C0
+        push(),
+        set_(PINS, 0),             # 6: park marker below
+        set_(PINDIRS, 0x01),
+        jmp(8),
+    ]
+    await run_and_compare(dut, host, prog, 60, pins_in=lambda t: 0xA5, shift_right=True, in_right=False)
+    assert await read_words(host, 1) == [0xA53C0]
+    # Shift right with base 4: pins 4..7 come first, entering at the MSB end.
+    prog2 = [set_(PINDIRS, 0x03), in_(SRC_PINS, 4), in_(SRC_PINS, 8), push(), jmp(4)]
+    await run_and_compare(dut, host, prog2, 60, pins_in=lambda t: 0xA5, in_base=4, in_right=True)
+    # 0xA5 rotated right by 4 = 0x5A: low 4 bits 0xA, then 8 bits 0x5A; ISR = 0x5AA00000
+    assert await read_words(host, 1) == [0x5AA00000]
+    assert run_and_compare.engine.rx == [0x5AA00000]
+
+
+@cocotb.test()
+async def test_rx_fifo_full_stalls_and_reads(dut):
+    """PUSH stalls on a full RX FIFO until the host reads; reads that stop at a word boundary lose nothing; a read of
+    an empty FIFO returns 0."""
+    host = await reset(dut)
+    prog = [
+        set_(PINDIRS, 0x01),
+        set_(X, 9),
+        in_(SRC_X, 32),            # 2: loop
+        push(),
+        jmp(2, X_DEC),
+        set_(PINS, 1),             # marker: all 10 words pushed
+        jmp(6),
+    ]
+    await load(host, prog)
+    await start(host)
+    await ClockCycles(dut.clk, 100)
+    st = await status(host)
+    assert st & 0x60 == 0x60, f"status {st:#x}: RX FIFO should be full and not empty"
+    assert int(dut.uio_out.value) & 1 == 0, "engine must be stalled on PUSH"
+    got = await read_words(host, 1)
+    got += await read_words(host, 3)
+    await ClockCycles(dut.clk, 50)
+    got += await read_words(host, 4)
+    await ClockCycles(dut.clk, 50)
+    got += await read_words(host, 2)
+    await ClockCycles(dut.clk, 20)
+    assert got == list(range(9, -1, -1)), f"RX words {got}"
+    assert int(dut.uio_out.value) & 1 == 1, "marker: engine finished"
+    assert (await status(host)) & 0x60 == 0
+    assert await read_words(host, 1) == [0]
+
+
+@cocotb.test()
+async def test_input_latency_loopback(dut):
+    """A pin the engine drives, looped back to an input, is seen by IN 3 clocks after the SET that drove it: 1 clock to
+    reach the pin, 2 in the synchroniser. Programs reading a reply (I2C ACK, SPI MISO) budget for this."""
+    host = await reset(dut)
+
+    async def loopback():
+        while True:
+            await FallingEdge(dut.clk)
+            dut.uio_in.value = (int(dut.uio_out.value) & 1) << 1
+
+    lb = cocotb.start_soon(loopback())
+    prog = [
+        set_(PINDIRS, 0x01),
+        set_(PINS, 0, delay=9),
+        set_(PINS, 1),             # 2: clock e
+        in_(SRC_PINS, 1),          # e+1: old value
+        in_(SRC_PINS, 1),          # e+2: old value
+        in_(SRC_PINS, 1),          # e+3: new value
+        in_(SRC_PINS, 1),          # e+4: new value
+        push(),
+        jmp(8),
+    ]
+    hist = []
+
+    def pins_in(t):
+        return ((hist[t - 3] & 1) << 1) if t >= 3 else 0
+
+    await load(host, prog, in_base=1, in_right=False)
+    eng = pa.Engine(prog, in_base=1, in_right=False, pins_in=pins_in)
+    for _ in range(40):
+        eng.step()
+        hist.append(eng.pins_out)
+    await start(host)
+    await ClockCycles(dut.clk, 60)
+    got = await read_words(host, 1)
+    lb.kill()
+    assert eng.rx == [0b0011], f"model {eng.rx}"
+    assert got == [0b0011], f"RTL saw the looped-back pin as {got[0]:#06b}, expected 0b0011 (3-clock latency)"

@@ -62,5 +62,9 @@ bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with th
 - **C3 (R009). Generic-gate logic depth finds the big path but cannot judge the last 10-20 levels.** The ltp report
   led straight to the 54 -> 37 fix; what remained was yosys resource sharing and a ripple decrement, which depend on
   cell mapping. Measure real slack once the design looks right rather than polishing the proxy.
+- **C4 (R010). Write down "move a control pin in the same instruction" (side-set) before encoding an instruction
+  set.** SPI was impossible with SET + OUT alone (SCK could not move without disturbing MOSI or CS); adding side-set
+  later re-encoded every instruction. Also: yosys merges mutually exclusive variable shifters (IN and OUT) into one
+  deep path, which supports C2.
 - (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
   C6 -> L8.)

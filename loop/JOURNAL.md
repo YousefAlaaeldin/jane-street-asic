@@ -17,6 +17,46 @@ Template:
 
 ---
 
+## R010 · 2026-12-16 04:27 · WORK · D1 pio (step 4 of 10)
+**Hypothesis:** If I add side-set (1-2 pins driven by a field of every instruction), IN (pins, X, Y, zeros into a
+32-bit ISR, either direction), PUSH to a 4-deep RX FIFO the host reads with a new READ_FIFO command, and a 2-flop
+synchroniser on the engine's input pins, then each works from programs, matches the reference model clock for clock,
+and the old 11 tests pass unchanged on the new encoding, because these are the missing primitives an SPI master needs
+(move SCK with the data instruction; sample MISO; hand bytes back to the host). Expect about +2k local cells.
+**Did:** Planning SPI showed SET and OUT alone cannot move SCK without disturbing MOSI or CS. That is why side-set
+came in: the operand lost 2 bits (`[11:10]` is now side-set; SET loads 0-255; JMP/OUT/IN fields start at bit 7).
+`src/pio_engine.v`: side-set (values or directions, wins over SET/OUT), IN with INCFG base and SHIFTCFG bit 1,
+PUSH (stalls when full), pin updates factored into one block. `src/host_spi.v`: READ_FIFO 0x04, MISO is a 32-bit shift
+register, a word is popped when the host clocks its first bit (a word loaded after the last byte is not lost).
+`src/project.v`: RX FIFO, INCFG (reg 4), SIDECFG (reg 5), status bits 5-6 (RX not empty, RX full), synchroniser.
+`test/pioasm.py`: new encoding, `in_`, `push`, `read_fifo`, `sidecfg`, model with side-set, ISR, RX FIFO and input
+pins as a function of time. `test/test.py`: 5 new tests (side-set on values and on directions, IN/PUSH with both
+shift directions and a pin base, RX FIFO full stall with reads of 1/3/4/2 words and an empty read, input latency by
+loopback). README updated.
+**Measured:** explore/pio tests 11/11 -> 15/15 (old tests unchanged). The loopback test pins the input latency at
+3 clocks from the driving instruction to the first IN that sees it (1 to the pin, 2 in the synchroniser). Mutation
+check (L7, reverted): side-set losing to SET -> side-set test fails; IN direction ignored -> IN test fails; PUSH
+ignoring full -> RX test fails; host pop at load instead of first bit -> RX test fails; synchroniser bypassed ->
+loopback test fails (5/5). Local synth 6555 -> 8729 cells, 1177 -> 1400 flip-flops; logic depth 37 -> 46. Two
+depth experiments, both reverted: building the masks by shifting ones (no subtract) gave 53, and thermometer
+compares gave 54 (+470 cells), because yosys's `share` pass merges the OUT and IN shifters into one supercell and the
+path runs through it either way. `src/` tests 3/3.
+**Result:** worked for function (first-run failures were three mistakes in my own test expectations: a JMP's
+side-set making a value I had not listed; two programs whose first instruction changed no pin, which the alignment
+helper needs, so it now says so instead of raising StopIteration). Depth is back up to 46 for a reason I can see but
+not fix by rewriting expressions: shared variable shifters. The real fix, if CI timing shows a problem, is
+structural (IN and OUT shifting by 1 bit per instruction, or limiting counts to 8). That is a decision for the
+review with real slack in hand, not for the proxy (C3).
+**Lesson:** candidate C4: write the side-set (or any "move a control pin in the same instruction") requirement down
+before encoding an instruction set: SPI was impossible with SET + OUT alone, and adding side-set later cost a
+re-encoding of every instruction. Supports C2 too: yosys merges mutually exclusive variable shifters, so two
+shifters on different registers still form one deep path.
+**Inbox:** none open.
+**Next:** D1 step 5: SPI master modes 0-3 from programs (side-set SCK, OUT MOSI, IN MISO with the 3-clock latency,
+SET CS) checked by `bench.protocols.spi.SpiSlave` for each mode, with bytes read back through READ_FIFO.
+
+---
+
 ## R009 · 2026-12-16 04:25 · WORK · D1 pio (step 3 of 10)
 **Hypothesis:** If I take the program-memory read off the execute path (an instruction register loaded with
 imem[pc_next] in the clock the PC moves, so programs see no extra clock) and drop the compare in OUT's bit count

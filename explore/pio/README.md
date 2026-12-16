@@ -10,7 +10,7 @@ tt_um_yousefalaaeldin_protoemu`.
 |---|---|
 | `ui_in[0]`, `ui_in[1]`, `ui_in[2]` | host SPI SCK, MOSI, CS_N (mode 0, MSB first, SCK at most clk/8) |
 | `uo_out[0]` | host SPI MISO: the status byte during the first byte of every frame, then 0 |
-| `uio[7:0]` | engine pins: `uio_out` = values, `uio_oe` = directions (1 = drive). Open drain = keep the value 0 and switch the direction |
+| `uio[7:0]` | engine pins: `uio_out` = values, `uio_oe` = directions (1 = drive). Open drain = keep the value 0 and switch the direction. `uio_in` is synchronised (2 flip-flops): a pin the engine drives and reads back is seen by `IN` 3 clocks after the instruction that drove it |
 
 The host port is a serial SPI slave so that the RP2350's hardware SPI can load programs and leave most pins free for
 protocols. `ui_in[7:3]` and `uo_out[7:1]` are unused so far.
@@ -22,30 +22,41 @@ protocols. `ui_in[7:3]` and `uo_out[7:1]` are unused so far.
 | `0x01` WRITE_IMEM | address, then 3 bytes per instruction (big-endian) | writes instructions, address auto-increments |
 | `0x02` WRITE_REG | index, then 1 byte per register | writes registers, index auto-increments |
 | `0x03` WRITE_FIFO | 4 bytes per 32-bit word (big-endian) | pushes words into the 4-deep TX FIFO; a word sent while it is full is dropped |
+| `0x04` READ_FIFO | clock 4 bytes per word | MISO returns RX FIFO words, MSB first (0 when empty); a word is removed when its first bit is clocked, so stopping at a word boundary loses nothing |
 | any other, e.g. `0x00` | | nothing; use it to read the status byte |
 
-Status byte: bit 0 TX FIFO full, bit 1 TX FIFO empty, `[4:2]` TX FIFO level (0-4), bit 7 engine 0 running.
+Status byte: bit 0 TX FIFO full, bit 1 TX FIFO empty, `[4:2]` TX FIFO level (0-4), bit 5 RX FIFO not empty,
+bit 6 RX FIFO full, bit 7 engine 0 running.
 
 | Register | Bits |
 |---|---|
 | 0 CTRL | bit 0: run engine 0. Writing 1 after 0 restarts it at PC 0; 0 freezes it (pins keep their values) |
 | 1 SETCFG | `[2:0]` SET pin base, `[7:4]` SET pin count (1-8, 0 = 8). Reset value: base 0, count 8 |
 | 2 OUTCFG | `[2:0]` OUT pin base, `[7:4]` OUT pin count, as SETCFG |
-| 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset value 1); 0 = left, from the MSB end |
+| 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset 1); 0 = left, from the MSB end. Bit 1: IN shifts right, new bits entering at the MSB end (reset 1); 0 = left, entering at the LSB end |
+| 4 INCFG | `[2:0]` IN pin base: pin base is bit 0 of what IN reads, then upward, wrapping past pin 7 |
+| 5 SIDECFG | `[2:0]` side-set pin base, `[5:4]` side-set pin count (0 = off, 1, 2), bit 7: side-set drives pin directions instead of values |
 
 ## Instruction set (24 bits)
 
-`[23:20]` opcode, `[19:12]` delay, `[11:0]` operand. **Every instruction takes 1 + delay clocks**, whether a jump is
-taken or not, so a program's edges land on cycles you can count. The one exception: `PULL` from an empty FIFO waits
-(and its delay starts once it completes). Program memory: 32 instructions.
+`[23:20]` opcode, `[19:12]` delay, `[11:10]` side-set, `[9:0]` operand. **Every instruction takes 1 + delay
+clocks**, whether a jump is taken or not, so a program's edges land on cycles you can count. The exceptions: `PULL`
+from an empty TX FIFO and `PUSH` to a full RX FIFO wait (their delay starts once they complete). Program memory: 32
+instructions.
+
+**Side-set:** when SIDECFG enables 1 or 2 side pins, every instruction also drives them (values, or directions) with
+its `[11:10]` bits, in the clock it takes effect; side-set wins over SET/OUT on a shared pin. This lets a program
+move a clock pin in the same instruction that shifts data (SPI) or release an open-drain line while it waits.
 
 | Opcode | Name | Operand | Effect |
 |---|---|---|---|
-| 0 | `JMP` | `[11:9]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5-7 never |
-| 1 | `SET` | `[11:10]` dest, `[9:0]` value | dest 0 pins, 1 pin directions: value bits `[count-1:0]` go to pins `base .. base+count-1`, wrapping past pin 7, other pins unchanged; dest 2 X = value; 3 Y = value (X, Y are 16 bits) |
+| 0 | `JMP` | `[7:5]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5-7 never |
+| 1 | `SET` | `[9:8]` dest, `[7:0]` value | dest 0 pins, 1 pin directions: value bits `[count-1:0]` go to pins `base .. base+count-1`, wrapping past pin 7, other pins unchanged; dest 2 X = value; 3 Y = value (X, Y are 16 bits, SET loads 0-255) |
 | 2 | `PULL` | unused | OSR (32 bits) = next TX FIFO word; waits while the FIFO is empty |
-| 3 | `OUT` | `[11:9]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
-| 4-15 | reserved | | no-op (still 1 + delay clocks) |
+| 3 | `OUT` | `[7:5]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
+| 4 | `IN` | `[7:5]` source, `[4:0]` bit count (0 = 32) | shifts count bits of the source into the ISR (32 bits, per SHIFTCFG); source 0 pins (from INCFG's base, 8 pins, higher bits 0), 1 X, 2 Y, 3 zeros |
+| 5 | `PUSH` | unused | RX FIFO = ISR, then ISR = 0; waits while the RX FIFO is full |
+| 6-15 | reserved | | no-op (still 1 + delay clocks) |
 
 `JMP X--` (cond 2) loops X + 1 times. Long waits: two nested loops with an 8-bit delay reach about 16 million clocks
 (NEC IR's 9 ms leader is 540,000), e.g. the 3000-clock WS2812 reset in `test_long_wait_3000`.
@@ -63,6 +74,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R010 | 15/15 | 8729 / 1400 | 46 | + side-set, IN, PUSH, 4 x 32 RX FIFO, host READ_FIFO, input synchroniser; yosys shares the OUT and IN shifters into one deep path |
 
 ## Programs
 

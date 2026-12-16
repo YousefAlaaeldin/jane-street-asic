@@ -8,15 +8,21 @@
  *   ui_in[1]   host SPI MOSI
  *   ui_in[2]   host SPI CS_N
  *   uo_out[0]  host SPI MISO     (status byte during the first byte of each frame)
- *   uio[7:0]   engine pins: uio_out = engine pin values, uio_oe = engine pin directions (1 = drive)
+ *   uio[7:0]   engine pins: uio_out = engine pin values, uio_oe = engine pin directions (1 = drive);
+ *              uio_in is synchronised (2 flops) before the engine sees it, so IN reads a pin 2 clocks late
  *
  * Registers (host command 0x02):
  *   0 CTRL    bit 0: run engine 0 (a rising edge restarts it at PC 0)
  *   1 SETCFG  [2:0] SET pin base, [7:4] SET pin count (1-8, 0 = 8)
  *   2 OUTCFG  [2:0] OUT pin base, [7:4] OUT pin count (1-8, 0 = 8)
- *   3 SHIFTCFG bit 0: OUT shifts right (LSB first; reset value 1), 0 = left (MSB first)
- * Host command 0x03 pushes 32-bit words into a 4-deep TX FIFO (words sent while it is full are dropped).
- * Status byte: bit 0 TX FIFO full, bit 1 TX FIFO empty, [4:2] TX FIFO level (0-4), bit 7 engine 0 running.
+ *   3 SHIFTCFG bit 0: OUT shifts right (LSB first; reset 1), 0 = left (MSB first)
+ *              bit 1: IN shifts right (new bits enter at the MSB end; reset 1), 0 = left (enter at the LSB end)
+ *   4 INCFG   [2:0] IN pin base
+ *   5 SIDECFG [2:0] side-set pin base, [5:4] side-set pin count (0 = off, 1, 2), bit 7: side-set drives directions
+ * Host command 0x03 pushes 32-bit words into a 4-deep TX FIFO (words sent while it is full are dropped);
+ * command 0x04 reads words from a 4-deep RX FIFO the engine fills with PUSH.
+ * Status byte: bit 0 TX FIFO full, bit 1 TX FIFO empty, [4:2] TX FIFO level (0-4), bit 5 RX FIFO not empty,
+ * bit 6 RX FIFO full, bit 7 engine 0 running.
  */
 
 `default_nettype none
@@ -44,6 +50,9 @@ module tt_um_yousefalaaeldin_protoemu (
   wire          fifo_we;
   wire [31:0]   fifo_wdata;
   wire [7:0]    status;
+  wire          rx_pop_host;
+  wire          rxf_empty;
+  wire [31:0]   rxf_head;
 
   host_spi #(
       .AW(AW)
@@ -62,23 +71,30 @@ module tt_um_yousefalaaeldin_protoemu (
       .reg_wdata (reg_wdata),
       .fifo_we   (fifo_we),
       .fifo_wdata(fifo_wdata),
+      .rx_empty  (rxf_empty),
+      .rx_rdata  (rxf_head),
+      .rx_pop    (rx_pop_host),
       .status    (status)
   );
 
   reg [7:0] ctrl;
-  reg [7:0] setcfg, outcfg, shiftcfg;
+  reg [7:0] setcfg, outcfg, shiftcfg, incfg, sidecfg;
   always @(posedge clk) begin
     if (!rst_n) begin
       ctrl     <= 8'd0;
       setcfg   <= 8'h80;  // base 0, count 8
       outcfg   <= 8'h80;
-      shiftcfg <= 8'h01;  // shift right (LSB first)
+      shiftcfg <= 8'h03;  // OUT and IN shift right (LSB first)
+      incfg    <= 8'h00;
+      sidecfg  <= 8'h00;  // side-set off
     end else if (reg_we) begin
       case (reg_waddr)
         8'd0: ctrl <= reg_wdata;
         8'd1: setcfg <= reg_wdata;
         8'd2: outcfg <= reg_wdata;
         8'd3: shiftcfg <= reg_wdata;
+        8'd4: incfg <= reg_wdata;
+        8'd5: sidecfg <= reg_wdata;
         default: ;
       endcase
     end
@@ -106,7 +122,45 @@ module tt_um_yousefalaaeldin_protoemu (
       txf_level <= txf_level + {2'd0, txf_push} - {2'd0, tx_pop};
     end
   end
-  assign status = {ctrl[0], 2'b00, txf_level, txf_empty, txf_full};
+
+  // RX FIFO: 4 x 32 bits, engine 0 pushes, host reads.
+  reg [31:0] rxf[0:3];
+  reg [1:0] rxf_rd, rxf_wr;
+  reg [2:0] rxf_level;
+  wire rxf_full = (rxf_level == 3'd4);
+  assign rxf_empty = (rxf_level == 3'd0);
+  wire rx_push;
+  wire [31:0] rx_data;
+  wire rxf_pop = rx_pop_host & ~rxf_empty;
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      rxf_rd    <= 2'd0;
+      rxf_wr    <= 2'd0;
+      rxf_level <= 3'd0;
+    end else begin
+      if (rx_push) begin
+        rxf[rxf_wr] <= rx_data;
+        rxf_wr <= rxf_wr + 1'b1;
+      end
+      if (rxf_pop) rxf_rd <= rxf_rd + 1'b1;
+      rxf_level <= rxf_level + {2'd0, rx_push} - {2'd0, rxf_pop};
+    end
+  end
+  assign rxf_head = rxf[rxf_rd];
+
+  assign status = {ctrl[0], rxf_full, ~rxf_empty, txf_level, txf_empty, txf_full};
+
+  // Engine pin inputs come from outside the chip: synchronise them (L1).
+  reg [7:0] pin_s1, pin_s2;
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      pin_s1 <= 8'd0;
+      pin_s2 <= 8'd0;
+    end else begin
+      pin_s1 <= uio_in;
+      pin_s2 <= pin_s1;
+    end
+  end
 
   wire [7:0] pins_out, pins_oe;
   wire [AW-1:0] pc;
@@ -124,10 +178,19 @@ module tt_um_yousefalaaeldin_protoemu (
       .set_count (setcfg[7:4]),
       .out_base  (outcfg[2:0]),
       .out_count (outcfg[7:4]),
-      .shift_right(shiftcfg[0]),
+      .out_right (shiftcfg[0]),
+      .in_base   (incfg[2:0]),
+      .in_right  (shiftcfg[1]),
+      .side_base (sidecfg[2:0]),
+      .side_count(sidecfg[5:4]),
+      .side_dirs (sidecfg[7]),
       .tx_empty  (txf_empty),
       .tx_data   (txf[txf_rd]),
       .tx_pop    (tx_pop),
+      .rx_full   (rxf_full),
+      .rx_push   (rx_push),
+      .rx_data   (rx_data),
+      .pins_in   (pin_s2),
       .pins_out  (pins_out),
       .pins_oe   (pins_oe),
       .pc_out    (pc)
@@ -137,6 +200,6 @@ module tt_um_yousefalaaeldin_protoemu (
   assign uio_out = pins_out;
   assign uio_oe  = pins_oe;
 
-  wire _unused = &{ena, ui_in[7:3], uio_in, pc, ctrl[7:1], shiftcfg[7:1], 1'b0};
+  wire _unused = &{ena, ui_in[7:3], pc, ctrl[7:1], shiftcfg[7:2], incfg[7:3], sidecfg[6], 1'b0};
 
 endmodule
