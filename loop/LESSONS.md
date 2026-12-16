@@ -81,5 +81,8 @@ defined reset level for the same reason. *Evidence: R008 (UART), R011 (SPI). Con
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
+- **C6 (R013). When an instruction can stall, decide where its side effects go before writing the pipeline.**
+  Side-set only at completion deadlocked I2C ("release SCL, wait for SCL high"); applying side-set while stalled and
+  keeping stall out of the pin-update logic fixed the semantics and removed 3 levels of depth.
+- (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
   L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4, C6 -> L8.)
