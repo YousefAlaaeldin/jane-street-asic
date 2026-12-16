@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R006 · 2026-12-16 04:10 · REVIEW · B0 -> D1 pio
+**Hypothesis:** If I mark B0 done, promote the seven candidates, turn the bench's timing constants into clock counts
+in FUNDAMENTALS and write D1 with exit criteria that can actually fail at 8x4, then D1 starts with requirements it
+can be measured against, because so far the only constraints written down were area (which L4 shows does not bind).
+**Did:** Read every journal entry (R000-R005). `LESSONS.md`: C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 merged into L7
+("a check is evidence only once it has been seen to fail"), C5 rewritten as L4 for Yousef's 8x4 budget, C6 -> L8;
+L3's build time corrected from 20-40 to 50-80 min. `FUNDAMENTALS.md`: core area, a table of bench timings in 60 MHz
+clocks, the 1-to-540,000-clock wait range and what it implies for an instruction set, synchroniser latency, L5 in the
+primitives, the load-path note, tile question answered. `DIRECTIONS.md`: B0 done (5 of 6 runs) with outcome; D1 pio
+active from R007 with hypothesis, a 5-step plan, measures, exit criteria (continue / revise / park), 10-step budget,
+inheritance and a timeline check. Recorded the gds run of e336186. No RTL or benchmark change.
+**Measured:** CI for e336186 (gds run 49648329417): 278 cells, 0.339 %, setup slack 11.379 ns, hold 0.151 ns,
+precheck 10/10, GL 3/3, all jobs green; the build took 77 min against 50 and 56 min for the two pushes before it with
+the same RTL. `src/` tests 3/3 (rerun this step). Bench self-tests 22/22 (R005, unchanged).
+**Result:** worked. Judgement on B0: done, its exit criteria met in 5 runs. Judgement on the candidates: all seven
+held up; none was contradicted. Three findings that change decisions: (1) the old D1 drop rule ("fewer than 2
+engines fit") could never fire at 0.34 % per D0, so it is replaced by timing, ISA-narrowness and held-out criteria;
+(2) waits span 1 to about 540,000 clocks while WS2812 needs about 1-clock steps, so a PIO-style 5-bit delay alone is
+not enough and a clock divider costs resolution: D1 starts with loops over a counter; (3) the gds build time is
+noisy by about 25 min with no RTL change, so only a sustained rise is a signal. With B0 done the rule 5 exception
+ends; six held-out models remain, so STATUS asks Yousef whether to extend it, and reviews add one model each
+meanwhile. Phase check: 15 days of Explore left; D1's budget fits, and a short D2 comparison should follow so the
+Converge choice (Yousef's) is between two measured options.
+**Lesson:** promoted L4-L9 (see LESSONS); no new candidate.
+**Inbox:** none open.
+**Next:** R007, first D1 step: one engine in `explore/pio/` with a pin-loaded program memory and set-pins, delay and
+jump, tested through the top-level pins with its own `test/` Makefile.
+
+---
+
 ## R005 · 2026-12-16 · INBOX + WORK · B0 benchmark
 **Hypothesis:** If I write a WS2812 chain model that sees the data pin once per clock and judges every bit by its
 high time against datasheet bands (with a forbidden zone between 0 and 1) and every gap against the bit period and
