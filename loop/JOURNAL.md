@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R029 · 2026-12-16 08:25 · WORK · B1 comparison campaign (step 3 of 8)
+**Hypothesis:** If I write an SPI slave for D1's frozen ISA (WAIT for CS_N, then per bit WAIT on the SCK level, IN for
+MOSI, OUT for MISO; the mode is only the WAIT levels and where the OUT sits), then all four modes pass against the
+bench `SpiMaster` with no RTL change; the 2-clock input synchroniser should set the speed limit, at a half period of
+about 6 clocks (SCK about 5 MHz), because MISO can only move a few clocks after the slave sees an edge.
+**Did:** `explore/pio/test/test.py`: `spi_slave_program(mode)` (14 instructions for CPHA 0, 11 for CPHA 1),
+`spi_slave_run`, `test_spi_slave_modes` (4 modes, half period 8, frames of 2, 3 and 1 bytes), and
+`test_spi_slave_min_half_and_negative`. A temporary sweep (removed) found the minimum half periods. README, program
+table in FUNDAMENTALS, comparison tables. No RTL change.
+**Measured:** explore/pio tests 31/31 -> 33/33. All modes pass at half period 8: every MOSI byte reaches the RX FIFO
+and the master reads every queued reply. Minimum half period 7 clocks for CPHA 0 (SCK 4.3 MHz) and 6 for CPHA 1
+(5 MHz); receiving alone works down to 5 / 4; one clock below the minimum the master reads wrong MISO data (tested).
+Mode mismatches: a mode 1 program against a mode 0 master and a mode 0 program against a mode 2 master both fail
+(tested). `git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked after two program bugs, both caught by the test: the second byte of a frame needs X = 7 too (its
+first sample comes through the jump), and PUSH must come before PULL, or an empty TX FIFO holds back a frame's last
+byte until the host queues more replies. A surprise: a mode 0 program also works against a mode 1 master, because it
+samples MOSI a few clocks after the leading edge (where a mode 1 master has just changed it), and its MISO holds to
+the trailing edge. That pairing is tolerance, not a check, so the negatives use pairings that do fail. Limits worth
+stating: the host must queue one reply byte per byte it expects (no reply = the program waits in PULL); CS_N is
+waited for only once, so a frame cut mid-byte desynchronises it until reset.
+**Lesson:** candidate C10: a slave that follows another device's clock through a synchroniser samples late, so it
+tolerates one direction of edge mismatch; choose mode-mismatch negatives that can fail, and expect the speed limit to
+come from the reply path (here MISO, 7 clocks) rather than from sampling (5).
+**Inbox:** none open (checked this step).
+**Next:** R030 is a review (multiple of 6): read R027-R029, judge B1 so far, add one held-out model; then R031: the
+SPI slave on D2.
+
+---
+
 ## R028 · 2026-12-16 08:20 · WORK · B1 comparison campaign (step 2 of 8)
 **Hypothesis:** If I write the same 8N1 receiver for D2's frozen ISA (WAIT, DELAY to the start bit's middle, BRA on
 the pin for glitches, then DELAY / SHIFT from the pin / DJNZ per bit), then it passes D1's three UART RX tests

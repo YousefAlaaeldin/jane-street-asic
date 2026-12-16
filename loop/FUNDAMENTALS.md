@@ -70,6 +70,7 @@ Consequences **[belief, from the table]**:
 | Protocol | Instructions | Note |
 |---|---|---|
 | UART TX 8N1, 115200 | 13 (9 with CLKDIV = 130) | the divider removes the 3-instructions-per-bit cost |
+| SPI slave, modes 0-3 (R029) | 14 (CPHA 0) / 11 (CPHA 1) | SCK up to 4.3 / 5 MHz (half period 7 / 6 clocks) |
 | UART RX 8N1, 115200 (R027) | 10 | WAIT for the edge, JMP PIN rejects glitches, samples within 1 clock of mid-bit |
 | SPI master, modes 0-3 | 11 | the mode is only the side-set values |
 | I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
@@ -87,6 +88,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | 12 (9 without right-justifying), same tests, same sampling |
 | SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
 | I2C master | 23 | not written |
+| SPI slave, modes 0-3 (B1) | 14 (CPHA 0) / 11 (CPHA 1); minimum half period 7 / 6 clocks | next (R030 is a review, so R031) |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
 | Held-out protocols passed | 2 | 2 |

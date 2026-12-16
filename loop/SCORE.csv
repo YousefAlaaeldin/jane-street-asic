@@ -26,3 +26,4 @@ R023,2026-12-16,7367886,D2,explore/pru,13,13,2,1,7120,1257,,,,,,WS2812 held-out 
 R025,2026-12-16,361d5e2,D2,explore/pru,15,15,2,2,7120,1257,,,,,,1-Wire held-out on frozen D2 ISA (28/32 instr); on-chip CRC does not fit; git diff 11653de -- explore/pru/src empty
 R027,2026-12-16,08c4a46,B1,explore/pio,31,31,4,2,9173,1437,,,,,,UART RX 8N1 from a 10-instr program on frozen D1; samples within 1 clk of mid-bit; glitch/framing/baud negatives; git diff e1c89ef -- explore/pio/src empty
 R028,2026-12-16,17fa144,B1,explore/pru,18,18,3,2,7120,1257,,,,,,UART RX 8N1 from a 12-instr program on frozen D2 (D1 10); same tests and RX word as D1; samples within 1 clk of mid-bit; git diff 11653de -- explore/pru/src empty
+R029,2026-12-16,1992ebd,B1,explore/pio,33,33,5,2,9173,1437,,,,,,SPI slave modes 0-3 from 14/11-instr programs on frozen D1; min half 7 (CPHA0) / 6 (CPHA1) clocks; git diff e1c89ef -- explore/pio/src empty
