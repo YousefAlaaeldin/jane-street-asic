@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R028 · 2026-12-16 08:20 · WORK · B1 comparison campaign (step 2 of 8)
+**Hypothesis:** If I write the same 8N1 receiver for D2's frozen ISA (WAIT, DELAY to the start bit's middle, BRA on
+the pin for glitches, then DELAY / SHIFT from the pin / DJNZ per bit), then it passes D1's three UART RX tests
+unchanged with no RTL change, at 2-3 more instructions than D1's 10: D2 has no delay field, but one DELAY per bit
+covers the whole 521 clocks (14-bit immediate), so the gap should be smaller than on transmit-side programs.
+**Did:** `explore/pru/test/test.py`: `uart_rx_program` (12 instructions), `SampleCore` (model recording where each
+pin SHIFT samples), the same three tests as D1 (`test_uart_rx_exact`, `test_uart_rx_baud_tolerance`,
+`test_uart_rx_negative`) with the same RX word (data [7:0], stop bit [8]). README, comparison tables in FUNDAMENTALS
+and STATUS. No RTL change.
+**Measured:** explore/pru tests 15/15 -> 18/18. Model: all 72 samples within 1 clock of mid-bit (the first at 781
+clocks after the edge, the glitch check at 260); RTL words equal the model's; 3 % slow and fast senders pass;
+negatives (glitch, 0 stop bit, 8 % slow) behave as on D1. Mutations (reverted): glitch BRA replaced by a NOP -> glitch
+test fails; per-bit DELAY 518 -> 520 -> 1-clock sample check fails. `git diff 11653de -- explore/pru/src`: 0 lines.
+`src/` tests 3/3.
+**Result:** worked on the first run. Both designs receive UART from a program alone with the same sampling accuracy;
+D2 needs 12 instructions against D1's 10, of which 3 only right-justify its 16-bit register (D1's IN from zeros does
+it in one). As predicted, receiving narrows the gap that transmitting showed (UART TX 14 vs 13, SPI 20 vs 11,
+WS2812 22 vs 9): a long DELAY per bit costs D2 nothing when there is no pin to move alongside it.
+**Lesson:** none new (consistent with L17: D1's advantage comes from moving pins and timing in the same instruction,
+which receiving needs less of).
+**Inbox:** none open (checked this step).
+**Next:** R029 (B1 step 3): SPI slave mode 0 on D1 (WAIT on SCK edges with CS, IN on MOSI, OUT on MISO), against the
+bench `SpiMaster`, including the fastest SCK the 2-clock synchroniser allows.
+
+---
+
 ## R027 · 2026-12-16 08:10 · WORK · B1 comparison campaign (step 1 of 8)
 **Hypothesis:** If I write an 8N1 UART receiver for D1's frozen ISA (WAIT for the start edge, a delay to the start
 bit's middle, JMP PIN back to WAIT if the line is high again, then IN once per bit 521 clocks apart, PUSH), then it

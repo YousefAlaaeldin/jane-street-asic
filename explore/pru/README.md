@@ -40,6 +40,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 |---|---|---|---|
 | **1-Wire master (held-out)**, reset/presence, byte slots | 28 (D1: 21) | `test_onewire_heldout`, `test_onewire_heldout_negative` | written after the freeze, no RTL change; no divider, so delays are in clocks (60 per us); PIN = not C on the direction means the host sends data as is; CRC-8 on the chip would need about 9 more instructions and does not fit |
 | **WS2812 (held-out)**, 60 MHz, two words per LED ((G << 8) \| R, then B << 8) | 22 (D1: 9) | `test_ws2812_heldout`, `test_ws2812_heldout_negative` | written after the freeze, no RTL change; per bit PIN high, SHIFT, DELAY, PIN = C, DELAY, PIN low, DELAY, DJNZ: 75 clocks; two copies of the bit loop because PULL loads 16 bits |
+| UART RX 8N1, 115200 at 60 MHz (521 clocks per bit) | 12 (D1: 10) | `test_uart_rx_exact`, `test_uart_rx_baud_tolerance`, `test_uart_rx_negative` | written after the freeze, no RTL change; the same tests and RX word as D1 (data [7:0], stop bit [8]); WAIT, DELAY, BRA on the pin rejects a glitch, then DELAY / SHIFT from the pin / DJNZ per bit, within 1 clock of mid-bit; 3 of the 12 instructions right-justify the 16-bit register (9 if the host takes bits [15:7]) |
 | SPI master, modes 0-3, MSB first, 8-bit frames | 20 (D1: 11) | `test_spi_master_modes`, `test_spi_master_min_half_and_negative` | the mode is the instruction order and edge levels (D1: 4 side-set bits); minimum half period 5 clocks (D1: 3); the host sends each byte as byte << 8 |
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 14 (D1: 13, 9 with its divider) | `test_uart_tx_exact` | per bit: SHIFT into C, PIN = C, DELAY, DJNZ; the last bit leaves through a NOP so it is as long as the others |
 
@@ -47,6 +48,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R028 | 18/18 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: UART RX program (B1) |
 | R025 | 15/15 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: 1-Wire held-out program |
 | R023 | 13/13 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: WS2812 held-out program |
 | R022 | 11/11 | 7120 / 3847 | 5871 / 3102 | 66 | + ALU (add, sub, and, or, xor, mov), PINW, WAIT, BRA on a pin: ISA complete. Depth 66: yosys merges ADD, SUB and ADDI into one 16-bit two-register adder (a ripple chain in generic gates, L11) |

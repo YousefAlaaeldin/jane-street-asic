@@ -17,7 +17,7 @@ import pruasm as pa
 from pruasm import ldi, addi, pin_set, bra, djnz, delay, nop, ZERO, NONZERO, CARRY, NOCARRY
 from pruasm import shift, pull, push, IN_ZERO, IN_C, IN_PIN, CLR, SET, EQ_C, NOT_C
 from pruasm import alu, pinw, wait, bra_pin, ADD, SUB, AND, OR, XOR, MOV, W_PINS, W_DIRS, R_PINS
-from bench.protocols.uart import UartSink
+from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller
@@ -665,3 +665,148 @@ async def test_onewire_heldout_negative(dut):
     except AssertionError as e:
         rejected = str(e)
     assert rejected and "ambiguous" in rejected, f"50 us write-0 not rejected: {rejected}"
+
+
+# ---- R028 (B1): UART RX from a program on the frozen ISA (11653de; no RTL change) ----
+
+UART_CPB = 521  # 115200 baud at 60 MHz
+
+
+def uart_rx_program():
+    """8N1 UART receiver on input pin 0, 521 clocks per bit. One RX word per byte, the same as D1's: bits [7:0] the
+    data, bit 8 the stop bit as sampled (0 = framing error). 12 instructions (9 if the host takes bits [15:7]).
+
+    WAIT sees the line 2 clocks after it falls; BRA on the pin checks it 260 clocks after the edge (back to WAIT if it
+    is high again); then SHIFT takes the pin into r1's MSB every 521 clocks, the first at 781 (bit 0's middle), 9
+    times; 7 more right shifts move the data to [7:0] and the stop bit to [8] (and clear the old bits)."""
+    return [
+        wait(0, 0),                        # 0: start edge
+        delay(258),
+        bra_pin(0, 0, high=True),          # 2: glitch: line high again in the start bit's middle
+        ldi(2, 9),                         # 9 samples: 8 data bits and the stop bit
+        delay(518),                        # 4: per bit 519 + 1 + 1 = 521 clocks
+        shift(1, bit_in=IN_PIN, pin=0),    # sample into r1[15]
+        djnz(2, 4),
+        ldi(2, 7),
+        shift(1),                          # 8: right-justify
+        djnz(2, 8),
+        push(1),
+        bra(0),
+    ]
+
+
+def uart_line(frames, cpb, gap=0, lead=600):
+    """The RX line clock by clock: `frames` are (byte, stop_bit) pairs, 8N1 LSB first, each bit `cpb` clocks."""
+    line, starts = [1] * lead, []
+    for byte, stop in frames:
+        starts.append(len(line))
+        for b in [0] + [(byte >> i) & 1 for i in range(8)] + [stop]:
+            line += [b] * cpb
+        line += [1] * gap
+    return line + [1] * (2 * cpb), starts
+
+
+class SampleCore(pa.Core):
+    """Model that records the line clock every SHIFT from a pin samples (the line 2 clocks before)."""
+
+    def __init__(self, program, line):
+        self.line, self.samples = line, []
+        super().__init__(program, pins_in=lambda t: self.line[t - 2] if 2 <= t < len(self.line) + 2 else 1)
+
+    def step(self):
+        w = self.imem[self.pc]
+        if w >> 20 == pa.SHIFT and (w >> 1) & 3 == IN_PIN:
+            self.samples.append(self.t - 2)
+        super().step()
+
+
+def uart_rx_model(frames, cpb, gap=0):
+    line, starts = uart_line(frames, cpb, gap)
+    core = SampleCore(uart_rx_program(), line)
+    got = []
+    for _ in range(len(line)):
+        core.step()
+        if len(core.rx) == 4:  # the model's host reads the RX FIFO as soon as it is full
+            got += core.rx
+            core.rx = []
+    return got + core.rx, core, starts
+
+
+def uart_word(byte, stop=1):
+    return byte | (stop << 8)
+
+
+async def uart_rx_run(dut, frames, cpb, gap=0):
+    """Load the RX program, send `frames` with the bench UartSource (stop bit 1) or by hand (stop bit 0), reading the
+    RX FIFO after every 4 frames. Returns the RX words."""
+    host = await reset(dut)
+    src = UartSource(dut.clk, in_bit(dut, "uio_in", 0), cpb)  # idle high before the program runs (L13)
+    await load(host, uart_rx_program())
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    got = []
+    for i, (byte, stop) in enumerate(frames):
+        if stop:
+            await src.send(byte)
+        else:  # framing error: the stop bit is 0, then the line returns to idle
+            for b in [0] + [(byte >> k) & 1 for k in range(8)] + [0]:
+                src.set(b)
+                await ClockCycles(dut.clk, cpb)
+            src.set(1)
+            await ClockCycles(dut.clk, cpb)
+        if gap:
+            await ClockCycles(dut.clk, gap)
+        if i % 4 == 3:
+            got += await read_words(host, 4)
+    await ClockCycles(dut.clk, 2 * cpb)
+    while (await host.transfer([0x00]))[0] & 0x20:
+        got += await read_words(host, 1)
+    return got
+
+
+@cocotb.test()
+async def test_uart_rx_exact(dut):
+    """UART RX at 115200 from a program: 8 bytes back to back are received with the stop bit; the model samples every
+    bit within 1 clock of its middle (the same test as D1's)."""
+    data = [0x55, 0x00, 0xFF, 0xA3, 0x01, 0x80, 0x3C, 0xC3]
+    frames = [(b, 1) for b in data]
+    words, core, starts = uart_rx_model(frames, UART_CPB)
+    assert words == [uart_word(b) for b in data], f"model {[hex(w) for w in words]}"
+    assert len(core.samples) == 9 * len(data)
+    for f, s0 in enumerate(starts):
+        for k in range(9):
+            off = core.samples[9 * f + k] - (s0 + (k + 1) * UART_CPB + UART_CPB // 2)
+            assert abs(off) <= 1, f"frame {f} bit {k} sampled {off} clocks from its middle"
+    got = await uart_rx_run(dut, frames, UART_CPB)
+    assert got == words, f"RTL {[hex(w) for w in got]} model {[hex(w) for w in words]}"
+
+
+@cocotb.test()
+async def test_uart_rx_baud_tolerance(dut):
+    """A sender 3 % slow (537 clocks per bit) or 3 % fast (505), back to back, is still received exactly."""
+    data = [0x5A, 0xF0, 0x0F, 0x99]
+    for cpb in (537, 505):
+        got = await uart_rx_run(dut, [(b, 1) for b in data], cpb)
+        assert got == [uart_word(b) for b in data], f"cpb {cpb}: {[hex(w) for w in got]}"
+
+
+@cocotb.test()
+async def test_uart_rx_negative(dut):
+    """Checks seen to fail (L7): a 100-clock low glitch gives no word; a frame whose stop bit is 0 is reported with
+    bit 8 clear; a sender 8 % slow (563 clocks per bit) is received wrongly."""
+    host = await reset(dut)
+    line = in_bit(dut, "uio_in", 0)
+    line(1)
+    await load(host, uart_rx_program())
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    line(0)
+    await ClockCycles(dut.clk, 100)
+    line(1)
+    await ClockCycles(dut.clk, 12 * UART_CPB)
+    assert (await host.transfer([0x00]))[0] & 0x20 == 0, "a 100-clock glitch was taken for a byte"
+    got = await uart_rx_run(dut, [(0xA5, 0), (0x3C, 1)], UART_CPB, gap=UART_CPB)
+    assert got == [uart_word(0xA5, 0), uart_word(0x3C)], f"framing: {[hex(w) for w in got]}"
+    data = [0x5A, 0xF0, 0x0F, 0x99]
+    got = await uart_rx_run(dut, [(b, 1) for b in data], 563)
+    assert got != [uart_word(b) for b in data], "8 % slow sender still received exactly: the check is too loose"

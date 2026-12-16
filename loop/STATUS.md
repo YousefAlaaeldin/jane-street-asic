@@ -1,24 +1,24 @@
 # Status
 
-*Updated by run R027 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R028 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **B1 comparison campaign** (step 1 of 8 done, R027: UART RX on D1): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
+| Working on | **B1 comparison campaign** (steps 1-2 of 8 done: UART RX on D1 and D2): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812 and NEC IR; self-tests 25/25 |
-| Flexibility score | **D1: 2 held-out protocols** (WS2812, 1-Wire); **D2: 2** (WS2812, 1-Wire); zero RTL change since each freeze; 3 of 8 held-out models ready. Designed protocols from programs: D1 4 (UART TX, UART RX, SPI master modes 0-3, I2C master), D2 2 (UART TX, SPI master) |
+| Flexibility score | **D1: 2 held-out protocols** (WS2812, 1-Wire); **D2: 2** (WS2812, 1-Wire); zero RTL change since each freeze; 3 of 8 held-out models ready. Designed protocols from programs: D1 4 (UART TX, UART RX, SPI master modes 0-3, I2C master), D2 3 (UART TX, UART RX, SPI master) |
 | CI on `main` | test, docs and gds green for 08c4a46 (R026's last commit) |
 
 ## Last runs
+- R028 (work, B1): UART RX on D2's frozen ISA, 12 instructions, same tests and sampling as D1, no RTL change; D2 18/18.
 - R027 (work, B1): UART RX on D1's frozen ISA, 10 instructions, samples within 1 clock of mid-bit, no RTL change; D1 31/31.
 - R026 (review): D2 closed with exit criteria met; B1 campaign set up for the rest of Explore; lesson L18.
-- R025 (work, D2): 1-Wire held-out on the frozen D2 ISA (28 of 32 instructions); on-chip CRC does not fit beside it.
 
 ## Next up
-1. R028: UART RX on D2's frozen ISA (same tests as D1). Then SPI slave on both.
+1. R029: SPI slave (mode 0, then the other modes) on D1, then D2, against the bench `SpiMaster`.
 2. Next review (R030): add one held-out model (DMX512, PS/2, SWD, JTAG or Manchester) and try it on both designs.
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
@@ -29,7 +29,7 @@
 | Core / engine alone | 7340 / 3759 | 5871 / 3102 |
 | Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
 | UART TX | 13 instructions (9 with the divider) | 14 |
-| UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | next (R028) |
+| UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | 12 (9 without right-justifying), same tests, same sampling |
 | SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
 | I2C master | 23 | not written |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
