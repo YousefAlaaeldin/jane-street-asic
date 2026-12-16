@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R023 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R024 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -13,14 +13,28 @@
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R024 (review): D1 vs D2 table written (FUNDAMENTALS, below); D2 continues to its last step; lesson L17.
 - R023 (work, D2): WS2812 held-out on the frozen D2 ISA, 22 instructions (D1: 9), first run.
-- R022 (work, D2): ISA complete; area about 78 % of D1; depth 66 from a shared 16-bit adder (generic gates).
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
 
 ## Next up
 1. D2 step 6: 1-Wire master with CRC-8 checked on the chip (D2's claimed advantage).
-2. R024 review: compare D1 and D2 for Yousef's Converge choice on 2027-01-01.
+2. Next review (R030 at the latest): the full D1/D2 comparison for Yousef's Converge choice on 2027-01-01.
+
+## D1 vs D2 so far (for the Converge choice, which is yours)
+| | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |
+|---|---|---|
+| Local area, whole design (cmos2 / MUX-aware cells) | 9177 / 4877 | 7120 / 3847 (about 78 %) |
+| Core / engine alone | 7340 / 3759 | 5871 / 3102 |
+| Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
+| UART TX | 13 instructions (9 with the divider) | 14 |
+| SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
+| I2C master | 23 | not written |
+| WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
+| 1-Wire master (held-out) | 21 (CRC on the host) | not yet (step 6: CRC on the chip) |
+| Held-out protocols passed | 2 | 1 |
+| Real (IHP) timing | unknown | unknown |
 
 ## Needs you
 - Nothing right now. Add ideas or corrections to `loop/INBOX.md` at any time.

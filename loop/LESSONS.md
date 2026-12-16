@@ -90,8 +90,14 @@ runs at full speed with 1-clock resolution. *Evidence: R014, R016. Confidence: m
 cells but 833 with MUX cells; memory-heavy designs look larger than they are. Compare such designs with a MUX-aware
 gate set (`explore/pio/area_sweep.sh`). *Evidence: R017. Confidence: medium.*
 
+**L17. A delay field and side-set on every instruction roughly halve protocol programs against a plain
+one-action-per-instruction core.** Same bench, same program memory: SPI 11 vs 20 instructions (and 3 vs 5 clocks
+minimum half period), WS2812 9 vs 22, UART 13 vs 14 (9 with a divider); the plain core is about 22 % smaller.
+Program size is flexibility here, since a program that does not fit is a protocol the chip cannot speak.
+*Evidence: R011, R015, R020, R021, R023. Confidence: medium (two architectures, four protocols).*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- None open. (R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

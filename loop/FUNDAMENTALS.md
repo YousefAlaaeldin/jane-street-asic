@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R018 (2026-12-16).*
+*Last reviewed: R024 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -75,6 +75,23 @@ Consequences **[belief, from the table]**:
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
 | 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
 Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
+
+## D1 vs D2 so far [evidence: R007-R023]
+| | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |
+|---|---|---|
+| Local area, whole design (cmos2 / MUX-aware cells) | 9177 / 4877 | 7120 / 3847 (about 78 %) |
+| Core / engine alone | 7340 / 3759 | 5871 / 3102 |
+| Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
+| UART TX | 13 instructions (9 with the divider) | 14 |
+| SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
+| I2C master | 23 | not written |
+| WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
+| 1-Wire master (held-out) | 21 (CRC on the host) | not yet (step 6: CRC on the chip) |
+| Held-out protocols passed | 2 | 1 |
+| Real (IHP) timing | unknown | unknown |
+
+The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
+faster; D2's simpler core is about a fifth smaller but deeper (its adder) and spends instructions on every pin move.
 
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five

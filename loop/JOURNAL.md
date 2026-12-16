@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R024 · 2026-12-16 05:25 · REVIEW · D2 pru (step 5 of 6)
+**Hypothesis:** If I put D1's and D2's numbers side by side now (the multiple-of-6 rule makes this a review before D2's
+last step), the comparison Yousef needs on 2027-01-01 takes shape and shows what D2's step 6 must settle.
+**Did:** Read R019-R023. `FUNDAMENTALS.md`: a D1 vs D2 table (area, depth, instructions per protocol, held-out passes,
+real timing unknown for both) and the pattern it shows. `DIRECTIONS.md`: D2 judgement at step 5 (continue to step 6;
+not stalled). `LESSONS.md`: L17 (a delay field and side-set on every instruction roughly halve programs against a
+plain core; evidence from five runs). `STATUS.md`: the table in a section for Yousef. No RTL or benchmark change.
+**Measured:** nothing new; numbers judged are R007-R023's.
+**Result:** D2 continues to its last step. On what is measured, D1 leads on program size (1.1-2.4x shorter), edge
+speed (SPI half period 3 vs 5) and held-out count (2 vs 1); D2 leads on area (about 78 %) and has a general ALU whose
+value (CRC on the chip) is untested. Both lack real timing; D2's generic depth is 20 levels worse, due to its adder.
+The architecture choice stays Yousef's (GUARDRAILS rule 14); the loop's job is to make the table complete.
+**Lesson:** L17 promoted.
+**Inbox:** none open (checked this step).
+**Next:** R025, D2 step 6: 1-Wire master with CRC-8 checked on the chip (Read ROM, program verifies the CRC and
+pushes pass/fail), on the frozen D2 ISA.
+
+---
+
 ## R023 · 2026-12-16 05:23 · WORK · D2 pru (step 5 of 6, first D2 held-out)
 **Hypothesis:** If I write a WS2812 program for the frozen D2 ISA (per bit: PIN high, SHIFT the bit into C, DELAY,
 PIN = C at clock 24, DELAY, PIN low at clock 48, DELAY, DJNZ), then two frames to an 8-LED chain pass the bench

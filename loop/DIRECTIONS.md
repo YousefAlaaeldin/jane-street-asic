@@ -118,6 +118,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   depth exceeds D1's for the same protocols without a flexibility gain to show for it.
 - **Budget:** 6 steps (R019 onward, reviews not counted), to finish before Converge on 2027-01-01.
 - **Inherits:** lessons L1-L13 and the candidates C6-C8 (stall side effects, divider tick, MUX-aware area).
+- **Review R024 (after step 5 of 6):** continue to step 6 (1-Wire with CRC-8 on the chip), the one test of D2's
+  claimed advantage. So far D2 is about 78 % of D1's local area, 20 levels deeper (generic gates), and needs 1.1-2.4x
+  D1's instructions (UART 14/13, SPI 20/11, WS2812 22/9); WS2812 passed as held-out. Not stalled: every step added a
+  protocol or the ISA. The comparison table is in FUNDAMENTALS and STATUS.
 - **ISA freeze (R022, 2026-12-16):** `11653decded6b3bce00b7b362f2d55bacceef723`. A held-out protocol counts for D2
   only if `git diff 11653de -- explore/pru/src` is empty when it passes (GUARDRAILS rule 6). A later RTL change (for
   example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
