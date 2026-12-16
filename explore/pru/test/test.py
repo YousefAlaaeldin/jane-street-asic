@@ -810,3 +810,99 @@ async def test_uart_rx_negative(dut):
     data = [0x5A, 0xF0, 0x0F, 0x99]
     got = await uart_rx_run(dut, [(b, 1) for b in data], 563)
     assert got != [uart_word(b) for b in data], "8 % slow sender still received exactly: the check is too loose"
+
+
+# ---- R031 (B1): SPI slave from a program on the frozen ISA (11653de; no RTL change) ----
+
+def spi_slave_program(mode):
+    """SPI slave, MSB first, 8-bit words; the same pins and host protocol as D1's (0 MOSI, 1 SCK, 2 CS_N, 3 MISO), except
+    that PULL loads 16 bits, so the host queues each reply byte as byte << 8. Each received byte is one RX word in
+    [7:0] (higher bits: the previous byte, masked by the host). MISO is SHIFT of the reply register into C, then
+    PIN = C. 12 instructions in every mode; CS_N is waited for once, as in D1."""
+    cpol, cpha = mode >> 1, mode & 1
+    lead, trail = 1 - cpol, cpol
+    if cpha == 0:
+        return [
+            pin_set(3, SET, direction=True),       # 0: MISO driven
+            wait(2, 0),                            # CS_N low
+            pull(2),                               # 2: reply byte << 8
+            ldi(3, 8),
+            shift(2, left=True),                   # 4: C = next reply bit
+            pin_set(3, EQ_C),                      # MISO, before the leading edge
+            wait(1, lead),                         # 6
+            shift(1, left=True, bit_in=IN_PIN, pin=0),   # sample MOSI into r1[0]
+            wait(1, trail),                        # 8
+            djnz(3, 4),
+            push(1),                               # 10: before the PULL (see D1, R029)
+            bra(2),
+        ]
+    return [
+        pin_set(3, SET, direction=True),           # 0
+        wait(2, 0),
+        pull(2),                                   # 2
+        ldi(3, 8),
+        wait(1, lead),                             # 4
+        shift(2, left=True),
+        pin_set(3, EQ_C),                          # 6: MISO, just after the leading edge
+        wait(1, trail),
+        shift(1, left=True, bit_in=IN_PIN, pin=0),   # 8: sample MOSI just after the trailing edge
+        djnz(3, 4),
+        push(1),                                   # 10
+        bra(2),
+    ]
+
+
+async def spi_slave_run(dut, mode, half, frames, replies, master_mode=None):
+    """As D1's: the bench SpiMaster on uio 0-3 against the slave program; returns (MISO bytes read, MOSI bytes pushed)."""
+    host = await reset(dut)
+    m = SpiMaster(dut.clk, in_bit(dut, "uio_in", 1), in_bit(dut, "uio_in", 0), in_bit(dut, "uio_in", 2),
+                  out_bit(dut, "uio_out", 3), mode=mode if master_mode is None else master_mode, half_period=half)
+    await load(host, spi_slave_program(mode))
+    await start(host)
+    await ClockCycles(dut.clk, 20)
+    miso, mosi, queued = [], [], 0
+    for frame in frames:
+        n = len(frame)
+        await host.transfer(pa.write_fifo(*[b << 8 for b in replies[queued:queued + n]]))
+        queued += n
+        await ClockCycles(dut.clk, 10)
+        miso += await m.transfer(frame)
+        await ClockCycles(dut.clk, 20)
+        mosi += [w & 0xFF for w in await read_words(host, n)]
+    return miso, mosi
+
+
+SPI_FRAMES = [[0xA5, 0x3C], [0xFF, 0x00, 0x81], [0x5A]]
+SPI_REPLIES = [0xC3, 0x0F, 0x96, 0x01, 0x80, 0x7E]
+
+
+@cocotb.test()
+async def test_spi_slave_modes(dut):
+    """SPI slave in all four modes at 10 clocks per SCK half period (D2's CPHA 0 minimum; D1's test uses 8): the same
+    frames and replies as D1's test."""
+    mosi_all = [b for f in SPI_FRAMES for b in f]
+    for mode in range(4):
+        miso, mosi = await spi_slave_run(dut, mode, 10, SPI_FRAMES, SPI_REPLIES)
+        assert mosi == mosi_all, f"mode {mode}: slave received {[hex(b) for b in mosi]}"
+        assert miso == SPI_REPLIES, f"mode {mode}: master read {[hex(b) for b in miso]}"
+
+
+
+SPI_SLAVE_MIN_HALF = {0: 10, 1: 6, 2: 10, 3: 6}  # measured in R031 (D1: 7, 6, 7, 6)
+
+
+@cocotb.test()
+async def test_spi_slave_min_half_and_negative(dut):
+    """Each mode works at its minimum half period (10 clocks for CPHA 0: between bytes DJNZ, PUSH, BRA, PULL, LDI,
+    SHIFT and PIN all run before the next MISO bit; 6 for CPHA 1) and fails one clock below it; the same mode
+    mismatches as D1's receive wrong data."""
+    mosi_all = [b for f in SPI_FRAMES for b in f]
+    for mode, half in SPI_SLAVE_MIN_HALF.items():
+        miso, mosi = await spi_slave_run(dut, mode, half, SPI_FRAMES, SPI_REPLIES)
+        assert (mosi, miso) == (mosi_all, SPI_REPLIES), f"mode {mode} half {half}: {mosi} / {miso}"
+        miso, mosi = await spi_slave_run(dut, mode, half - 1, SPI_FRAMES, SPI_REPLIES)
+        assert miso != SPI_REPLIES, f"mode {mode}: half {half - 1} still works, so the minimum is wrong"
+    for prog_mode, master_mode in ((1, 0), (0, 2)):
+        miso, mosi = await spi_slave_run(dut, prog_mode, 10, SPI_FRAMES, SPI_REPLIES, master_mode=master_mode)
+        assert mosi != mosi_all or miso != SPI_REPLIES, (
+            f"mode {prog_mode} program against a mode {master_mode} master: {mosi} / {miso}")

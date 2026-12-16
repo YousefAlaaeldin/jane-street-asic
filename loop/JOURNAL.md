@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R031 · 2026-12-16 08:33 · WORK · B1 comparison campaign (step 4 of 8)
+**Hypothesis:** If I write the SPI slave for D2's frozen ISA (WAIT on SCK levels, SHIFT from the MOSI pin, MISO by
+SHIFT of the reply register into C and PIN = C), then it passes D1's tests in all four modes with no RTL change, but
+with a longer minimum half period for CPHA 0 than D1's 7 clocks, because between bytes D2 runs one action per clock
+where D1 combines them (L19 says the reply path sets the limit).
+**Did:** `explore/pru/test/test.py`: `spi_slave_program(mode)` (12 instructions in every mode), `spi_slave_run`,
+`test_spi_slave_modes` (same frames and replies as D1, at half period 10), `test_spi_slave_min_half_and_negative`
+(minimum per mode, one below fails, the same mode mismatches as D1). A temporary sweep (removed) found the minimums.
+README, comparison tables. No RTL change.
+**Measured:** explore/pru tests 18/18 -> 20/20. Minimum half period: CPHA 0 10 clocks (D1 7), CPHA 1 6 (D1 6);
+receiving alone works from 5 (CPHA 0) and 4 (CPHA 1), as on D1. At half period 8 the CPHA 0 program reads the first
+MISO bit of a frame's second byte late (0x8F for 0x0F), which is what showed the limit. Mismatch negatives fail as on
+D1 (tested). `git diff 11653de -- explore/pru/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked as predicted. D2's program is shorter than D1's CPHA 0 program (12 vs 14: D1 spends 3 instructions
+putting the next byte's first bit out early, D2 cannot gain from that), but its CPHA 0 SCK limit is 3 MHz against
+D1's 4.3: 7 one-clock instructions sit between a byte's last trailing edge and the next MISO bit (DJNZ, PUSH, BRA,
+PULL, LDI, SHIFT, PIN). An unrolled first bit would save one clock at the cost of 5 instructions; not worth it for
+the comparison. CPHA 1 is the same on both (6 clocks), because there the reply bit moves after the leading edge.
+B1's receive-side half is now complete: UART RX and SPI slave pass on both designs, with no RTL change.
+Correction to R029 and R030's headers: their times were estimates; the commits were at 08:24 and 08:30.
+**Lesson:** none new (L19 confirmed on a second design: the reply path, not sampling, sets the slave's speed).
+**Inbox:** none open (checked this step).
+**Next:** R032 (B1 step 5): NEC IR transmitter as a held-out protocol on D1's frozen ISA (CLKDIV = 60 for 1 us ticks,
+leader 9 ms / 4.5 ms, 32 bits from one TX word, repeat code), against `bench.protocols.nec.NecReceiver`.
+
+---
+
 ## R030 · 2026-12-16 08:45 · REVIEW · B1 comparison campaign (3 of 8 steps used)
 **Hypothesis:** If I judge R027-R029 against B1's goal and add the next held-out model, then B1's remaining steps can
 be ordered by score value: held-out protocols count most, and one held-out model (NEC IR) has sat untried since R018.

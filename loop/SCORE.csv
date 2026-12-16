@@ -28,3 +28,4 @@ R027,2026-12-16,08c4a46,B1,explore/pio,31,31,4,2,9173,1437,,,,,,UART RX 8N1 from
 R028,2026-12-16,17fa144,B1,explore/pru,18,18,3,2,7120,1257,,,,,,UART RX 8N1 from a 12-instr program on frozen D2 (D1 10); same tests and RX word as D1; samples within 1 clk of mid-bit; git diff 11653de -- explore/pru/src empty
 R029,2026-12-16,1992ebd,B1,explore/pio,33,33,5,2,9173,1437,,,,,,SPI slave modes 0-3 from 14/11-instr programs on frozen D1; min half 7 (CPHA0) / 6 (CPHA1) clocks; git diff e1c89ef -- explore/pio/src empty
 R030,2026-12-16,8ab2012,B1,bench,29,29,,,,,,,,,,"review: PS/2 host held-out model + 4 self-tests (5 broken hosts caught); L19; B1 reordered (NEC, PS/2 next on both)"
+R031,2026-12-16,48ea60c,B1,explore/pru,20,20,4,2,7120,1257,,,,,,"SPI slave modes 0-3 from a 12-instr program on frozen D2; min half 10 (CPHA0) / 6 (CPHA1) clocks, D1 7/6; git diff 11653de -- explore/pru/src empty"
