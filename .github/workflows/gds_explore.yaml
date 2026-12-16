@@ -1,0 +1,95 @@
+name: gds_explore
+
+# Builds one design from explore/ with the real Tiny Tapeout IHP flow, so its area and timing can be measured
+# before it is promoted to src/. Manual only: it never runs on push, so it cannot turn main red, and the
+# viewer (GitHub Pages) job is left out so main's results page is not overwritten.
+#
+# Run:   gh workflow run gds_explore.yaml -f design=explore/pio
+#        gh workflow run gds_explore.yaml -f design=explore/pru -f gl_test=true
+# Read:  python loop/ci_metrics.py <run-id>
+
+on:
+  workflow_dispatch:
+    inputs:
+      design:
+        description: 'Design directory with src/ and test/, e.g. explore/pio'
+        required: true
+        type: string
+      gl_test:
+        description: "Also run the design's own tests on the gate-level netlist (slow)"
+        required: false
+        type: boolean
+        default: false
+
+run-name: gds_explore ${{ inputs.design }}
+
+jobs:
+  gds:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Swap the explore design into src/
+        shell: bash
+        env:
+          DESIGN: ${{ inputs.design }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DESIGN" =~ ^explore/[a-z0-9_-]+$ ]] || ! [ -d "$DESIGN/src" ]; then
+            echo "design must be an existing explore/<name> directory with a src/ folder, got: $DESIGN"
+            exit 1
+          fi
+          rm -f src/*.v
+          cp "$DESIGN"/src/*.v src/
+          python3 - <<'PY'
+          import glob, os, re
+          files = sorted(os.path.basename(p) for p in glob.glob("src/*.v"))
+          lines = open("info.yaml", encoding="utf-8").read().split("\n")
+          out, skipping = [], False
+          for line in lines:
+              if re.match(r"^\s+source_files:\s*$", line):
+                  out.append(line)
+                  out.extend(f'    - "{f}"' for f in files)
+                  skipping = True
+                  continue
+              if skipping and re.match(r'^\s+-\s', line):
+                  continue
+              skipping = False
+              out.append(line)
+          open("info.yaml", "w", encoding="utf-8").write("\n".join(out))
+          top = re.search(r'top_module:\s*"([^"]+)"', "\n".join(out)).group(1)
+          src = "".join(open(f"src/{f}", encoding="utf-8").read() for f in files)
+          assert re.search(rf"\bmodule\s+{top}\b", src), f"top module {top} not found in {files}"
+          print("building", files, "top", top)
+          PY
+          echo "### gds_explore: \`$DESIGN\` at \`$(git rev-parse --short HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build GDS
+        uses: TinyTapeout/tt-gds-action@ttihp27a
+        with:
+          pdk: ihp-sg13cmos5l
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Run Tiny Tapeout Precheck
+        uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+
+  gl_test:
+    needs: gds
+    if: ${{ inputs.gl_test }}
+    runs-on: ubuntu-26.04
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: GL test
+        uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+        with:
+          test-dir: ${{ inputs.design }}/test

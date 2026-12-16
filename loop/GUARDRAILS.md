@@ -25,6 +25,11 @@ If a rule here seems wrong, the loop writes that in STATUS.md under "Questions f
    never post anywhere. Those are Yousef's actions. Put them in STATUS.md as "Needs you".
 9. Install nothing except Python packages into `~/.venvs/tt` in WSL with `uv pip install`. Note any install in the journal.
 10. Run git and gh from Windows (Git Bash), never from WSL. Run simulations and synthesis in WSL.
+10b. **Real chip builds of explore designs** (approved by Yousef on 2026-12-16). The loop may run
+    `gh workflow run gds_explore.yaml -f design=explore/<name>` (add `-f gl_test=true` for a gate-level test) and read
+    the result with `python loop/ci_metrics.py <run-id>`. Limits: at most 2 triggers per session, never while 2 of
+    them are already queued or running, and only for a design whose local tests pass at the pushed commit. The loop
+    never edits anything under `.github/workflows/`; those files are Yousef's.
 
 ## Pace
 11. **One run is a work session of up to 2 hours, made of small focused steps** (changed from 45 minutes by Yousef

@@ -48,6 +48,10 @@ own id (R006, R007, ...), its own run type, journal entry, commit and push, so e
   the current direction in `loop/DIRECTIONS.md`.
 - CI for the latest pushed commit: `gh run list --branch main --limit 8`. If the `gds` run finished since the last
   run, get its numbers with `python loop/ci_metrics.py <run-id>` and record them with `loop/record.py`.
+- Real builds of explore designs: `gh run list --workflow gds_explore.yaml --limit 6`. Record finished ones the same
+  way, with `--dir explore/<name>` and the commit the build used. When an explore design changes in a way that can
+  move area or timing, or has never been built, trigger a build (GUARDRAILS rule 10b) so a later step has real slack
+  to judge it by. Builds take about an hour: carry on with other steps meanwhile, never wait idle for one.
 
 ### 3. Pick the run type (first that applies)
 1. **FIX**: CI on `main` is red, or `bash loop/test.sh test` fails. Fix it; nothing else.
@@ -108,7 +112,8 @@ candidate.
 The judges weigh flexibility first. In order of importance:
 1. **Held-out protocols** that work with only a new program (zero RTL change). This is the flexibility score.
 2. **Designed protocols** that pass their benchmark tests (UART TX/RX, SPI, I2C first).
-3. **Hardware cost and health**: area (local estimate per direction; real cells and utilisation from CI for `src/`),
+3. **Hardware cost and health**: area (local estimate per direction; real cells and utilisation from CI, for `src/`
+   on every push and for `explore/` designs through `gds_explore`),
    timing slack at 60 MHz, precheck pass, gate-level test pass.
 4. **Verification depth**: kinds of checking used (directed, random, formal, gate-level), and how much they cover.
 5. **Clarity**: how easy the architecture and instruction set are to explain and program.

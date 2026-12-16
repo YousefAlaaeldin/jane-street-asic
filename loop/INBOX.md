@@ -9,6 +9,13 @@ directly from your PC).
 
 ## Open
 
+- 2026-12-16, answering the STATUS question about real timing for explore designs: option (a) is done. There is now a
+  manual workflow, `.github/workflows/gds_explore.yaml`, that builds any `explore/<name>` design with the real IHP
+  flow (gds + precheck, optional gate-level test of that design's own tests, no Pages). You may trigger it yourself;
+  the limits are in GUARDRAILS rule 10b. First builds of `explore/pio` and `explore/pru` were started when it was added. Use the real
+  slack to settle D1's and D2's park rules, and put real timing in the D1 vs D2 table. The path filter for
+  `gds.yaml` is not done yet; I'll decide that separately.
+
 
 ## Addressed
 
