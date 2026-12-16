@@ -84,5 +84,8 @@ defined reset level for the same reason. *Evidence: R008 (UART), R011 (SPI). Con
 - **C6 (R013). When an instruction can stall, decide where its side effects go before writing the pipeline.**
   Side-set only at completion deadlocked I2C ("release SCL, wait for SCL high"); applying side-set while stalled and
   keeping stall out of the pin-update logic fixed the semantics and removed 3 levels of depth.
+- **C7 (R016). Once a divider sets the tick, a slow protocol's time scale fits one 8-bit delay field.** 1-Wire at
+  1 us ticks needs no nested loops (21 instructions, readable delays); only protocols that need resolution (WS2812)
+  run at full speed.
 - (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
   L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

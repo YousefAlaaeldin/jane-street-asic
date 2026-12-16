@@ -17,6 +17,7 @@ from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NU
 from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS, wait, PIN
 from bench.protocols.i2c import OpenDrainLine, I2cSlave, design_puller
 from bench.protocols.ws2812 import Ws2812Chain
+from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.uart import UartSink
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -939,3 +940,125 @@ async def test_ws2812_heldout_negative(dut):
     except AssertionError as e:
         rejected = str(e)
     assert rejected and "ambiguous" in rejected, f"600 ns high time not rejected: {rejected}"
+
+
+# ---- R016: held-out 1-Wire master (ISA frozen at e1c89ef; no RTL change) ----
+
+def onewire_program(write0_release=65):
+    """1-Wire master on pin 0 (open drain: value 0, direction 1 pulls the line low), CLKDIV = 60 so 1 tick = 1 us.
+    TX words (LSB first): 1 = reset; (~byte & 0xFF) << 1 = one byte of 8 slots. A read is a write of 0xFF: every slot
+    pulls low for 3 us, then releases (bit 1) or keeps pulling (bit 0) until 65 us, sampling the line at 10 us.
+    RX words: after a reset, bit 31 = line at 70 us after release (0 = a device answered); after a byte, bits
+    [31:24] = the 8 sampled bits. 21 instructions."""
+    rel = write0_release
+    return [
+        set_(PINDIRS, 0),                    # 0: idle, line released
+        pull(),                              # 1
+        out(X, 1),                           # reset flag
+        jmp(12, X_ZERO),
+        set_(PINDIRS, 1, delay=255),         # 4: reset: low 256 + 230 = 486 us
+        jmp(6, delay=229),
+        set_(PINDIRS, 0, delay=69),          # 6: release, sample presence 70 us later
+        in_(SRC_PINS, 1),
+        jmp(9, delay=255),                   # leave the line alone: 70 + 1 + 256 + 160 = 487 us
+        jmp(10, delay=159),
+        push(),                              # 10
+        jmp(1),
+        set_(X, 7),                          # 12: byte
+        set_(PINDIRS, 1, delay=2),           # 13: slot: low 3 us
+        out(PINDIRS, 1, delay=6),            # bit 1: release; bit 0: keep pulling; until 10 us
+        in_(SRC_PINS, 1),                    # sample at 10 us
+        jmp(17, delay=rel - 12),             # until the release time (65 us)
+        set_(PINDIRS, 0, delay=4),           # 17: release, recovery: slot = 71 us
+        jmp(13, X_DEC),
+        push(),
+        jmp(1),
+    ]
+
+
+OW_RESET = 1
+
+
+def ow_byte(b):
+    return (~b & 0xFF) << 1
+
+
+async def onewire_run(dut, words, rom=None, program=None, device=True):
+    host = await reset(dut)
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                         observers=[in_bit(dut, "uio_in", 0)])
+    lt = cocotb.start_soon(line.run())
+    slave = OneWireSlave(dut.clk, line, us=60, rom=rom) if device else None
+    await load(host, program or onewire_program(), base=0, count=1, out_base=0, out_count=1, shift_right=True,
+               in_base=0, in_right=True, clkdiv=60)
+
+    async def serve():
+        try:
+            return await slave.serve(timeout_cycles=3_000_000)
+        except (AssertionError, TimeoutError) as e:
+            return e
+
+    srv = cocotb.start_soon(serve()) if device else None
+    await start(host)
+    pending, rx = list(words), []
+    for _ in range(20_000):
+        if not pending and len(rx) >= len(words):
+            break
+        st = await status(host)
+        if st & 0x20:
+            rx += await read_words(host, 1)
+        elif pending and not st & 0x01:
+            await host.transfer(pa.write_fifo(pending.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 500)
+    log = None
+    if device:
+        log = await srv
+        if isinstance(log, Exception):
+            line.stop()
+            raise log
+    line.stop()
+    return log, rx
+
+
+def ow_presence(w):
+    return (w >> 31) & 1 == 0
+
+
+def ow_rx_byte(w):
+    return (w >> 24) & 0xFF
+
+
+@cocotb.test()
+async def test_onewire_heldout(dut):
+    """Held-out protocol 1-Wire from a program alone: Read ROM (8 bytes, CRC checked), then Skip ROM + Write
+    Scratchpad, then Skip ROM + Read Scratchpad (8 bytes + CRC), judged by the bench device's slot timing."""
+    rom = make_rom(0x28, 0x0000_00AB_CDEF)
+    data = [0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x80, 0x55, 0xAA]
+    words = ([OW_RESET, ow_byte(0x33)] + [ow_byte(0xFF)] * 8 +
+             [OW_RESET, ow_byte(0xCC), ow_byte(0x4E)] + [ow_byte(b) for b in data] +
+             [OW_RESET, ow_byte(0xCC), ow_byte(0xBE)] + [ow_byte(0xFF)] * 9)
+    log, rx = await onewire_run(dut, words, rom=rom)
+    assert ow_presence(rx[0]), "no presence pulse seen"
+    got_rom = [ow_rx_byte(w) for w in rx[2:10]]
+    assert got_rom == rom and crc8(got_rom) == 0, f"ROM {[hex(b) for b in got_rom]}"
+    assert ow_presence(rx[10])
+    i = 10 + 3 + len(data)
+    assert ow_presence(rx[i])
+    got = [ow_rx_byte(w) for w in rx[i + 3:i + 12]]
+    assert got == data + [crc8(data)], f"scratchpad {[hex(b) for b in got]}"
+    assert ("rom", 0x33) in log and ("func", 0x4E) in log and ("func", 0xBE) in log, log
+
+
+@cocotb.test()
+async def test_onewire_heldout_negative(dut):
+    """No device: the presence bit reads 1. A program that ends write-0 slots at 50 us (inside the forbidden band
+    between write 1 and write 0) is rejected by the bench device."""
+    _, rx = await onewire_run(dut, [OW_RESET], device=False)
+    assert not ow_presence(rx[0]), "presence seen on an empty line"
+    try:
+        await onewire_run(dut, [OW_RESET, ow_byte(0xCC)], program=onewire_program(write0_release=50))
+        rejected = None
+    except AssertionError as e:
+        rejected = str(e)
+    assert rejected and "ambiguous" in rejected, f"50 us write-0 not rejected: {rejected}"

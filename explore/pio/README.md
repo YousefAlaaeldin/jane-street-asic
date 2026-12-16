@@ -81,6 +81,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R016 | 28/28 | 9173 / 1437 | 46 | no RTL change since the freeze: 1-Wire held-out program |
 | R015 | 26/26 | 9173 / 1437 | 46 | no RTL change since the freeze: WS2812 held-out program |
 | R014 | 24/24 | 9173 / 1437 | 46 | + JMP on a pin (cond 5), 16-bit clock divider with a registered tick |
 | R013 | 21/21 | 8708 / 1400 | 46 | + WAIT, side-set while stalled; shifts by n without a 32 - n subtract; stall off the pin path; I2C master program |
@@ -95,4 +96,5 @@ traces must match clock for clock.
 | UART TX 8N1 with CLKDIV = 130 (520 clocks per bit) | 9 | `test_uart_tx_with_divider` | 4 ticks per bit; 0.16 % from 115200 baud |
 | I2C master: START, repeated START, STOP, 9-bit transfers (data + ACK), clock stretching | 23 | `test_i2c_master_write_and_read`, `test_i2c_master_nack` | open drain through pin directions; SCL by side-set on directions, `WAIT` on SCL for stretching; one host word per byte with START/STOP flags; the host sends data inverted (a 1 pulls SDA low) |
 | **WS2812 (held-out)**, 60 MHz, one word per LED (0x00GGRRBB) | 9 | `test_ws2812_heldout`, `test_ws2812_heldout_negative` | written after the freeze, no RTL change: high 24 clocks, then the bit value for 24, then low; 0 = 400/850 ns, 1 = 800/450 ns |
+| **1-Wire master (held-out)**, reset/presence, byte slots (a read is a write of 0xFF) | 21 | `test_onewire_heldout`, `test_onewire_heldout_negative` | written after the freeze, no RTL change; CLKDIV = 60 makes 1 tick = 1 us; open drain by pin direction; host sends data inverted; ROM search and CRC stay on the host |
 | SPI master, modes 0-3, MSB first, 8-bit frames | 11 | `test_spi_master_modes`, `test_spi_master_slower_clock`, `test_spi_master_negative` | SCK on side-set, MOSI by OUT, CS by SET, MISO by IN; the mode is only the side-set values; half period = a delay field, at least 3 clocks (input latency) |

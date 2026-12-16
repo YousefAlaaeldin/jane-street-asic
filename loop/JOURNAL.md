@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R016 · 2026-12-16 04:55 · WORK · D1 pio (step 9 of 10, second held-out)
+**Hypothesis:** If I write a 1-Wire master program for the frozen ISA (CLKDIV = 60 so delays are in microseconds;
+open drain through the pin direction; one loop for both writes and reads, since a read slot is a write-1 slot that
+samples at 10 us; a reset flag in the TX word), then Read ROM, Write Scratchpad and Read Scratchpad pass the bench
+`OneWireSlave` (slot widths, forbidden bands, presence window, recovery), with `git diff e1c89ef -- explore/pio/src`
+still empty, because 1-Wire needs only timed pin directions, a sample and a shift.
+**Did:** `test/test.py`: `onewire_program` (21 instructions), `ow_byte`, `onewire_run` (OpenDrainLine with
+`design_puller`, host feeds words and reads one RX word per reset or byte), `test_onewire_heldout`,
+`test_onewire_heldout_negative`. README programs table. No RTL change.
+**Measured:** explore/pio tests 26/26 -> 28/28. Presence seen after every reset; Read ROM returns the 8 ROM bytes with
+CRC-8 = 0 over them; the scratchpad reads back the 8 written bytes plus their CRC; the device log has Read ROM,
+Write Scratchpad and Read Scratchpad. Timing: reset low 486 us, presence sampled 70 us after release, line left alone
+487 us; slots 71 us with 3 us low (write 1 / read), 65 us low (write 0), sample at 10 us, 6 us recovery.
+`git diff e1c89ef -- explore/pio/src`: 0 lines. Negative tests (L7): an empty line reads no presence; a program
+ending write-0 slots at 50 us is rejected by the device as "ambiguous". The 1-Wire tests take about 47 s of the
+suite's 56 s (millions of clocks at 60 per microsecond). `src/` tests 3/3.
+**Result:** worked on the first run: **second held-out protocol from a program alone** (D1 flexibility score 2).
+D1's continue rule is now fully met (UART TX and SPI from programs, plus a held-out protocol) at step 9 of 10. Two
+notes for the write-up: the divider made 1-Wire readable (delays are microseconds); and the host inverts data bits
+for both open-drain protocols (I2C, 1-Wire), a small cost of driving open drain through pin directions without an
+invert option.
+**Lesson:** candidate C7: a slow protocol's whole time scale fits one 8-bit delay field once a divider sets the tick
+(1 us for 1-Wire), so programs stay short and readable; resolution only matters for protocols that need it
+(WS2812 at full speed).
+**Inbox:** none open.
+**Next:** D1 step 10: the memory decision (shared program memory between two engines vs private, FIFO depth), sized
+in flip-flops with local synthesis, any RTL change re-freezing the ISA and re-running both held-out tests; then the
+R018 review judges D1 against its exit criteria.
+
+---
+
 ## R015 · 2026-12-16 04:53 · WORK · D1 pio (step 8 of 10, first held-out)
 **Hypothesis:** If I write a WS2812 program for the frozen ISA (high for 24 clocks, OUT the bit for 24, low for the
 rest; one TX word per LED), then two frames to an 8-LED chain pass the bench `Ws2812Chain` (datasheet bands, bit
