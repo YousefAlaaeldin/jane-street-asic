@@ -124,6 +124,11 @@ Confidence: medium (one protocol; the cause is the synchroniser, which every des
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- **C14 (R040; used in R041).** Run a new program on the reference model for a few frames before the first RTL
+  simulation, and give every simulation a wall-clock timeout: a program that never idles makes an idle-terminated
+  bench model wait forever. (R040 lost 10 minutes to it; R041 checked on the model first and passed the RTL at once.)
+- **C15 (R041).** A pin mode that copies a flag or its inverse (D2's PIN = C / not C) makes complementary line codes
+  branch-free: D2's Manchester transmitter is 22 instructions, D1's 29 (a code path per bit value). One instance.
+- Earlier candidates: none open. (R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

@@ -20,7 +20,7 @@ from pruasm import alu, pinw, wait, bra_pin, ADD, SUB, AND, OR, XOR, MOV, W_PINS
 from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.nec import NecReceiver
 from bench.protocols.ps2 import Ps2Device, odd_parity
-from bench.protocols.manchester import ManchesterSource, manchester_bits
+from bench.protocols.manchester import ManchesterSource, ManchesterSink, manchester_bits
 from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller
@@ -1309,3 +1309,99 @@ async def test_manchester_rx_heldout_limits_and_negative(dut):
     for cpb_src in (168, 84):
         got = await manchester_rx_run(dut, MAN_FRAMES, 120, cpb_src=cpb_src)
         assert got != flat, f"a sender at {cpb_src} clocks per bit was decoded exactly: the check is too loose"
+
+
+# ---- R041 (B2): held-out Manchester transmitter (ISA frozen at 11653de; no RTL change) ----
+
+def manchester_tx_program(cpb: int, first_half_extra: int = 0):
+    """Manchester transmitter (IEEE 802.3) on pin 0, `cpb` clocks per bit (even), full clock rate. One TX word per
+    byte, as D1's: [7:0] the byte, bit 8 = 1 for the frame's last byte. No branch on the bit value: SHIFT puts the bit
+    in C, PIN = not C is the first half and PIN = C the second. The start bit is the same code entered with C = 1 (one
+    SHIFT of r2 = 19 sets C and leaves the count 9). Every half bit is exactly cpb/2 clocks on every path: the delays
+    absorb the instructions between pin moves, and the byte boundary (flag SHIFT, BRA, PULL, LDI) has its own, shorter
+    DELAY. After a frame the line idles low for 2 bits so a receiver sees the frame end. The host queues a frame's
+    words ahead (a PULL that waits would stretch a half bit). 22 instructions."""
+    h = cpb // 2
+    assert cpb % 2 == 0 and 9 <= h
+    return [
+        pin_set(0, SET, direction=True),
+        pin_set(0, CLR),                        # idle low
+        pull(1),                                # 2: a frame's first byte
+        ldi(2, 19),
+        shift(2),                               # 4: C = 1 (the start bit), r2 = 9 bits to send
+        pin_set(0, NOT_C),                      # 5: first half = not bit
+        delay(h - 2 + first_half_extra),
+        pin_set(0, EQ_C),                       # 7: second half = bit
+        djnz(2, 16),
+        shift(1),                               # 9: byte done: C = the last-byte flag
+        bra(18, CARRY),
+        pull(1),                                # 11: the next byte
+        ldi(2, 8),
+        delay(h - 9),                           # 13: the boundary's own delay (+ DJNZ, SHIFT, BRA, PULL, LDI)
+        shift(1),                               # 14: C = the next bit, LSB first
+        bra(5),
+        delay(h - 6),                           # 16: between bits (+ DJNZ, BRA, SHIFT, BRA)
+        bra(14),
+        delay(h - 5),                           # 18: last byte: the boundary edge after a final 1 comes at h
+        pin_set(0, CLR),                        # back to idle low for 2 bits, so the frame ends
+        delay(2 * cpb),
+        bra(2),                                 # 21
+    ]
+
+
+def man_words(frame):
+    return [b | ((i == len(frame) - 1) << 8) for i, b in enumerate(frame)]
+
+
+async def manchester_tx_run(dut, frames, cpb, program=None):
+    """Load the transmitter with all frames queued (at most 4 words), decode each frame with the bench sink while
+    comparing the pins with the reference model clock for clock. Returns (decoded frames, pin trace)."""
+    words = [w for f in frames for w in man_words(f)]
+    assert len(words) <= 4
+    host = await reset(dut)
+    sink = ManchesterSink(dut.clk, out_bit(dut, "uio_out", 0), cpb)
+
+    async def rx():  # returns the sink's error instead of leaving it in a task (it would fail the test at once)
+        try:
+            return [await sink.receive(timeout_cycles=20_000) for _ in frames]
+        except AssertionError as e:
+            return e
+
+    rxt = cocotb.start_soon(rx())
+    n = sum(1 + 8 * len(f) for f in frames) * cpb + 40 * cpb
+    tr = await run_and_compare(dut, host, program or manchester_tx_program(cpb), n, fifo=words)
+    got = await rxt
+    if isinstance(got, AssertionError):
+        raise got
+    return got, tr
+
+
+@cocotb.test()
+async def test_manchester_tx_heldout(dut):
+    """Held-out protocol Manchester transmitter from a program alone, D1's test: frames of 3 and 1 bytes at 40 clocks
+    per bit decode exactly in the bench sink, the pins equal the reference model clock for clock, and every run on
+    the wire is exactly a half bit or a whole bit."""
+    frames = [[0x00, 0xFF, 0xA5], [0x80]]
+    got, tr = await manchester_tx_run(dut, frames, 40)
+    assert got == frames, got
+    runs = widths(tr)[1:-1]  # drop the idle before the first frame and after the last
+    idle = [n for lvl, n in runs if n > 40]
+    assert len(idle) == 1 and all(lvl == 0 for lvl, n in runs if n > 40), f"one idle gap between frames: {runs}"
+    assert all(n in (20, 40) for lvl, n in runs if n <= 40), f"runs that are not a half or a whole bit: {runs}"
+
+
+@cocotb.test()
+async def test_manchester_tx_fast_and_negative(dut):
+    """18 clocks per bit (3.3 Mbit/s, the shortest this program encodes: its boundary DELAY reaches 0) also decodes
+    exactly and equals the model. Check seen to fail (L7): a program whose first halves are 9 clocks long too long
+    (a quarter bit at 36) is rejected by the sink."""
+    frames = [[0x5A, 0xC3]]
+    got, tr = await manchester_tx_run(dut, frames, 18)
+    assert got == frames, got
+    assert all(n in (9, 18) for lvl, n in widths(tr)[1:-1] if n <= 18), widths(tr)
+    try:
+        await manchester_tx_run(dut, [[0x00, 0x00]], 36, program=manchester_tx_program(36, first_half_extra=9))
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err and "mid-bit" in err, f"a stretched half bit was not rejected: {err}"

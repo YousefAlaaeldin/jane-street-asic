@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R041 · 2026-12-16 16:14 · WORK · B2 held-out breadth campaign (step 5 of 8, Manchester transmitter on D2)
+**Hypothesis:** If D2 puts each bit in C with SHIFT and drives the first half with PIN = not C and the second with
+PIN = C, then 0s and 1s share one branch-free code path and the transmitter fits in about 22 instructions (D1: 29,
+which needs a copy per bit value), with every half bit exact and the same 18 clocks per bit minimum as D1, no RTL
+change. (STATUS had predicted a tight fit in 32; planning on paper, L18, showed it would not be.)
+**Did:** `explore/pru/test/test.py`: `manchester_tx_program(cpb)` (22 instructions; D1's word format: [7:0] byte,
+bit 8 = last byte; the start bit is the bit code entered with C = 1, set by one SHIFT of r2 = 19, which also leaves
+the bit count 9; the byte boundary has its own DELAY, h - 9), `manchester_tx_run` (sink in a guarded task,
+`run_and_compare` against the model), `test_manchester_tx_heldout` and `test_manchester_tx_fast_and_negative`
+(D1's tests). README, FUNDAMENTALS table. No RTL change.
+**Measured:** explore/pru tests 27/27 -> 29/29. Before any RTL simulation (C14) the program ran on the Python model:
+frames at 40, 18 and 20 clocks per bit decoded and every run was a half or a whole bit. RTL: both frames decode at 40
+clocks per bit, every run 20 or 40 clocks plus one idle gap, RTL = model; 18 clocks per bit passes with every run 9 or
+18. Negative: first halves 9 clocks too long at 36 rejected by the sink ("missing mid-bit edge"). Mutation on the model
+(not kept): the boundary DELAY one clock long gives a 21-clock run, which the run-length check rejects.
+`git diff 11653de -- explore/pru/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked on the first RTL run, as predicted. The first protocol where D2's program is shorter than D1's
+(22 vs 29): "pin = carry" and "pin = not carry" encode a complementary line code without branching, while D1's
+transmitter branches on the bit. D1 might close the gap with host-side encoding (two bits per data bit through OUT
+PINS), not tried. Not a new held-out protocol (Manchester counts from the receivers), but both directions now run on
+both designs.
+**Lesson:** candidate C15: a pin mode that copies a flag or its inverse makes complementary line codes (Manchester,
+differential pairs) branch-free; without it each bit value needs its own code path. One instance.
+**Inbox:** none open (checked this step).
+**Next:** R042 is a REVIEW (multiple of 6): judge C14 and C15, decide the next held-out model (DMX512, SWD or JTAG)
+and write it into the benchmark.
+
+---
+
 ## R040 · 2026-12-16 09:43 · WORK · B2 held-out breadth campaign (step 4 of 8, Manchester transmitter on D1)
 **Hypothesis:** If every pin move of a Manchester transmitter on D1 carries a delay that absorbs the instructions up
 to the next pin move (OUT, the branch on the bit, the loop jump), with a separate copy of the 8th bit whose delays

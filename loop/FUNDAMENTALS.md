@@ -112,7 +112,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
-| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | next (R041) |
+| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. The first protocol where D2's program is shorter |
 | Held-out protocols passed | 5 | 5 |
 | Real (IHP) timing | unknown | unknown |
 
