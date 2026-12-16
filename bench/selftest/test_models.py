@@ -18,6 +18,7 @@ from bench.protocols.ws2812 import Ws2812Chain, Ws2812Driver
 from bench.protocols.nec import NecReceiver, NecSender
 from bench.protocols.ps2 import Ps2Device, Ps2Host, odd_parity
 from bench.protocols.manchester import ManchesterSink, ManchesterSource
+from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, parity as swd_parity
 
 
 async def start(dut):
@@ -992,3 +993,165 @@ async def test_manchester_rejects_bad_senders(dut):
 
     err = await manchester_error(dut, stuck_high(), sink)
     assert err is not None and "line left high" in err, err
+
+
+# ---- SWD (R042 review: held-out model) ----
+
+IDCODE = 0x2BA01477
+
+
+async def swd_setup(dut, hold=1, **host_kw):
+    line = SwdLine(dut.clk)
+    host = SwdHost(dut.clk, in_bit(dut, "drive", 7), line, half=4, **host_kw)
+    await ClockCycles(dut.clk, 3)
+    tgt = SwdTarget(dut.clk, out_bit(dut, "sense", 7), line, idcode=IDCODE, hold=hold)
+    return host, tgt, line
+
+
+async def swd_session(tgt, coro):
+    """Run the target while `coro` (host actions) runs; return (coro's result, the target's AssertionError text or
+    None). A target error ends the session at once."""
+
+    async def serve():
+        try:
+            await tgt.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(serve())
+    h = cocotb.start_soon(coro)
+    while not h.done() and not task.done():
+        await ClockCycles(tgt.clk, 10)
+    if not h.done():
+        h.cancel()
+        return None, await task
+    res = await h
+    tgt.stop()
+    return res, await task
+
+
+@cocotb.test()
+async def test_swd_parity(dut):
+    assert swd_parity(0) == 0 and swd_parity(1) == 1 and swd_parity(0x50000000) == 0 and swd_parity(IDCODE) == 0
+
+
+@cocotb.test()
+async def test_swd_transfers(dut):
+    """Line reset, DPIDR, power-up request and its acknowledge in CTRL/STAT, SELECT, an AP write, a posted AP read
+    (returns the previous AP read, 0) and RDBUFF (returns the AP register); the target logs each transaction."""
+    await start(dut)
+    host, tgt, line = await swd_setup(dut)
+
+    async def script():
+        await host.line_reset()
+        out = [await host.transfer(0, 1, 0x0),
+               await host.transfer(0, 0, 0x4, 0x50000000),
+               await host.transfer(0, 1, 0x4),
+               await host.transfer(0, 0, 0x8, 0x00000010),
+               await host.transfer(1, 0, 0x4, 0xDEADBEEF),
+               await host.transfer(1, 1, 0x4),
+               await host.transfer(0, 1, 0xC)]
+        await host.idle(2)
+        return out
+
+    got, err = await swd_session(tgt, script())
+    assert err is None, err
+    assert got == [(OK, IDCODE), (OK, None), (OK, 0xF0000000), (OK, None), (OK, None), (OK, 0), (OK, 0xDEADBEEF)], got
+    assert tgt.line_resets == 1 and tgt.ap == {(0x10, 0x4): 0xDEADBEEF}
+    assert tgt.log[0] == (1, 0, 0x0, IDCODE, OK) and tgt.log[4] == (0, 1, 0x4, 0xDEADBEEF, OK), tgt.log
+
+
+@cocotb.test()
+async def test_swd_wait_and_fault(dut):
+    """WAIT twice, then the host's retry succeeds and the write lands once; a FAULT is sticky (AP reads and a SELECT
+    write get FAULT, CTRL/STAT shows STICKYERR) until ABORT with STKERRCLR clears it."""
+    await start(dut)
+    host, tgt, line = await swd_setup(dut)
+
+    async def script():
+        await host.line_reset()
+        out = [await host.transfer(0, 1, 0x0)]
+        tgt.acks[:] = [WAIT, WAIT]
+        out.append(await host.retry(1, 0, 0x0, 0x1234))
+        tgt.acks[:] = [FAULT]
+        out += [await host.transfer(1, 1, 0x0), await host.transfer(1, 1, 0x0), await host.transfer(0, 1, 0x4),
+                await host.transfer(0, 0, 0x8, 0x0), await host.transfer(0, 0, 0x0, 0x4),
+                await host.transfer(1, 1, 0x0), await host.transfer(0, 1, 0xC)]
+        return out
+
+    got, err = await swd_session(tgt, script())
+    assert err is None, err
+    assert got == [(OK, IDCODE), (OK, None, 2), (FAULT, None), (FAULT, None), (OK, 0x20), (FAULT, None), (OK, None),
+                   (OK, 0), (OK, 0x1234)], got
+    assert [e for e in tgt.log if e[1] == 1 and e[0] == 0] == [(0, 1, 0, None, WAIT), (0, 1, 0, None, WAIT),
+                                                               (0, 1, 0, 0x1234, OK)], tgt.log
+
+
+@cocotb.test()
+async def test_swd_wire_timing(dut):
+    """Hand-checked wire: after a line reset (56 cycles of 1, 2 of 0), a DPIDR read is the request 0xA5 (1 0 1 0 0 1
+    0 1) from the host, a turnaround with nobody driving (the pull-up reads 1), ACK 1 0 0 and IDCODE LSB first with
+    its parity from the target, and a turnaround; a write of 0x50000000 to CTRL/STAT is the request 1 0 0 1 0 1 0 1,
+    turnaround, ACK, turnaround, then 32 bits and parity 0 from the host. 150 SWCLK cycles of 4 + 4 clocks."""
+    await start(dut)
+    host, tgt, line = await swd_setup(dut)
+    rec = []
+    clk = out_bit(dut, "sense", 7)
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            rec.append((clk(), line.level(), line.host_oe(), line.target_oe()))
+
+    r = cocotb.start_soon(record())
+
+    async def script():
+        await host.line_reset()
+        await host.transfer(0, 1, 0x0)
+        await host.transfer(0, 0, 0x4, 0x50000000)
+
+    _, err = await swd_session(tgt, script())
+    r.cancel()
+    assert err is None, err
+    rises = [i for i in range(1, len(rec)) if rec[i][0] and not rec[i - 1][0]]
+    assert len(rises) == 150 and all(b - a == 8 for a, b in zip(rises, rises[1:])), (len(rises), rises[:3])
+    edges = [rec[i - 1][1:] for i in rises]  # (level, host drives, target drives) just before each rising edge
+    H, T, N = (1, 0), (0, 1), (0, 0)
+    want = [(1, *H)] * 56 + [(0, *H)] * 2
+    want += [(b, *H) for b in (1, 0, 1, 0, 0, 1, 0, 1)] + [(1, *N)] + [(b, *T) for b in (1, 0, 0)]
+    want += [((IDCODE >> i) & 1, *T) for i in range(32)] + [(swd_parity(IDCODE), *T), (1, *N)]
+    want += [(b, *H) for b in (1, 0, 0, 1, 0, 1, 0, 1)] + [(1, *N)] + [(b, *T) for b in (1, 0, 0)] + [(1, *N)]
+    want += [((0x50000000 >> i) & 1, *H) for i in range(32)] + [(0, *H)]
+    assert edges == want, next((k, edges[k], want[k]) for k in range(len(want)) if edges[k] != want[k])
+
+
+@cocotb.test()
+async def test_swd_rejects_bad_hosts(dut):
+    """Each broken host is caught by the target with the right reason (L7); a host that skips the line reset gets no
+    reply (ACK 1 1 1 from the pull-up) and the target logs nothing."""
+    await start(dut)
+
+    async def dpidr_then(host, apndp=0, rnw=1, addr=0, data=0, skip_idr=False):
+        await host.line_reset()
+        if not skip_idr:
+            await host.transfer(0, 1, 0x0)
+        return await host.transfer(apndp, rnw, addr, data)
+
+    cases = [
+        (dict(bad_req_parity=True), dict(), "request parity error"),
+        (dict(), dict(addr=0x4, skip_idr=True), "must read DPIDR"),
+        (dict(no_turnaround=True), dict(), "contention"),
+        (dict(bad_data_parity=True), dict(rnw=0, addr=0x8, data=0x1), "write data parity error"),
+        (dict(glitch_cycle=59, hold=2), dict(skip_idr=True), "hold"),  # cycle 59 is the request's APnDP bit
+    ]
+    for host_kw, kw, reason in cases:
+        hold = host_kw.pop("hold", 1)
+        host, tgt, line = await swd_setup(dut, hold=hold, **host_kw)
+        _, err = await swd_session(tgt, dpidr_then(host, **kw))
+        line.target(0)
+        line.host(0)
+        assert err is not None and reason in err, f"{host_kw} {kw}: expected '{reason}', got {err}"
+    host, tgt, line = await swd_setup(dut)
+    got, err = await swd_session(tgt, host.transfer(0, 1, 0x0))
+    assert err is None and got == (7, None) and tgt.log == [], (got, err, tgt.log)

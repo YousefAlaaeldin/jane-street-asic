@@ -97,8 +97,11 @@ one-action-per-instruction core.** Same bench, same program memory: SPI 11 vs 20
 minimum half period), WS2812 9 vs 22, UART 13 vs 14 (9 with a divider); the plain core is about 22 % smaller.
 Program size is flexibility here, since a program that does not fit is a protocol the chip cannot speak. The gap is
 a transmit-side effect: receiving moves few pins, so it narrows (UART RX 10 vs 12, and 3 of D2's 12 only
-right-justify its 16-bit register).
-*Evidence: R011, R015, R020, R021, R023, R027, R028. Confidence: medium (two architectures, five protocols).*
+right-justify its 16-bit register). Exception (R041): a transmitter whose pin level is a function of the data bit
+(Manchester: not-bit, then bit) is shorter on D2 (22 vs 29), because D2 can set a pin from the carry or its inverse
+without branching (candidate C15); D1's best Manchester program is not yet known, so the size of the exception is open.
+*Evidence: R011, R015, R020, R021, R023, R027, R028, R040, R041. Confidence: medium (two architectures, six protocols;
+one counterexample).*
 
 **L18. With a fixed program memory, a general ALU adds flexibility only if the protocol leaves room for it.** D2's
 1-Wire master used 28 of 32 instructions, so on-chip CRC-8 (about 9 more) did not fit; its ALU's advantage stayed
@@ -122,13 +125,20 @@ instead missed a device that answers within 1 clock. A slow-ticking design (D1 a
 both, so test programs at the design's fastest instruction rate. *Evidence: R035 (two failures, one fix).
 Confidence: medium (one protocol; the cause is the synchroniser, which every design has, L1).*
 
+## Process (continued)
+
+**L21. Run every new program on the reference model before the first RTL simulation, and wrap every simulation in a
+wall-clock timeout** (`timeout 1500 bash loop/test.sh ...`). An idle-terminated bench model (a sink that decodes until
+the line idles) waits forever on a program that never idles; the model shows such a bug in a second.
+*Evidence: R040 (a transmitter that sent zeros forever; the RTL run was stopped after 10 minutes), R041 (checked on the
+model first: frames and run lengths right, the RTL passed at once). Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C14 (R040; used in R041).** Run a new program on the reference model for a few frames before the first RTL
-  simulation, and give every simulation a wall-clock timeout: a program that never idles makes an idle-terminated
-  bench model wait forever. (R040 lost 10 minutes to it; R041 checked on the model first and passed the RTL at once.)
 - **C15 (R041).** A pin mode that copies a flag or its inverse (D2's PIN = C / not C) makes complementary line codes
-  branch-free: D2's Manchester transmitter is 22 instructions, D1's 29 (a code path per bit value). One instance.
-- Earlier candidates: none open. (R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+  branch-free: D2's Manchester transmitter is 22 instructions, D1's 29 (a code path per bit value). One instance, and
+  D1's alternative (the host pre-encodes two half bits per data bit, sent with OUT PINS) is untried: R042 kept it a
+  candidate until that program exists (R043).
+- Earlier candidates: none open. (R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

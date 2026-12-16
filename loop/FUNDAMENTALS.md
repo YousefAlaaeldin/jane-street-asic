@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R036 (2026-12-16).*
+*Last reviewed: R042 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -30,6 +30,7 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out) | bit 240 (250 kbaud) | +-2 % | break >= 88 us = 5,280 |
+| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises) | WAIT retries, unbounded |
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)
@@ -71,9 +72,13 @@ Consequences **[belief, from the table]**:
    after an edge also tolerates a master that changes data on that edge (L19). Both designs follow the PS/2
    keyboard's clock in both directions **[evidence: R034, R035]**; at one instruction per clock a released line reads
    stale for the synchroniser's depth (L20).
-10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Too fast to do bit-by-bit in software
-    at 6 to 40 clocks per bit, so these may need small hardware assists. CRC-8 for 1-Wire is slow enough for software
-    if the instruction set has XOR and shift.
+10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Manchester is done in software on both
+    designs: receiving down to 10 clocks per bit, transmitting down to 18 (every half bit exact; the byte boundary's
+    instructions must fit in a half bit) **[evidence: R037-R041]**. So for 10BASE-T (6 clocks per bit) the transmitter
+    is the binding side, 3x off, and a transmit assist (a serialiser that outputs a bit and its inverse, or a
+    two-half-bits-per-bit shift) would matter more than a receive assist; this reshapes D4's case. NRZI and bit
+    stuffing (USB) are untested. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
+    shift.
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several
     buses). Options: several engines, or one engine interleaving.
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
@@ -112,7 +117,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
-| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. The first protocol where D2's program is shorter |
+| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. The first protocol where D2's program is shorter, against D1's first program: a D1 program with host-encoded half bits is untried (R043) |
 | Held-out protocols passed | 5 | 5 |
 | Real (IHP) timing | unknown | unknown |
 

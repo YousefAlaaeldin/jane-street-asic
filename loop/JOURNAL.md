@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R042 · 2026-12-16 16:27 · REVIEW · B2 held-out breadth campaign (after step 5)
+**Hypothesis:** If the review fixes what R037-R041 changed in the shared knowledge (a counterexample to L17, a stale
+line-coding primitive, B2's budget) and adds the held-out model that tests the most new primitives, then the next
+steps measure something new on both designs instead of repeating UART-like work.
+**Did:** Read R037-R041. `LESSONS.md`: C14 -> L21 (model first, wall-clock timeout); L17 gets R041 as a
+counterexample (a transmitter shorter on D2); C15 stays a candidate until D1's best Manchester program exists.
+`FUNDAMENTALS.md`: primitive 10 rewritten (Manchester done in software; the transmitter at 18 clocks per bit, not
+the receiver at 10, is what keeps 10BASE-T out of reach, so a transmit assist matters more for D4); SWD timing row;
+caveat on the D2-shorter cell; last reviewed R042. `DIRECTIONS.md`: B2 continues, budget 8 -> 13 steps with the plan.
+Benchmark (review run, rule 5): `bench/protocols/swd.py` (`SwdLine`, `SwdTarget`, `SwdHost`), 5 self-tests, README
+and CHANGELOG. CI metrics for 581777c recorded (missed last session). STATUS caveat on the D2-shorter cell.
+**Measured:** bench self-tests 32/32 -> 37/37, the SWD tests passing on the first run, so per L7 two mutations (not
+committed): ACK bits MSB first fails 4 of the 5; removing the contention check still fails the no-turnaround case, but
+through the hold check (the target's ACK changes the line the host still drives). Hand check: a DPIDR read request is
+0xA5 on the wire, as in the Arm documentation. CI: test, docs and gds green through 581777c (278 cells, slack
+11.379 ns, precheck and GL pass, unchanged); R041's gds still running. `src/` 3/3.
+**Result:** B2 continues. Why SWD before JTAG and DMX512: it is the only one of the three with something no model has
+tested (one pin driven by both sides in turn, a three-way ACK with retry and a sticky error, data phases of 33 bits
+through D2's 16-bit registers) and the likeliest to overflow D2's 32 words; DMX512 is UART TX plus a break, JTAG SPI
+plus TMS. Paper estimate for the next steps: D1 about 20-26 instructions (side-set SWCLK, OUT/IN on SWDIO, JMP on the
+ACK), D2 likely at or over 32. One modelling choice to note: the hold check (SWDIO steady for 1 clock after SWCLK
+rises) is stricter than a real target's few nanoseconds, in the same spirit as L6; a design meets it by changing
+SWDIO while SWCLK is low, which is the SWD convention anyway.
+**Lesson:** L21 new; L17 revised.
+**Inbox:** none open (checked this step).
+**Next:** R043: a compact D1 Manchester transmitter with host-encoded half bits (OUT PINS 1 per half bit), to settle
+whether R041's gap is the ISA or the program; then R044-R045 SWD on D1 and D2.
+
+---
+
 ## R041 · 2026-12-16 16:14 · WORK · B2 held-out breadth campaign (step 5 of 8, Manchester transmitter on D2)
 **Hypothesis:** If D2 puts each bit in C with SHIFT and drives the first half with PIN = not C and the second with
 PIN = C, then 0s and 1s share one branch-free code path and the transmitter fits in about 22 instructions (D1: 29,

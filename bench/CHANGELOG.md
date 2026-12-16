@@ -72,3 +72,18 @@
   broken senders (edge a quarter bit early, a quarter bit late, 12 data bits, 15 % slow, line left high) each caught
   with the right reason. Mutation check (not committed): a quarter-bit window misses the early edge; no re-timing
   fails the 3 % sender. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-16 (R042 review): added the sixth held-out model, `swd.py`: Arm Serial Wire Debug with the design as the
+  host (a debug probe). `SwdLine` is SWDIO: push-pull from either side, the pull-up when neither drives. `SwdTarget`
+  is a debug port: line reset (>= 50 ones, then a 0; before it the target ignores the line), requests with start,
+  parity, stop and park, turnarounds, ACK OK / WAIT / FAULT, read and write data with parity, DPIDR, CTRL/STAT with
+  power-up acknowledges and STICKYERR, SELECT, RDBUFF, ABORT, and an access port of plain registers with posted
+  reads as in ADIv5. `acks` scripts WAITs and FAULTs; a FAULT is sticky until ABORT clears it. Host errors are wire
+  checks (L8): contention (no turnaround), SWDIO changing within `hold` clocks after SWCLK rises, request and write
+  parity, stop/park bits, a first request after a line reset that is not a DPIDR read. Not modelled: JTAG-to-SWD
+  switching, the JTAG port, overrun detection. Self-tests (5): parity, transfers including a posted AP read,
+  WAIT-retry and sticky FAULT, a hand-checked wire (the DPIDR request is 0xA5, ACK 1 0 0, who drives at each of 150
+  rising edges), and broken hosts each caught with the right reason (bad request parity, first request not DPIDR,
+  no turnaround, bad write parity, a hold glitch; the glitch case uses hold = 2 because a 1-clock check races the
+  partner model in the loopback); a host without a line reset gets no reply. Mutation checks (not committed): ACK
+  bits sent MSB first fail 4 tests; without the contention check the no-turnaround host is still caught, by the hold
+  check. Review-run addition (GUARDRAILS rule 5).

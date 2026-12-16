@@ -160,8 +160,16 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   one new model per review (DMX512, SWD, JTAG). A protocol that does not fit a design is a result: write down by how
   many instructions it overflows and what would make it fit.
 - **Inherits:** B1's harnesses (`*_session`, guarded device tasks), L17-L20, the planning-on-paper habit (L18).
-- **Done when:** 2026-12-31 (end of Explore) or 8 steps.
-- **Budget:** 8 steps.
+- **Done when:** 2026-12-31 (end of Explore) or 13 steps.
+- **Budget:** 13 steps (revised from 8 in the R042 review: R037-R041 used 5 on Manchester, both directions on both
+  designs; each further model needs 2 steps, one per design, plus a possible follow-up such as R039's. Planned: R043 a
+  compact D1 Manchester transmitter (is R041's gap the ISA or my program?), R044-R045 SWD on D1 and D2, then JTAG and
+  DMX512 after the R048 review, 1 spare).
+- **R042 review:** continue. 5 steps gave Manchester in both directions on both designs, both at 10 clocks per bit
+  receiving and 18 transmitting; the held-out count stays 5 on each (Manchester counts once). Next model SWD
+  (written in R042): of the three left it is the one that tests something new (one bidirectional pin with a
+  turnaround, a three-way ACK decision with retry, 33-bit data phases through 16-bit registers) and the one most
+  likely to press D2's 32-word ceiling; DMX512 is mostly UART TX plus a long break, JTAG mostly SPI plus a TMS pin.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
