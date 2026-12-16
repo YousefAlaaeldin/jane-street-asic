@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R021 · 2026-12-16 05:18 · WORK · D2 pru (step 3 of 6)
+**Hypothesis:** If I write an SPI master program for D2 (SCK and CS by PIN set/clear, MOSI by SHIFT into C and
+PIN = C, MISO by SHIFT with a pin as the bit in), then all four modes pass `SpiSlave` with no RTL change, but at a
+larger program and a longer minimum half period than D1 (11 instructions, 3 clocks), because every pin move and
+every delay is its own instruction.
+**Did:** `explore/pru/test/test.py`: `spi_master_program(mode, half)` (20 instructions; mode = instruction order
+and edge levels), `spi_run`, `test_spi_master_modes` (4 modes, half period 6, exact active SCK levels),
+`test_spi_master_min_half_and_negative` (half period 5 in modes 0 and 3; a mode 0 program against a mode 1 slave).
+README programs table. No RTL change.
+**Measured:** explore/pru tests 7/7 -> 9/9. In every mode the slave receives A5 3C FF 00 and the host reads back
+5A C3 00 FF; all 32 active SCK levels last exactly 6 clocks; half period 5 works. The mode mismatch is rejected by
+wrong data rather than by the slave's hold check: D2 changes MOSI two clocks after the trailing edge, so a mode 1
+slave sees no hold violation, only bytes shifted by one bit. Program: 20 instructions (D1: 11); minimum half period 5
+clocks (D1: 3). Local area and depth unchanged (6144 / 3374 cells, depth 48). `src/` tests 3/3.
+**Result:** worked, as predicted including the costs. Comparison so far (D2 vs D1): area about 2/3; depth 48 vs 46;
+UART TX 14 vs 13 (9); SPI 20 vs 11 instructions and 5 vs 3 clocks minimum half period. D1's side-set and delay field
+buy shorter programs and faster edges; D2 pays in instructions for its simpler hardware. D2's possible gain, work
+that D1 leaves to the host (CRC, parity, search decisions), is still untested.
+**Lesson:** none new.
+**Inbox:** none open (checked this step).
+**Next:** D2 step 4: finish the planned ISA (ALU ops, BRA on a pin, WAIT, PINW) with tests, then freeze it; step 5
+WS2812 (does a one-instruction-per-action core meet the 18-clock bands at full speed?); step 6 1-Wire with CRC-8
+computed on the chip, the test of D2's claimed advantage.
+
+---
+
 ## R020 · 2026-12-16 05:16 · WORK · D2 pru (step 2 of 6)
 **Hypothesis:** If I add SHIFT by 1 through a carry (bit in: 0, C or a pin), PIN = C / not C, BRA on C, and PULL /
 PUSH on D1's FIFOs, then UART TX runs from a program with exact 521-clock bits, decoded by `UartSink`, in about 14

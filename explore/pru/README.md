@@ -35,11 +35,13 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Protocol | Instructions (D1) | Test | Notes |
 |---|---|---|---|
+| SPI master, modes 0-3, MSB first, 8-bit frames | 20 (D1: 11) | `test_spi_master_modes`, `test_spi_master_min_half_and_negative` | the mode is the instruction order and edge levels (D1: 4 side-set bits); minimum half period 5 clocks (D1: 3); the host sends each byte as byte << 8 |
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 14 (D1: 13, 9 with its divider) | `test_uart_tx_exact` | per bit: SHIFT into C, PIN = C, DELAY, DJNZ; the last bit leaves through a NOP so it is as long as the others |
 
 ## Measurements
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R021 | 9/9 | 6144 / 3374 | 4844 / 2611 | 48 | no RTL change: SPI master program |
 | R020 | 7/7 | 6144 / 3374 | 4844 / 2611 | 48 | + SHIFT, PIN = C, BRA on C, PULL/PUSH: FIFOs now in use, so comparable with D1's 9177 / 4877 (top) and 7340 / 3759 (engine): about 67-69 % of D1. Deepest path: register read, 16-bit ripple add, register |
 | R019 | 5/5 | 5157 / 2834 | 4595 / 2512 | 46 | ISA subset; no PULL/PUSH yet, so the synthesizer removes most of the unused FIFO logic: not yet comparable with D1's 9177 / 4877. Deepest path: register read, 16-bit ripple add, register |
