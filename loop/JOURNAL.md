@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R040 · 2026-12-16 09:43 · WORK · B2 held-out breadth campaign (step 4 of 8, Manchester transmitter on D1)
+**Hypothesis:** If every pin move of a Manchester transmitter on D1 carries a delay that absorbs the instructions up
+to the next pin move (OUT, the branch on the bit, the loop jump), with a separate copy of the 8th bit whose delays
+also absorb the byte boundary (flag test, PULL, SET Y), then every half bit is exactly cpb/2 clocks, the bench
+`ManchesterSink` decodes the frames, and the pins equal the model clock for clock, with no RTL change.
+**Did:** `explore/pio/test/test.py`: `manchester_tx_program(cpb)` (29 instructions; one TX word per byte, bit 8 =
+last byte), `manchester_tx_run` (sink in a guarded task, `run_and_compare` against the model),
+`test_manchester_tx_heldout` (frames of 3 and 1 bytes at 40 clocks per bit; every run a half or a whole bit) and
+`test_manchester_tx_fast_and_negative` (18 clocks per bit; a 0 bit with a first half a quarter bit long is rejected).
+README, tables. No RTL change.
+**Measured:** explore/pio tests 41/41 -> 43/43. Both frames decode; every run on the wire is 20 or 40 clocks, plus one
+103-clock idle between frames; RTL = model. 18 clocks per bit (3.3 Mbit/s, the shortest the program encodes) passes.
+Negative: the stretched half bit is rejected ("missing mid-bit edge"). Mutation (reverted): a 1's second half one
+clock long (which the sink tolerates) fails the run-length check. `git diff e1c89ef -- explore/pio/src`: 0 lines.
+`src/` tests 3/3.
+**Result:** worked after three bugs in my program and harness, all found by the model or the tests: (1) the 7-bit
+loop's JMP Y-- fell through into the 0-bit code instead of the 8th bit's copy, so the program sent zeros forever; the
+first simulation therefore never ended (the sink decodes until the line idles) and was stopped after 10 minutes;
+running the program on the Python model first would have shown it in a second. (2) Frames ran into each other (a gap
+of h + 3 clocks); the frame end now idles 2 bits. (3) The sink's error escaped its task (cocotb 2), as in R034. The
+transmitter is not a new held-out protocol (Manchester already counts from the receiver), but it covers the other
+direction of the same model.
+**Lesson:** candidate C14: run a new program on the reference model for a few frames before the first RTL
+simulation, and give every simulation a wall-clock timeout: a program that never idles makes an idle-terminated bench
+model wait forever.
+**Inbox:** none open (checked this step).
+**Next:** R041 (B2 step 5): the Manchester transmitter on D2 (expect a tight fit in 32 instructions: no delay field,
+so every half bit is a pin move plus a DELAY).
+
+---
+
 ## R039 · 2026-12-16 09:26 · WORK · B2 held-out breadth campaign (step 3 of 8, D1 Manchester at full rate)
 **Hypothesis:** If D1's Manchester receiver gives its byte boundary its own delay, 3 shorter, and jumps straight to
 the sample (as D2's does), then D1 decodes down to about 10 clocks per bit like D2, showing that R037's limit of 28
