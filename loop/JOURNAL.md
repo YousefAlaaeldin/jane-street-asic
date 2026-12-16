@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R034 · 2026-12-16 08:59 · WORK · B1 comparison campaign (step 7 of 8, held-out PS/2 host on D1)
+**Hypothesis:** If D1 runs the PS/2 host as host-driven transactions (one TX word each: receive a byte, or send a
+command byte) and holds CLK low between them, then it reads scan codes and sends acknowledged commands to the bench
+keyboard (`Ps2Device`, R030) with no RTL change, in about 26 instructions: WAIT on the device's CLK edges follows the
+foreign clock (FUNDAMENTALS 9b), and the inhibit replaces the "is the TX FIFO empty?" test D1 does not have.
+**Did:** `explore/pio/test/test.py`: `ps2_program` (26 instructions; CLKDIV = 60; CLK = pin 0, DATA = pin 1, open
+drain by direction; sends inverted data with host-computed parity; pushes 11 received bits right-justified, or the
+acknowledge bit), `ps2_session`, `test_ps2_heldout`, `test_ps2_heldout_inhibit`, `test_ps2_heldout_negative`.
+README, program and comparison tables. No RTL change.
+**Measured:** explore/pio tests 35/35 -> 38/38. Read 0x1C 0xF0 0x1C; sent 0xED and 0x02 (both acknowledged, keyboard
+answered 0xFA each, `leds` = 0x02) and 0xEE (answered 0xEE); no byte aborted. With nothing queued the program holds CLK
+low and the keyboard sends nothing for 2 ms, then sends its byte when asked. Negatives (L7): a program changing DATA
+after CLK rises is rejected ("changed DATA while CLK was high"), and one holding CLK only about 50 us before sending
+is rejected ("request-to-send"). `git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked: **D1's fourth held-out protocol**, and the first in which the chip follows a clock it does not
+make in both directions. One harness fix on the way: in cocotb 2 an exception left in a background task fails the
+test before the test can inspect it, so the keyboard runs inside a wrapper that returns its error. Host-side costs,
+stated as for 1-Wire: the host computes parity and inverts the bits it sends.
+**Lesson:** none new (follows FUNDAMENTALS 9b and L19: WAIT on the foreign clock's edges; a 40 us half period leaves
+ample room).
+**Inbox:** none open (checked this step).
+**Next:** R035 (B1 step 8, the last): PS/2 host on D2's frozen ISA, same tests; D2 has no divider, so its 100 us
+request-to-send is a DELAY loop, and parity could be computed on the chip with its ALU (L18: only if it fits).
+
+---
+
 ## R033 · 2026-12-16 08:52 · WORK · B1 comparison campaign (step 6 of 8, held-out NEC IR on D2)
 **Hypothesis:** If I write NEC IR for D2's frozen ISA with wait loops of the longest DELAY (16385 clocks per
 iteration, 2 per NEC unit), then the same frame and repeat as D1's test pass the bench receiver with no RTL change,

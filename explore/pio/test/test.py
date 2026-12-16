@@ -20,6 +20,7 @@ from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.nec import NecReceiver
+from bench.protocols.ps2 import Ps2Device, odd_parity
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -1459,3 +1460,165 @@ async def test_nec_heldout_negative(dut):
     except AssertionError as e:
         err = str(e)
     assert err and "ambiguous" in err, f"short 1 space not rejected: {err}"
+
+
+# ---- R034 (B1): held-out PS/2 host (ISA frozen at e1c89ef; no RTL change) ----
+
+PS2_RX, PS2_TX = 0, 1
+
+
+def ps2_program(out_before_wait=True, rts_ticks=120):
+    """PS/2 host on pins 0 (CLK) and 1 (DATA), open drain by pin direction, CLKDIV = 60 (1 tick = 1 us). One TX word
+    per transaction, and CLK is held low (the device inhibited) between transactions, so no byte is sent while the
+    host is not listening.
+      receive: word = 0. Releases both lines, reads 11 bits on CLK falling edges, pushes them right-justified (bit 0
+               start, 1-8 data LSB first, 9 parity, 10 stop); the host checks parity.
+      send:    word bit 0 = 1, bits 1-10 = data LSB first, parity, stop, each inverted (1 pulls DATA low: the host
+               sends inverted data, as for I2C and 1-Wire). CLK stays low 121 us, DATA goes low, CLK is released;
+               each bit goes out after CLK falls; pushes the device's acknowledge bit (0 = acknowledged).
+    26 instructions."""
+    bit = [wait(0, 7), out(PINDIRS, 1), wait(1, 7)] if out_before_wait else [wait(0, 7), wait(1, 7), out(PINDIRS, 1)]
+    return [
+        set_(PINS, 0),
+        set_(PINDIRS, 0b01),             # 1: idle: CLK low (inhibit)
+        pull(),                          # 2: transaction
+        out(X, 1, delay=rts_ticks),      # X = send; CLK has now been low for at least 121 us
+        jmp(17, X_ZERO),                 # 4
+        set_(PINDIRS, 0b11, delay=5),    # send: DATA low (start bit) while CLK is low
+        set_(PINDIRS, 0b10),             # 6: release CLK
+        set_(X, 9),                      # 10 bits: 8 data, parity, stop
+        *bit,                            # 8, 9, 10: DATA changes while CLK is low
+        jmp(8, X_DEC),                   # 11
+        wait(0, 7),                      # 12: 11th clock: the device's acknowledge
+        in_(SRC_PINS, 1),
+        wait(1, 7),                      # 14
+        in_(SRC_ZEROS, 10),              # acknowledge bit + 10 = 11 bits, like a received frame
+        jmp(23),                         # 16
+        set_(PINDIRS, 0),                # 17: receive: release both lines
+        set_(X, 10),                     # 11 bits
+        wait(0, 7),                      # 19
+        in_(SRC_PINS, 1),
+        wait(1, 7),                      # 21
+        jmp(19, X_DEC),
+        in_(SRC_ZEROS, 21),              # 23: right-justify the 11 bits
+        push(),
+        jmp(1),                          # 25
+    ]
+
+
+def ps2_tx_word(byte):
+    bits = [(byte >> i) & 1 for i in range(8)] + [odd_parity(byte), 1]
+    return PS2_TX | sum((1 - b) << (1 + i) for i, b in enumerate(bits))
+
+
+def ps2_rx_byte(word):
+    """Check a received frame (start, parity, stop) and return the byte."""
+    byte = (word >> 1) & 0xFF
+    assert word & 1 == 0 and (word >> 10) & 1 == 1 and (word >> 9) & 1 == odd_parity(byte), f"bad frame {word:#x}"
+    return byte
+
+
+async def ps2_session(dut, dev, script, program=None):
+    """Run the PS/2 host program against `dev` (a Ps2Device on CLK = uio 0, DATA = uio 1). `script` is a list of
+    transactions ("rx",) or ("tx", byte); they are queued 4 at a time. Returns the RX words, one per transaction."""
+    host = await reset(dut)
+    clk_line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                             observers=[in_bit(dut, "uio_in", 0)])
+    data_line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
+                              observers=[in_bit(dut, "uio_in", 1)])
+    dev.cl, dev.dl = clk_line, data_line
+    cocotb.start_soon(clk_line.run())
+    cocotb.start_soon(data_line.run())
+    await load(host, program or ps2_program(), base=0, count=2, out_base=1, out_count=1, shift_right=True,
+               in_base=1, in_right=True, clkdiv=60)
+    await start(host)
+    await ClockCycles(dut.clk, 200)  # the program holds CLK low before the device runs (L13)
+
+    async def guarded():  # an exception left in a cocotb task would fail the test before we could look at it
+        try:
+            await dev.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    served = cocotb.start_soon(guarded())
+    got = []
+    for k in range(0, len(script), 4):
+        chunk = script[k:k + 4]
+        await host.transfer(pa.write_fifo(*[PS2_RX if t[0] == "rx" else ps2_tx_word(t[1]) for t in chunk]))
+        while len(got) < k + len(chunk):
+            await ClockCycles(dut.clk, 5000)
+            if served.done():
+                clk_line.stop()
+                data_line.stop()
+                raise AssertionError(served.result() or "device stopped")
+            if (await status(host)) & 0x20:
+                got += await read_words(host, 1)
+    dev.stop()
+    clk_line.stop()
+    data_line.stop()
+    return got
+
+
+def ps2_device(dut):
+    return Ps2Device(dut.clk, None, None, us=60)
+
+
+@cocotb.test()
+async def test_ps2_heldout(dut):
+    """Held-out protocol PS/2 host from a program alone: reads three scan codes, sets the keyboard LEDs (0xED, 0x02,
+    each acknowledged and answered 0xFA), sends echo (0xEE), all judged by the bench keyboard at 60 MHz. While the
+    program waits for the host it holds CLK low, so the keyboard sends nothing (checked)."""
+    dev = ps2_device(dut)
+    dev.send(0x1C, 0xF0, 0x1C)
+    script = [("rx",), ("rx",), ("rx",), ("tx", 0xED), ("rx",), ("tx", 0x02), ("rx",), ("tx", 0xEE), ("rx",)]
+    got = await ps2_session(dut, dev, script)
+    rx = [ps2_rx_byte(w) for t, w in zip(script, got) if t[0] == "rx"]
+    acks = [w for t, w in zip(script, got) if t[0] == "tx"]
+    assert rx == [0x1C, 0xF0, 0x1C, 0xFA, 0xFA, 0xEE], [hex(b) for b in rx]
+    assert acks == [0, 0, 0], f"acknowledge bits {acks}"
+    assert dev.leds == 0x02
+    assert [e for e in dev.log if e[0] == "rx"] == [("rx", 0xED), ("rx", 0x02), ("rx", 0xEE)], dev.log
+    assert not [e for e in dev.log if e[0] == "abort"], f"a byte was cut off: {dev.log}"
+
+
+@cocotb.test()
+async def test_ps2_heldout_inhibit(dut):
+    """With no transaction queued the program holds CLK low: a keyboard with a scan code ready sends nothing for 2 ms,
+    then sends it once the host asks."""
+    dev = ps2_device(dut)
+    dev.send(0x2A)
+    host = await reset(dut)
+    clk_line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                             observers=[in_bit(dut, "uio_in", 0)])
+    data_line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
+                              observers=[in_bit(dut, "uio_in", 1)])
+    dev.cl, dev.dl = clk_line, data_line
+    cocotb.start_soon(clk_line.run())
+    cocotb.start_soon(data_line.run())
+    await load(host, ps2_program(), base=0, count=2, out_base=1, out_count=1, in_base=1, in_right=True, clkdiv=60)
+    await start(host)
+    await ClockCycles(dut.clk, 200)
+    served = cocotb.start_soon(dev.run())
+    await ClockCycles(dut.clk, 120_000)  # 2 ms
+    assert not dev.log and clk_line.level() == 0, f"device sent while inhibited: {dev.log}"
+    await host.transfer(pa.write_fifo(PS2_RX))
+    await ClockCycles(dut.clk, 120_000)
+    assert ps2_rx_byte((await read_words(host, 1))[0]) == 0x2A
+    dev.stop()
+    await served
+
+
+@cocotb.test()
+async def test_ps2_heldout_negative(dut):
+    """Checks seen to fail (L7): a program that changes DATA after CLK rises, and one whose request-to-send holds CLK
+    low only about 50 us, are each rejected by the bench keyboard with the right reason."""
+    for prog, reason in ((ps2_program(out_before_wait=False), "changed DATA while CLK was high"),
+                         (ps2_program(rts_ticks=45), "request-to-send")):
+        dev = ps2_device(dut)
+        try:
+            await ps2_session(dut, dev, [("tx", 0xED)], program=prog)
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        assert err and reason in err, f"expected '{reason}', got {err}"

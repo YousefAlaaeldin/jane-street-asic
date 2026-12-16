@@ -84,6 +84,7 @@ Consequences **[belief, from the table]**:
 | I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
 | 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
+| PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
 Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
 
@@ -101,7 +102,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
-| Held-out protocols passed | 3 | 3 |
+| PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | next (R035) |
+| Held-out protocols passed | 4 | 3 |
 | Real (IHP) timing | unknown | unknown |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
