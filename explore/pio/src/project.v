@@ -19,6 +19,8 @@
  *              bit 1: IN shifts right (new bits enter at the MSB end; reset 1), 0 = left (enter at the LSB end)
  *   4 INCFG   [2:0] IN pin base
  *   5 SIDECFG [2:0] side-set pin base, [5:4] side-set pin count (0 = off, 1, 2), bit 7: side-set drives directions
+ *   6 JMPCFG  [2:0] JMP pin (JMP cond 5), relative to the IN base
+ *   7 CLKDIV_LO, 8 CLKDIV_HI: 16-bit clock divider (0 or 1 = every clock; N = act on every Nth clock)
  * Host command 0x03 pushes 32-bit words into a 4-deep TX FIFO (words sent while it is full are dropped);
  * command 0x04 reads words from a 4-deep RX FIFO the engine fills with PUSH.
  * Status byte: bit 0 TX FIFO full, bit 1 TX FIFO empty, [4:2] TX FIFO level (0-4), bit 5 RX FIFO not empty,
@@ -78,7 +80,7 @@ module tt_um_yousefalaaeldin_protoemu (
   );
 
   reg [7:0] ctrl;
-  reg [7:0] setcfg, outcfg, shiftcfg, incfg, sidecfg;
+  reg [7:0] setcfg, outcfg, shiftcfg, incfg, sidecfg, jmpcfg, div_lo, div_hi;
   always @(posedge clk) begin
     if (!rst_n) begin
       ctrl     <= 8'd0;
@@ -87,6 +89,9 @@ module tt_um_yousefalaaeldin_protoemu (
       shiftcfg <= 8'h03;  // OUT and IN shift right (LSB first)
       incfg    <= 8'h00;
       sidecfg  <= 8'h00;  // side-set off
+      jmpcfg   <= 8'h00;
+      div_lo   <= 8'h00;  // full speed
+      div_hi   <= 8'h00;
     end else if (reg_we) begin
       case (reg_waddr)
         8'd0: ctrl <= reg_wdata;
@@ -95,6 +100,9 @@ module tt_um_yousefalaaeldin_protoemu (
         8'd3: shiftcfg <= reg_wdata;
         8'd4: incfg <= reg_wdata;
         8'd5: sidecfg <= reg_wdata;
+        8'd6: jmpcfg <= reg_wdata;
+        8'd7: div_lo <= reg_wdata;
+        8'd8: div_hi <= reg_wdata;
         default: ;
       endcase
     end
@@ -184,6 +192,8 @@ module tt_um_yousefalaaeldin_protoemu (
       .side_base (sidecfg[2:0]),
       .side_count(sidecfg[5:4]),
       .side_dirs (sidecfg[7]),
+      .jmp_pin   (jmpcfg[2:0]),
+      .clkdiv    ({div_hi, div_lo}),
       .tx_empty  (txf_empty),
       .tx_data   (txf[txf_rd]),
       .tx_pop    (tx_pop),
@@ -200,6 +210,6 @@ module tt_um_yousefalaaeldin_protoemu (
   assign uio_out = pins_out;
   assign uio_oe  = pins_oe;
 
-  wire _unused = &{ena, ui_in[7:3], pc, ctrl[7:1], shiftcfg[7:2], incfg[7:3], sidecfg[6], 1'b0};
+  wire _unused = &{ena, ui_in[7:3], pc, ctrl[7:1], shiftcfg[7:2], incfg[7:3], sidecfg[6], jmpcfg[7:3], 1'b0};
 
 endmodule

@@ -8,7 +8,7 @@ AW = 5
 DEPTH = 1 << AW
 
 OP_JMP, OP_SET, OP_PULL, OP_OUT, OP_IN, OP_PUSH, OP_WAIT = 0, 1, 2, 3, 4, 5, 6
-ALWAYS, X_ZERO, X_DEC, Y_ZERO, Y_DEC = 0, 1, 2, 3, 4
+ALWAYS, X_ZERO, X_DEC, Y_ZERO, Y_DEC, PIN = 0, 1, 2, 3, 4, 5
 PINS, PINDIRS, X, Y, NULL = 0, 1, 2, 3, 4     # destinations
 SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS = 0, 1, 2, 3  # IN sources
 FIFO_DEPTH = 4
@@ -112,12 +112,14 @@ class Engine:
 
     def __init__(self, program, base: int = 0, count: int = 8, out_base: int = 0, out_count: int = 8,
                  shift_right: bool = True, in_base: int = 0, in_right: bool = True, side_base: int = 0,
-                 side_count: int = 0, side_dirs: bool = False, fifo=(), pins_in=None):
+                 side_count: int = 0, side_dirs: bool = False, jmp_pin: int = 0, clkdiv: int = 0, fifo=(),
+                 pins_in=None):
         self.imem = list(program) + [0] * (DEPTH - len(program))
         self.base, self.count = base, count
         self.out_base, self.out_count, self.shift_right = out_base, out_count, shift_right
         self.in_base, self.in_right = in_base, in_right
         self.side_base, self.side_count, self.side_dirs = side_base, side_count, side_dirs
+        self.jmp_pin, self.div = jmp_pin, max(clkdiv, 1)
         self.fifo = list(fifo)
         self.rx: list[int] = []
         self.pins_in = pins_in or (lambda t: 0)
@@ -133,8 +135,14 @@ class Engine:
         val = ((v << base) | (v >> (8 - base))) & 0xFF
         return (old & ~mask) | (val & mask)
 
+    def _rot(self, t: int) -> int:
+        p = self.pins_in(t) & 0xFF
+        return ((p >> self.in_base) | (p << (8 - self.in_base))) & 0xFF
+
     def step(self) -> None:
         t, self.t = self.t, self.t + 1
+        if t % self.div:
+            return  # between clock-divider ticks
         if self.delay:
             self.delay -= 1
             return
@@ -153,7 +161,8 @@ class Engine:
         mask_n = (1 << n) - 1
         if op == OP_JMP:
             take = {ALWAYS: True, X_ZERO: self.x == 0, X_DEC: self.x != 0,
-                    Y_ZERO: self.y == 0, Y_DEC: self.y != 0}.get(sel, False)
+                    Y_ZERO: self.y == 0, Y_DEC: self.y != 0,
+                    PIN: (self._rot(t) >> self.jmp_pin) & 1 == 1}.get(sel, False)
             if sel == X_DEC:
                 self.x = (self.x - 1) & 0xFFFF
             if sel == Y_DEC:
@@ -186,9 +195,7 @@ class Engine:
             elif sel == Y:
                 self.y = bits & 0xFFFF
         elif op == OP_IN:
-            p = self.pins_in(t) & 0xFF
-            rot = ((p >> self.in_base) | (p << (8 - self.in_base))) & 0xFF
-            src = {SRC_PINS: rot, SRC_X: self.x, SRC_Y: self.y}.get(sel, 0)
+            src = {SRC_PINS: self._rot(t), SRC_X: self.x, SRC_Y: self.y}.get(sel, 0)
             bits = src & mask_n
             if n == 32:
                 self.isr = bits

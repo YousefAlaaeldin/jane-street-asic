@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R014 · 2026-12-16 04:49 · WORK · D1 pio (step 7 of 10)
+**Hypothesis:** If I add an opt-in 16-bit clock divider (0/1 = full speed, so WS2812 keeps 1-clock resolution) with a
+registered tick, and a JMP condition on a pin, then UART TX shrinks from 13 to about 9 instructions, every program can
+wait with a timeout, and local depth stays at or under 46, because the tick is a flip-flop gating exec and the pin
+condition reuses the IN rotation. Checking the held-out list against the ISA first: PS/2 inhibit detection,
+Manchester resync, 1-Wire presence and any timeout need a branch on a pin, which the ISA lacked.
+**Did:** `explore/pio/src/pio_engine.v`: JMP cond 5 (pin `in_base + jmp_pin`); divider (`divcnt`, registered `tick`;
+exec, delay countdown and pc advance only on ticks; first tick on the first running clock). `src/project.v`: JMPCFG
+(reg 6), CLKDIV_LO/HI (regs 7-8). `test/pioasm.py`: `PIN` condition, model ticks every Nth clock. `test/test.py`:
+`load` writes the new registers; 3 tests (divider exact at N = 0, 1, 7, 300 against the model; UART TX with
+CLKDIV = 130 in 9 instructions; JMP PIN by loopback, both outcomes plus a poll loop that times out after exactly
+1 + 21 x 3 + 1 clocks). README: registers, JMP cond 5, the divided UART program, measurements.
+**Measured:** explore/pio tests 21/21 -> 24/24. UART with the divider: 9 instructions (was 13), every bit run a
+multiple of 520 clocks, decoded by `UartSink`. Mutation check (L7, reverted): divider tick one clock early -> 2 tests
+fail; JMP pin ignoring JMPCFG -> JMP test fails; delay counting every clock instead of every tick -> 2 fail (3/3).
+Local synth 8708 -> 9173 cells, 1400 -> 1437 flip-flops; depth 46 (at the guard). `src/` tests 3/3.
+**Result:** worked. The only first-run failure was my own hand count in the timeout test (I dropped one clock); the
+RTL and the model agreed. The ISA now has what the held-out list needs as far as I can see from fundamentals: pins
+(SET, OUT, side-set, open drain by directions), waits (delay, divider, WAIT, JMP PIN with timeout), shifts (OUT, IN),
+host data (FIFOs). Not added on purpose: an OUT invert bit (the I2C host inverts its data instead), arithmetic beyond
+decrement (1-Wire CRC and parity stay on the host), and a WAIT timeout field (JMP PIN loops do it).
+**Lesson:** none new; supports L12 (list the control-flow needs of the target protocols before freezing an ISA).
+**Inbox:** none open.
+**Next:** freeze the D1 ISA at this commit (record the hash in DIRECTIONS.md and the README), then D1 step 8: WS2812
+from a program alone against `bench.protocols.ws2812.Ws2812Chain`, with `git diff <freeze> -- explore/pio/src` empty.
+
+---
+
 ## R013 · 2026-12-16 04:40 · WORK · D1 pio (step 6 of 10)
 **Hypothesis:** If I add WAIT (stall until a synchronised pin, indexed from the IN base, reaches a level) and let
 side-set act while an instruction stalls, then an I2C master with START, repeated START, STOP, ACK/NACK and clock

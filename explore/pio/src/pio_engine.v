@@ -11,7 +11,8 @@
  *             directions if side_dirs) in the clock the instruction takes effect, and already while it stalls (so
  *             "release SCL, wait for SCL high" works); they win over SET/OUT on a shared pin
  *   0 JMP  [7:5] cond, [AW-1:0] target
- *          cond 0 always, 1 X==0, 2 X!=0 then X-- (X-- always happens), 3 Y==0, 4 Y!=0 then Y--, 5-7 never
+ *          cond 0 always, 1 X==0, 2 X!=0 then X-- (X-- always happens), 3 Y==0, 4 Y!=0 then Y--,
+ *          5 jump pin (in_base + jmp_pin, synchronised) is 1, 6-7 never
  *   1 SET  [9:8] dest (0 pins, 1 pindirs, 2 X, 3 Y), [7:0] value
  *          pins/pindirs: value[count-1:0] goes to pins set_base .. +set_count-1 (wrapping at 8)
  *   2 PULL OSR = next TX FIFO word; stalls while the TX FIFO is empty
@@ -23,6 +24,9 @@
  *   5 PUSH RX FIFO <= ISR, ISR = 0; stalls while the RX FIFO is full
  *   6 WAIT [7] level, [2:0] pin index relative to in_base: stalls until that (synchronised) pin equals level
  *   7-15   reserved, executes as a no-op (still takes 1 + delay clocks)
+ *
+ * Clock divider: with clkdiv <= 1 the engine runs every clock; with clkdiv = N >= 2 it acts only on every Nth clock
+ * (a "tick"), so every instruction takes (1 + delay) * N clocks. The first tick is the first clock after start.
  *
  * Fetch: the instruction register `instr` always holds imem[pc]; it is loaded with imem[pc_next] in the same clock
  * that pc becomes pc_next, so the memory read is not on the execute path and programs see no extra clocks.
@@ -51,6 +55,8 @@ module pio_engine #(
     input  wire [2:0]    side_base,
     input  wire [1:0]    side_count, // 0 off, 1 or 2 pins (3 behaves as 2)
     input  wire          side_dirs,
+    input  wire [2:0]    jmp_pin,    // JMP cond 5 tests pin in_base + jmp_pin
+    input  wire [15:0]   clkdiv,
     // TX FIFO (host -> engine)
     input  wire          tx_empty,
     input  wire [31:0]   tx_data,
@@ -139,11 +145,29 @@ module pio_engine #(
       3'd2: jmp_take = (x != 16'd0);
       3'd3: jmp_take = (y == 16'd0);
       3'd4: jmp_take = (y != 16'd0);
+      3'd5: jmp_take = pins_rot2[jmp_pin];
       default: jmp_take = 1'b0;
     endcase
   end
 
-  wire exec = run & running & (delay_cnt == 8'd0);
+  // Clock divider: `tick` is a flip-flop, true on the clocks the engine acts.
+  reg [15:0] divcnt;
+  reg tick;
+  wire [15:0] div_m1 = (clkdiv == 16'd0) ? 16'd0 : clkdiv - 1'b1;
+  always @(posedge clk) begin
+    if (!rst_n || !run || !running) begin
+      divcnt <= div_m1;
+      tick   <= 1'b1;
+    end else if (tick) begin
+      divcnt <= div_m1;
+      tick   <= (div_m1 == 16'd0);
+    end else begin
+      divcnt <= divcnt - 1'b1;
+      tick   <= (divcnt == 16'd1);
+    end
+  end
+
+  wire exec = run & running & tick & (delay_cnt == 8'd0);
   wire wait_pin = pins_rot2[arg[2:0]];  // pin in_base + index, from the IN rotation (no adder)
   wire stall = ((op == 4'd2) & tx_empty) | ((op == 4'd5) & rx_full) | ((op == 4'd6) & (wait_pin != arg[7]));
   assign tx_pop = exec & (op == 4'd2) & ~tx_empty;
@@ -151,7 +175,7 @@ module pio_engine #(
   assign rx_data = isr;
 
   wire [AW-1:0] pc_next = (!run || !running)           ? {AW{1'b0}} :
-                          (delay_cnt != 8'd0 || stall) ? pc :
+                          (!tick || delay_cnt != 8'd0 || stall) ? pc :
                           (op == 4'd0 && jmp_take)     ? arg[AW-1:0] : pc + 1'b1;
   always @(posedge clk) instr <= imem[pc_next];
 
@@ -190,6 +214,8 @@ module pio_engine #(
       if (!run || !running) begin
         // Stopped, or the first clock after start: (re)start cleanly from PC 0.
         delay_cnt <= 8'd0;
+      end else if (!tick) begin
+        // between ticks: nothing changes
       end else if (delay_cnt != 8'd0) begin
         delay_cnt <= delay_cnt - 1'b1;
       end else begin

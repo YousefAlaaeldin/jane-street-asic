@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R013 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R014 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **D1 pio**, step 6 of 10 done (R013): I2C master with stretching from a program; 21/21 tests, 8708 local cells, depth 46 (guard: no step above 46 until real slack exists). One engine is about 19 % of the core (estimate) |
+| Working on | **D1 pio**, step 7 of 10 done (R014): clock divider + JMP on a pin; 24/24 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). One engine is about 19-20 % of the core (estimate). ISA freeze next |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire and WS2812; self-tests 22/22 |
@@ -13,17 +13,16 @@
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R014 (work, D1): 16-bit clock divider (UART TX 13 -> 9 instructions) and JMP on a pin (waits with timeouts);
+  depth stays at 46.
 - R013 (work, D1): WAIT + side-set while stalled; I2C master (23 instructions) passes the bench slave with
   stretching, repeated START and NACK; depth held at 46 by removing subtracts and stall from the pin path.
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
-- R011 (work, D1): SPI master in all 4 modes from one 11-instruction program (mode = side-set values);
-  negative tests: wrong mode rejected, half period 2 fails as predicted by the input latency.
 
 ## Next up
-1. D1 step 7: decide the clock divider (UART program size vs depth <= 46); then freeze the ISA (commit hash in
-   DIRECTIONS).
-2. D1 steps 8-10: WS2812 and 1-Wire from programs alone; shared memory / second engine decision.
+1. Freeze the D1 ISA (commit hash in DIRECTIONS), then D1 steps 8-9: WS2812 and 1-Wire from programs alone.
+2. D1 step 10: shared program memory / second engine decision, with flip-flop counts.
 3. If D1 ends on track, a short D2 comparison (about 6 steps) before Converge (2027-01-01).
 
 ## Needs you

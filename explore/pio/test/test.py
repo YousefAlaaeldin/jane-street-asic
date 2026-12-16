@@ -14,7 +14,7 @@ from bench.protocols.spi import SpiMaster, SpiSlave
 
 import pioasm as pa
 from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
-from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS, wait
+from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS, wait, PIN
 from bench.protocols.i2c import OpenDrainLine, I2cSlave, design_puller
 from bench.protocols.uart import UartSink
 
@@ -40,12 +40,13 @@ def pins(dut):
 
 
 async def load(host, program, base=0, count=8, out_base=0, out_count=8, shift_right=True, in_base=0, in_right=True,
-               side_base=0, side_count=0, side_dirs=False, fifo=()):
+               side_base=0, side_count=0, side_dirs=False, jmp_pin=0, clkdiv=0, fifo=()):
     await host.transfer(pa.write_reg(0, 0))  # stop
     await host.transfer(pa.write_imem(program))
     await host.transfer(pa.write_reg(1, pa.setcfg(base, count), pa.setcfg(out_base, out_count),
                                      int(shift_right) | (int(in_right) << 1), in_base,
-                                     pa.sidecfg(side_base, side_count, side_dirs)))
+                                     pa.sidecfg(side_base, side_count, side_dirs), jmp_pin,
+                                     clkdiv & 0xFF, clkdiv >> 8))
     if fifo:
         await host.transfer(pa.write_fifo(*fifo))
 
@@ -784,3 +785,85 @@ async def test_i2c_master_nack(dut):
     log, rx = await i2c_run(dut, 4, 0, words, stops=1)
     assert log == [("start",), ("addr", 0x51, "W", False), ("stop",)], log
     assert acks(rx) == [False] and bytes_of(rx) == [0xA2], [hex(w) for w in rx]
+
+
+# ---- R014: clock divider, JMP on a pin ----
+
+@cocotb.test()
+async def test_clock_divider_exact(dut):
+    """With CLKDIV = N every instruction takes (1 + delay) * N clocks; 0 and 1 both mean full speed."""
+    prog = [set_(PINDIRS, 0x01), set_(PINS, 1, delay=2), set_(PINS, 0, delay=1), jmp(1)]
+    for div, high, low in ((0, 3, 3), (1, 3, 3), (7, 21, 21), (300, 900, 900)):
+        host = await reset(dut)
+        tr = await run_and_compare(dut, host, prog, 8 * (high + low) + 10, clkdiv=div)
+        w = widths(tr)[1:-1]
+        assert w and all(n == (high if lvl else low) for lvl, n in w), f"div {div}: runs {w}"
+
+
+def uart_tx_program_div():
+    """8N1 UART TX for CLKDIV = 130: 4 ticks per bit (520 clocks, 0.16 % from 115200 baud). 9 instructions."""
+    return [
+        set_(PINDIRS, 1),
+        set_(PINS, 1),
+        pull(),                       # 2
+        set_(X, 7),
+        set_(PINS, 0, delay=3),       # start bit: 4 ticks
+        out(PINS, 1, delay=2),        # 5: 3 ticks
+        jmp(5, X_DEC),                # + 1 tick
+        set_(PINS, 1),                # stop bit: this + JMP + PULL + SET X = 4 ticks
+        jmp(2),
+    ]
+
+
+@cocotb.test()
+async def test_uart_tx_with_divider(dut):
+    """UART TX in 9 instructions instead of 13 when the divider sets the tick: every bit is 520 clocks."""
+    host = await reset(dut)
+    data = [0x55, 0x00, 0xFF, 0xA3]
+    sink = UartSink(dut.clk, out_bit(dut, "uio_out", 0), 520)
+
+    async def rx():
+        while not out_bit(dut, "uio_out", 0)():
+            await FallingEdge(dut.clk)
+        return [await sink.receive(timeout_cycles=30_000) for _ in data]
+
+    rxt = cocotb.start_soon(rx())
+    tr = await run_and_compare(dut, host, uart_tx_program_div(), 4 * 10 * 520 + 200, out_count=1, fifo=data,
+                               clkdiv=130)
+    assert await rxt == data
+    w = widths(tr)[2:-1]
+    assert all(n % 520 == 0 for _, n in w), f"bit runs {w}"
+
+
+@cocotb.test()
+async def test_jmp_pin_and_timeout(dut):
+    """JMP cond 5 branches on a pin (IN base + JMPCFG); with a counter it gives a wait with a timeout."""
+    host = await reset(dut)
+    lb = start_loopback(dut, src=0, dst=2)
+    prog = [
+        set_(PINDIRS, 0x0B),            # pins 0, 1, 3 driven
+        set_(PINS, 0b0001, delay=5),    # drive pin 0 (looped back to pin 2), let it arrive
+        jmp(4, PIN),                    # 2: taken: pin 2 is 1
+        set_(PINS, 0b1000),             # (skipped)
+        set_(PINS, 0b0010, delay=5),    # 4: marker pin 1; pin 0 low now
+        jmp(7, PIN),                    # 5: not taken: pin 2 is 0
+        set_(PINS, 0b1010),             # 6: marker pin 3
+        set_(X, 20),                    # 7: poll pin 2 for 21 rounds: it never rises, so the timeout path runs
+        jmp(11, PIN, delay=1),          # 8
+        jmp(8, X_DEC),
+        set_(PINS, 0b1011),             # 10: timeout marker (pin 0 high again)
+        jmp(11),                        # 11: park
+    ]
+    cfg = dict(in_base=1, jmp_pin=1)    # JMP pin = pin 2
+    eng = LoopbackEngine(prog, src=0, dst=2, **cfg)
+    tr = await run_and_compare(dut, host, prog, 200, engine=eng, **cfg)
+    lb.kill()
+    seq = []
+    for o, _ in tr:
+        if not seq or seq[-1] != o:
+            seq.append(o)
+    assert seq == [0b0000, 0b0001, 0b0010, 0b1010, 0b1011], f"pin values {[bin(v) for v in seq]}"
+    t_marker3 = next(i for i, (o, _) in enumerate(tr) if o == 0b1010)
+    t_timeout = next(i for i, (o, _) in enumerate(tr) if o == 0b1011)
+    # SET X (1 clock) + 21 rounds of JMP PIN [1] + JMP X-- (3 clocks each) + 1 clock until the marker shows
+    assert t_timeout - t_marker3 == 1 + 21 * 3 + 1, f"timeout after {t_timeout - t_marker3} clocks"

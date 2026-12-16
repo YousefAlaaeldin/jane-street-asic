@@ -36,6 +36,8 @@ bit 6 RX FIFO full, bit 7 engine 0 running.
 | 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset 1); 0 = left, from the MSB end. Bit 1: IN shifts right, new bits entering at the MSB end (reset 1); 0 = left, entering at the LSB end |
 | 4 INCFG | `[2:0]` IN pin base: pin base is bit 0 of what IN reads, then upward, wrapping past pin 7 |
 | 5 SIDECFG | `[2:0]` side-set pin base, `[5:4]` side-set pin count (0 = off, 1, 2), bit 7: side-set drives pin directions instead of values |
+| 6 JMPCFG | `[2:0]` the pin `JMP` condition 5 tests, relative to the IN base |
+| 7 CLKDIV_LO, 8 CLKDIV_HI | 16-bit clock divider: 0 or 1 = the engine acts every clock; N = it acts on every Nth clock, so every instruction takes (1 + delay) x N clocks |
 
 ## Instruction set (24 bits)
 
@@ -51,7 +53,7 @@ for it to rise in one instruction (I2C clock stretching).
 
 | Opcode | Name | Operand | Effect |
 |---|---|---|---|
-| 0 | `JMP` | `[7:5]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5-7 never |
+| 0 | `JMP` | `[7:5]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5 if the JMP pin is 1; 6-7 never |
 | 1 | `SET` | `[9:8]` dest, `[7:0]` value | dest 0 pins, 1 pin directions: value bits `[count-1:0]` go to pins `base .. base+count-1`, wrapping past pin 7, other pins unchanged; dest 2 X = value; 3 Y = value (X, Y are 16 bits, SET loads 0-255) |
 | 2 | `PULL` | unused | OSR (32 bits) = next TX FIFO word; waits while the FIFO is empty |
 | 3 | `OUT` | `[7:5]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
@@ -60,7 +62,7 @@ for it to rise in one instruction (I2C clock stretching).
 | 6 | `WAIT` | `[7]` level, `[2:0]` pin index | waits until input pin `in_base + index` (mod 8, synchronised) equals level |
 | 7-15 | reserved | | no-op (still 1 + delay clocks) |
 
-`JMP X--` (cond 2) loops X + 1 times. Long waits: two nested loops with an 8-bit delay reach about 16 million clocks
+`JMP X--` (cond 2) loops X + 1 times. `JMP PIN` (cond 5) in a loop with `JMP X--` is a wait with a timeout. Long waits: two nested loops with an 8-bit delay reach about 16 million clocks
 (NEC IR's 9 ms leader is 540,000), e.g. the 3000-clock WS2812 reset in `test_long_wait_3000`.
 
 Fetch: the engine keeps the current instruction in a register, loaded from the program memory in the same clock
@@ -76,6 +78,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R014 | 24/24 | 9173 / 1437 | 46 | + JMP on a pin (cond 5), 16-bit clock divider with a registered tick |
 | R013 | 21/21 | 8708 / 1400 | 46 | + WAIT, side-set while stalled; shifts by n without a 32 - n subtract; stall off the pin path; I2C master program |
 | R011 | 18/18 | 8729 / 1400 | 46 | no RTL change: SPI master program, 4 modes, plus negative tests |
 | R010 | 15/15 | 8729 / 1400 | 46 | + side-set, IN, PUSH, 4 x 32 RX FIFO, host READ_FIFO, input synchroniser; yosys shares the OUT and IN shifters into one deep path |
@@ -85,5 +88,6 @@ traces must match clock for clock.
 | Protocol | Instructions | Test | Notes |
 |---|---|---|---|
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 13 | `test_uart_tx_exact`, `test_uart_tx_flow_control` | each bit is 3 instructions because the delay field stops at 256 clocks |
+| UART TX 8N1 with CLKDIV = 130 (520 clocks per bit) | 9 | `test_uart_tx_with_divider` | 4 ticks per bit; 0.16 % from 115200 baud |
 | I2C master: START, repeated START, STOP, 9-bit transfers (data + ACK), clock stretching | 23 | `test_i2c_master_write_and_read`, `test_i2c_master_nack` | open drain through pin directions; SCL by side-set on directions, `WAIT` on SCL for stretching; one host word per byte with START/STOP flags; the host sends data inverted (a 1 pulls SDA low) |
 | SPI master, modes 0-3, MSB first, 8-bit frames | 11 | `test_spi_master_modes`, `test_spi_master_slower_clock`, `test_spi_master_negative` | SCK on side-set, MOSI by OUT, CS by SET, MISO by IN; the mode is only the side-set values; half period = a delay field, at least 3 clocks (input latency) |
