@@ -11,17 +11,16 @@
  *   0  LDI   r[a] = imm (0-16383)
  *   1  ALU   r[a] = r[a] op r[b], op = imm[2:0]: 0 add, 1 sub, 2 and, 3 or, 4 xor, 5 mov (r[a] = r[b])     [later]
  *   2  ADDI  r[a] = r[a] + sign-extended imm
- *   3  SHIFT r[a] shifted by 1, imm[0] 0 right / 1 left; bit in: imm[2:1] 0 zero, 1 C, 2 pin imm[5:3];
- *            C = bit shifted out                                                                       [later]
+ *   3  SHIFT r[a] shifted by 1, imm[0] 0 right / 1 left; bit in: imm[2:1] 0 zero, 1 C, 2 pin imm[5:3]
+ *            (synchronised); C = bit shifted out                                                       (R020)
  *   4  PIN   pin imm[2:0]: imm[4:3] 0 clear, 1 set, 2 = C, 3 = not C; imm[5] 0 value, 1 direction
- *            (R019: clear and set only)
  *   5  PINW  imm[1:0]: 0 pins = r[a][7:0], 1 directions = r[a][7:0], 2 r[a] = pins (synchronised)       [later]
  *   6  BRA   to imm[4:0] if cond imm[8:6]: 0 always, 1 r[b] == 0, 2 r[b] != 0, 3 C, 4 not C,
- *            5 pin imm[11:9] high, 6 pin imm[11:9] low, 7 never                       (R019: conditions 0-2)
+ *            5 pin imm[11:9] high, 6 pin imm[11:9] low, 7 never                       (R020: conditions 0-4)
  *   7  DJNZ  r[a] = r[a] - 1; branch to imm[4:0] if the result is not 0 (so r[a] = N loops N times)
  *   8  WAIT  stall until pin imm[2:0] == imm[3]                                                          [later]
- *   9  PULL  r[a] = TX FIFO word [15:0]; stalls while empty                                              [later]
- *   10 PUSH  RX FIFO = {16'b0, r[a]}; stalls while full                                                  [later]
+ *   9  PULL  r[a] = TX FIFO word [15:0]; stalls while empty                                              (R020)
+ *   10 PUSH  RX FIFO = {16'b0, r[a]}; stalls while full                                                  (R020)
  *   11 DELAY stall for imm extra clocks (1 + imm in all)
  *   12-15 reserved: no-op
  *
@@ -78,6 +77,7 @@ module pru_core #(
   reg [13:0] wait_cnt;  // DELAY countdown
   reg running;
   reg [15:0] r[1:7];
+  reg carry;
 
   wire [3:0] op = instr[23:20];
   wire [2:0] a = instr[19:17];
@@ -94,6 +94,8 @@ module pru_core #(
       3'd0: bra_take = 1'b1;
       3'd1: bra_take = (rb == 16'd0);
       3'd2: bra_take = (rb != 16'd0);
+      3'd3: bra_take = carry;
+      3'd4: bra_take = ~carry;
       default: bra_take = 1'b0;
     endcase
   end
@@ -103,7 +105,8 @@ module pru_core #(
   // DELAY: the first clock loads the countdown; the instruction completes when it reaches 0.
   reg in_delay;
   wire delay_done = in_delay && (wait_cnt == 14'd0);
-  wire stall = (op == 4'd11) && (imm != 14'd0) && !delay_done;
+  wire stall = ((op == 4'd11) && (imm != 14'd0) && !delay_done) || ((op == 4'd9) && tx_empty) ||
+               ((op == 4'd10) && rx_full);
   wire exec = active && !stall;
 
   wire [AW-1:0] pc_next = !active                                 ? {AW{1'b0}} :
@@ -112,9 +115,15 @@ module pru_core #(
                           pc + 1'b1;
   always @(posedge clk) instr <= imem[pc_next];
 
-  assign tx_pop = 1'b0;
-  assign rx_push = 1'b0;
-  assign rx_data = 32'd0;
+  assign tx_pop = exec && (op == 4'd9);
+  assign rx_push = exec && (op == 4'd10);
+  assign rx_data = {16'd0, ra};
+
+  // SHIFT by 1 through the carry.
+  wire shift_in = (imm[2:1] == 2'd1) ? carry : (imm[2:1] == 2'd2) ? pins_in[imm[5:3]] : 1'b0;
+  wire [15:0] shifted = imm[0] ? {ra[14:0], shift_in} : {shift_in, ra[15:1]};
+  wire shift_out = imm[0] ? ra[15] : ra[0];
+  wire pin_val = imm[4] ? (carry ^ imm[3]) : imm[3];  // 0 clear, 1 set, 2 = C, 3 = not C
 
   integer i;
   always @(posedge clk) begin
@@ -125,6 +134,7 @@ module pru_core #(
       in_delay <= 1'b0;
       pins_out <= 8'd0;
       pins_oe  <= 8'd0;
+      carry    <= 1'b0;
       for (i = 1; i < 8; i = i + 1) r[i] <= 16'd0;
     end else begin
       running <= run;
@@ -145,10 +155,15 @@ module pru_core #(
         case (op)
           4'd0: if (a != 3'd0) r[a] <= {2'd0, imm};
           4'd2: if (a != 3'd0) r[a] <= ra + {{2{imm[13]}}, imm};
-          4'd4: begin
-            if (!imm[5]) pins_out[imm[2:0]] <= imm[3];
-            else pins_oe[imm[2:0]] <= imm[3];
+          4'd3: begin
+            if (a != 3'd0) r[a] <= shifted;
+            carry <= shift_out;
           end
+          4'd4: begin
+            if (!imm[5]) pins_out[imm[2:0]] <= pin_val;
+            else pins_oe[imm[2:0]] <= pin_val;
+          end
+          4'd9: if (a != 3'd0) r[a] <= tx_data[15:0];
           4'd7: if (a != 3'd0) r[a] <= ra - 1'b1;
           default: ;
         endcase
@@ -159,6 +174,6 @@ module pru_core #(
   assign pc_out = pc;
 
   wire _unused = &{set_base, set_count, out_base, out_count, out_right, in_base, in_right, side_base, side_count,
-                   side_dirs, jmp_pin, clkdiv, tx_empty, tx_data, rx_full, pins_in, b, 1'b0};
+                   side_dirs, jmp_pin, clkdiv, tx_data[31:16], b, 1'b0};
 
 endmodule

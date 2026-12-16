@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R020 · 2026-12-16 05:16 · WORK · D2 pru (step 2 of 6)
+**Hypothesis:** If I add SHIFT by 1 through a carry (bit in: 0, C or a pin), PIN = C / not C, BRA on C, and PULL /
+PUSH on D1's FIFOs, then UART TX runs from a program with exact 521-clock bits, decoded by `UartSink`, in about 14
+instructions, and D2's area becomes comparable with D1's (the FIFOs are now used), at roughly 70 % of it.
+**Did:** `explore/pru/src/pru_core.v`: carry flag, SHIFT (op 3), PIN modes = C and = not C, BRA conditions 3-4,
+PULL (op 9, stalls when empty), PUSH (op 10, stalls when full). `test/pruasm.py`: encoders, model with carry, FIFO,
+RX list and input pins. `test/test.py`: `test_shift_carry_push` and `uart_tx_program` (14 instructions) with
+`test_uart_tx_exact`. README instruction table, programs table, measurements.
+**Measured:** explore/pru tests 5/5 -> 7/7; UART TX: 4 bytes match the model on every clock, every bit run is a
+multiple of 521 clocks, `UartSink` decodes them. Mutation check (L7, reverted): carry taken from the wrong end ->
+at first caught only by the UART test, because the unit test's word (0x8001) had the same bit at both ends; with
+0x8002 the unit test catches it too; PIN = C inverted -> 2 fail; PULL never stalling -> UART fails; carry-in ignored
+-> unit test fails (4/4). Local: top 6144 cmos2 / 3374 MUX-aware cells, 1257 flip-flops (D1: 9177 / 4877 / 1437);
+core 4844 / 2611 (D1's engine 7340 / 3759). Depth 48 (D1: 46). `src/` tests 3/3.
+**Result:** worked. First comparable numbers: D2 is about 67-69 % of D1's area, 2 levels deeper (the 16-bit ripple
+add in the register file), and UART TX takes 14 instructions against D1's 13 (9 with D1's divider). So far D2 trades
+a little program size and depth for a third less area; its claimed advantage (data-dependent work such as CRC on the
+chip) is not tested yet. Test-data lesson re-confirmed: a unit test whose data is symmetric hides a mirrored bug
+(L7's "make the feature larger than the stimulus' slack" applies to data patterns too).
+**Lesson:** none new (an instance of L7).
+**Inbox:** none open (checked this step).
+**Next:** D2 step 3: SPI master (all 4 modes) from a program against `SpiSlave`; it needs moving SCK and MOSI in
+separate instructions, so record the minimum half period and instruction count next to D1's 11 and 3 clocks.
+
+---
+
 ## R019 · 2026-12-16 05:10 · WORK · D2 pru (step 1 of 6)
 **Hypothesis:** If I build a minimal one-clock-per-instruction core (registers, LDI, ADDI, single-pin set/clear,
 BRA on a single-register test, DJNZ, DELAY) behind D1's unchanged host port, FIFOs and registers, then it passes

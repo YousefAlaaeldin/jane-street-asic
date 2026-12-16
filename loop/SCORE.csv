@@ -19,3 +19,4 @@ R015,2026-12-16,fbfb185,D1,explore/pio,26,26,3,1,9173,1437,,,,,,WS2812 held-out 
 R016,2026-12-16,4f6ab34,D1,explore/pio,28,28,3,2,9173,1437,,,,,,1-Wire held-out from a 21-instr program (1 us ticks); git diff e1c89ef -- explore/pio/src empty
 R017,2026-12-16,76c412a,D1,explore/pio,28,28,3,2,9177,1437,,,,,,area breakdown: read port dominates memory; mux-aware top 4877 cells (D0 102); shared imem saves 7-11% of a 2nd engine; no RTL change
 R019,2026-12-16,b57bd6f,D2,explore/pru,5,5,,,5157,1045,,,,,,minimal core (ISA subset); core alone 4595 cmos2 / 2512 mux-aware; top mux-aware 2834; ltp depth 46; FIFOs unused so area not yet comparable; 4/4 mutations
+R020,2026-12-16,615e607,D2,explore/pru,7,7,1,,6144,1257,,,,,,SHIFT/PIN=C/PULL/PUSH; UART TX 14 instr; mux-aware top 3374 (D1 4877); core 4844/2611; ltp depth 48; 4/4 mutations
