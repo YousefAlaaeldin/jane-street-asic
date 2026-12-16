@@ -41,8 +41,8 @@
 - Nothing right now. Add ideas or corrections to `loop/INBOX.md` at any time.
 
 ## Questions for you
-- **Real timing for `explore/pio`.** CI builds only `src/`, and D1's local depth (46 levels) extrapolates past
-  16.6 ns, so D1's park rule needs a real slack number. Options, none approved today: (a) a gds workflow with
+- **Real timing for `explore/pio` and `explore/pru`.** CI builds only `src/`. D1's local depth (46 levels) and D2's
+  (66) both extrapolate past 16.6 ns by D0's one calibration point, so neither can be judged on timing yet. Options, none approved today: (a) a gds workflow with
   `workflow_dispatch` only that builds an `explore/` directory (copy it into `src/` inside the CI job), which you
   trigger, or which you allow the loop to trigger with `gh workflow run`; (b) permission to push a measurement
   branch whose `src/` is D1. I suggest (a); it cannot turn `main` red because it never runs on push.
