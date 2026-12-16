@@ -4,6 +4,9 @@ Prototype for direction D2 (see `loop/DIRECTIONS.md`), a timeboxed comparison wi
 (`src/host_spi.v`), the top level's FIFOs, registers, host commands and pin map are copied unchanged from D1, so only
 the core differs. Tests: `bash loop/test.sh explore/pru/test` in WSL. Area: `bash explore/pru/area_sweep.sh`.
 
+**ISA frozen at `11653de` (R022).** Held-out protocols count only while `git diff 11653de -- explore/pru/src` is
+empty (`loop/GUARDRAILS.md` rule 6).
+
 ## Core
 
 r0-r7 (16 bits, r0 reads as 0), carry C, 8 pins (values and directions). **Every instruction takes exactly 1 clock**,

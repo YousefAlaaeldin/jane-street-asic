@@ -118,6 +118,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   depth exceeds D1's for the same protocols without a flexibility gain to show for it.
 - **Budget:** 6 steps (R019 onward, reviews not counted), to finish before Converge on 2027-01-01.
 - **Inherits:** lessons L1-L13 and the candidates C6-C8 (stall side effects, divider tick, MUX-aware area).
+- **ISA freeze (R022, 2026-12-16):** `11653decded6b3bce00b7b362f2d55bacceef723`. A held-out protocol counts for D2
+  only if `git diff 11653de -- explore/pru/src` is empty when it passes (GUARDRAILS rule 6). A later RTL change (for
+  example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
