@@ -24,3 +24,4 @@ R021,2026-12-16,3e3f0de,D2,explore/pru,9,9,2,,6144,1257,,,,,,"SPI master modes 0
 R022,2026-12-16,323963e,D2,explore/pru,11,11,2,,7120,1257,,,,,,"ALU, PINW, WAIT, BRA pin: ISA complete; mux-aware top 3847 (D1 4877); ltp depth 66 (shared 16-bit adder)"
 R023,2026-12-16,7367886,D2,explore/pru,13,13,2,1,7120,1257,,,,,,WS2812 held-out on frozen D2 ISA (22 instr; D1 9); git diff 11653de -- explore/pru/src empty
 R025,2026-12-16,361d5e2,D2,explore/pru,15,15,2,2,7120,1257,,,,,,1-Wire held-out on frozen D2 ISA (28/32 instr); on-chip CRC does not fit; git diff 11653de -- explore/pru/src empty
+R027,2026-12-16,08c4a46,B1,explore/pio,31,31,4,2,9173,1437,,,,,,UART RX 8N1 from a 10-instr program on frozen D1; samples within 1 clk of mid-bit; glitch/framing/baud negatives; git diff e1c89ef -- explore/pio/src empty

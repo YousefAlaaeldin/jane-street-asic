@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R027 · 2026-12-16 08:10 · WORK · B1 comparison campaign (step 1 of 8)
+**Hypothesis:** If I write an 8N1 UART receiver for D1's frozen ISA (WAIT for the start edge, a delay to the start
+bit's middle, JMP PIN back to WAIT if the line is high again, then IN once per bit 521 clocks apart, PUSH), then it
+receives back-to-back bytes at 115200 from the bench `UartSource` with no RTL change, in about 10 instructions,
+because WAIT plus the delay field already give clock-exact sampling after one edge (FUNDAMENTALS primitive 9).
+**Did:** `explore/pio/test/test.py`: `uart_rx_program` (10 instructions; RX word = data in [7:0], sampled stop bit in
+[8]), a model run (`SampleEngine`) that records where every sample falls, `test_uart_rx_exact`,
+`test_uart_rx_baud_tolerance`, `test_uart_rx_negative`. README, program table in FUNDAMENTALS, comparison table in
+FUNDAMENTALS and STATUS. No RTL change. Preflight: no lock, clean tree; CI on `main` green (the R026 review commit's
+gds run failed, the next commit's passed, so `main` was green and this was not a FIX run).
+**Measured:** explore/pio tests 28/28 -> 31/31. Model: all 72 samples of 8 back-to-back bytes within 1 clock of their
+bit's middle; RTL words equal the model's. Senders 3 % slow (537 clocks per bit) and 3 % fast (505) pass. Negatives
+(L7): a 100-clock glitch gives no word; a 0 stop bit is reported (bit 8 clear); an 8 % slow sender (563) is received
+wrongly. Mutations (reverted): glitch JMP replaced by a NOP -> the glitch test fails; bit period 523 -> the 1-clock
+sample check fails. `git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked on the first run. D1 receives UART from a program alone: clock recovery from one edge per frame
+is within reach of the frozen ISA, with glitch and framing checks, in 10 of 32 instructions. Not counted as a
+held-out protocol: UART RX is a designed protocol on the benchmark list.
+**Lesson:** none new (WAIT + a delay field are enough for edge-aligned sampling, as FUNDAMENTALS predicted).
+**Inbox:** none open (checked this step).
+**Next:** R028 (B1 step 2): the same UART RX on D2's frozen ISA (`11653de`), against the same tests.
+
+---
+
 ## R026 · 2026-12-16 05:28 · REVIEW · D2 pru (budget used) -> B1 comparison campaign
 **Hypothesis:** If I judge D2 against the exit criteria written in R018, then both directions are closed on evidence
 and the rest of Explore (15 days) can go to the biggest gap in the D1/D2 table instead of a third architecture.

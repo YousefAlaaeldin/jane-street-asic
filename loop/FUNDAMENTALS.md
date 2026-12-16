@@ -70,6 +70,7 @@ Consequences **[belief, from the table]**:
 | Protocol | Instructions | Note |
 |---|---|---|
 | UART TX 8N1, 115200 | 13 (9 with CLKDIV = 130) | the divider removes the 3-instructions-per-bit cost |
+| UART RX 8N1, 115200 (R027) | 10 | WAIT for the edge, JMP PIN rejects glitches, samples within 1 clock of mid-bit |
 | SPI master, modes 0-3 | 11 | the mode is only the side-set values |
 | I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
@@ -83,6 +84,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | Core / engine alone | 7340 / 3759 | 5871 / 3102 |
 | Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
 | UART TX | 13 instructions (9 with the divider) | 14 |
+| UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | next (R028) |
 | SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
 | I2C master | 23 | not written |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
