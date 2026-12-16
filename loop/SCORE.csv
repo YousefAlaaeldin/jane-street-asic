@@ -29,3 +29,4 @@ R028,2026-12-16,17fa144,B1,explore/pru,18,18,3,2,7120,1257,,,,,,UART RX 8N1 from
 R029,2026-12-16,1992ebd,B1,explore/pio,33,33,5,2,9173,1437,,,,,,SPI slave modes 0-3 from 14/11-instr programs on frozen D1; min half 7 (CPHA0) / 6 (CPHA1) clocks; git diff e1c89ef -- explore/pio/src empty
 R030,2026-12-16,8ab2012,B1,bench,29,29,,,,,,,,,,"review: PS/2 host held-out model + 4 self-tests (5 broken hosts caught); L19; B1 reordered (NEC, PS/2 next on both)"
 R031,2026-12-16,48ea60c,B1,explore/pru,20,20,4,2,7120,1257,,,,,,"SPI slave modes 0-3 from a 12-instr program on frozen D2; min half 10 (CPHA0) / 6 (CPHA1) clocks, D1 7/6; git diff 11653de -- explore/pru/src empty"
+R032,2026-12-16,9d90ba4,B1,explore/pio,35,35,5,3,9173,1437,,,,,,"NEC IR held-out (frame+repeat) from a 22-instr program on frozen D1, CLKDIV 527 = NEC unit/64; exact to the tick, RTL = model; git diff e1c89ef -- explore/pio/src empty"

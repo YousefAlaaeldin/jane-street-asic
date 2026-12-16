@@ -19,6 +19,7 @@ from bench.protocols.i2c import OpenDrainLine, I2cSlave, design_puller
 from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.uart import UartSink, UartSource
+from bench.protocols.nec import NecReceiver
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -1316,3 +1317,145 @@ async def test_spi_slave_min_half_and_negative(dut):
         miso, mosi = await spi_slave_run(dut, prog_mode, 8, SPI_FRAMES, SPI_REPLIES, master_mode=master_mode)
         assert mosi != mosi_all or miso != SPI_REPLIES, (
             f"mode {prog_mode} program against a mode {master_mode} master: {mosi} / {miso}")
+
+
+# ---- R032 (B1): held-out NEC infrared transmitter (ISA frozen at e1c89ef; no RTL change) ----
+
+NEC_DIV = 527  # 1 tick = 527 clocks = 8.783 us at 60 MHz, so the NEC unit (562.5 us) is 64 ticks (562.1 us)
+NEC_REPEAT = 1
+
+
+def nec_program():
+    """NEC IR transmitter on pin 0, active high (mark = 1), with CLKDIV = 527. The host sends a control word (bit 0:
+    1 = repeat code), then for a frame the 32 bits (address, ~address, command, ~command, LSB first). Durations in
+    ticks: leader mark 1024 (8994 us), frame space 512 (4497 us), repeat space 258 (2266 us), bit mark 64, 0 space 64,
+    1 space 192, stop mark 64. Y counts the 32 bits; no loop is needed for any wait. 22 instructions."""
+    return [
+        set_(PINDIRS, 1),
+        set_(PINS, 0),               # idle: space
+        pull(),                      # 2: control word
+        out(X, 1),                   # X = repeat flag
+        set_(PINS, 1, delay=255),    # 4: leader mark, 4 x 256 ticks
+        nop(delay=255),
+        nop(delay=255),
+        nop(delay=255),
+        set_(PINS, 0, delay=255),    # 8: leader space
+        jmp(11, X_ZERO),             # frame
+        jmp(19),                     # 10: repeat: space 256 + 1 + 1 = 258 ticks, then the stop mark
+        pull(delay=253),             # 11: the frame's 32 bits; space 256 + 1 + 254 + 1 = 512
+        set_(Y, 31),
+        set_(PINS, 1, delay=62),     # 13: bit mark 63 + 1 (the OUT)
+        out(X, 1),
+        set_(PINS, 0, delay=61),     # 15: space 62, + 1 (JMP) + 1 (JMP Y--) = 64 for a 0
+        jmp(18, X_ZERO),
+        nop(delay=127),              # 17: + 128 = 192 for a 1
+        jmp(13, Y_DEC),
+        set_(PINS, 1, delay=63),     # 19: stop mark
+        set_(PINS, 0),
+        jmp(2),
+    ]
+
+
+def nec_word(address, command):
+    return address | ((~address & 0xFF) << 8) | (command << 16) | ((~command & 0xFF) << 24)
+
+
+def nec_expected_runs(words):
+    """Pin 0 run lengths in ticks, from the first leader mark, hand-computed from the NEC spec (64-tick unit)."""
+    runs = []
+    for ctrl, data in words:
+        if ctrl & NEC_REPEAT:
+            runs += [(1, 1024), (0, 258), (1, 64)]
+        else:
+            runs += [(1, 1024), (0, 512)]
+            for i in range(32):
+                runs += [(1, 64), (0, 192 if (data >> i) & 1 else 64)]
+            runs += [(1, 64)]
+        runs.append((0, None))  # idle, any length
+    return runs
+
+
+def run_lengths(levels):
+    out_ = []
+    for v in levels:
+        if out_ and out_[-1][0] == v:
+            out_[-1][1] += 1
+        else:
+            out_.append([v, 1])
+    return [tuple(r) for r in out_]
+
+
+def nec_model_runs(program, fifo, clocks):
+    """Run the reference model and return pin 0's run lengths in clocks (streamed, no full trace)."""
+    eng = pa.Engine(program, clkdiv=NEC_DIV, fifo=fifo)
+    runs, cur, n = [], 0, 0
+    for _ in range(clocks):
+        eng.step()
+        v = eng.pins_out & 1
+        if v == cur:
+            n += 1
+        else:
+            runs.append((cur, n))
+            cur, n = v, 1
+    runs.append((cur, n))
+    return runs
+
+
+async def nec_run(dut, words, program=None, events=None):
+    """Load the NEC program with `words` ((control, data) pairs), decode with the bench NecReceiver at 60 clocks/us.
+    Returns (receiver log, RTL pin 0 run lengths in clocks from the start)."""
+    program = program or nec_program()
+    host = await reset(dut)
+    fifo = []
+    for ctrl, data in words:
+        fifo += [ctrl] if ctrl & NEC_REPEAT else [ctrl, data]
+    rcv = NecReceiver(dut.clk, out_bit(dut, "uio_out", 0), us=60, active=1)
+    levels = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            levels.append(int(dut.uio_out.value) & 1)
+
+    rec = cocotb.start_soon(record())
+    await load(host, program, clkdiv=NEC_DIV, fifo=fifo)
+    serve = cocotb.start_soon(rcv.serve(timeout_cycles=6_000_000, events=events or len(words)))
+    await start(host)
+    log = await serve
+    await ClockCycles(dut.clk, 2000)
+    rec.kill()
+    return log, run_lengths(levels), fifo
+
+
+@cocotb.test()
+async def test_nec_heldout(dut):
+    """Held-out protocol NEC IR from a program alone: a frame (address 0x04, command 0x08: bits of both values) and a
+    repeat code, decoded by the bench receiver at 60 MHz; every mark and space is the hand-computed number of ticks,
+    and the RTL's run lengths equal the reference model's clock for clock."""
+    words = [(0, nec_word(0x04, 0x08)), (NEC_REPEAT, 0)]
+    log, runs, fifo = await nec_run(dut, words)
+    assert log == [("frame", [0x04, 0xFB, 0x08, 0xF7]), ("repeat",)], log
+    body = runs[1:]  # drop the low before the first leader
+    exp = nec_expected_runs(words)
+    for i, ((lvl, n), (elvl, eticks)) in enumerate(zip(body, exp)):
+        assert lvl == elvl, f"run {i}: level {lvl}, expected {elvl}"
+        if eticks is not None:
+            assert n == eticks * NEC_DIV, f"run {i}: {n} clocks, expected {eticks} ticks = {eticks * NEC_DIV}"
+    model = nec_model_runs(nec_program(), fifo, sum(n for _, n in runs[1:-1]) + 20 * NEC_DIV)
+    k = len(body) - 1  # every run but the final idle
+    diff = [i for i in range(k) if i + 1 >= len(model) or model[i + 1] != body[i]]
+    assert not diff, f"RTL and model differ from run {diff[0]}: RTL {body[diff[0]]}, model {model[diff[0] + 1:diff[0] + 2]}"
+
+
+@cocotb.test()
+async def test_nec_heldout_negative(dut):
+    """Checks seen to fail (L7): a program whose 1 spaces are 125 ticks (1098 us, between the 0 and 1 bands) is
+    rejected as ambiguous at the first 1 bit."""
+    prog = nec_program()
+    prog[17] = nop(delay=60)
+    try:
+        await nec_run(dut, [(0, nec_word(0x01, 0x00))], program=prog)
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err and "ambiguous" in err, f"short 1 space not rejected: {err}"

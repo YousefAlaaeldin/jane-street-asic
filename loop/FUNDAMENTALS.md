@@ -84,6 +84,7 @@ Consequences **[belief, from the table]**:
 | I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
 | 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
+| NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
 Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
 
 ## D1 vs D2 so far [evidence: R007-R023]
@@ -99,7 +100,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | SPI slave, modes 0-3 (B1) | 14 (CPHA 0) / 11 (CPHA 1); minimum half period 7 / 6 clocks | 12 in every mode; minimum half period 10 / 6 clocks |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
-| Held-out protocols passed | 2 | 2 |
+| NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | next (R033) |
+| Held-out protocols passed | 3 | 2 |
 | Real (IHP) timing | unknown | unknown |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges

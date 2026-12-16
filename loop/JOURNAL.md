@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R032 · 2026-12-16 08:44 · WORK · B1 comparison campaign (step 5 of 8, held-out NEC IR on D1)
+**Hypothesis:** If I set D1's clock divider so the NEC unit (562.5 us) is a whole number of ticks (CLKDIV = 527: 64
+ticks of 8.78 us), then every NEC mark and space is one instruction's delay (the 9 ms leader four), Y is free to count
+the 32 bits, and a frame plus a repeat code pass the bench `NecReceiver` (model since R018, never run against a
+design) with no RTL change, in about 22 instructions.
+**Did:** `explore/pio/test/test.py`: `nec_program` (22 instructions: control word with a repeat flag, leader, frame or
+repeat space, 32 bits LSB first, stop mark), `nec_run`, `test_nec_heldout` (frame 0x04/0x08 and a repeat at 60 MHz;
+every run checked against hand-computed ticks and against the reference model clock for clock),
+`test_nec_heldout_negative` (1 spaces of 125 ticks = 1098 us). README, program and comparison tables.
+**Measured:** explore/pio tests 33/33 -> 35/35. Receiver log: frame [0x04, 0xFB, 0x08, 0xF7], then repeat. Leader mark
+1024 ticks (8994 us), frame space 512 (4497 us), repeat space 258 (2266 us), bit mark and 0 space 64 (562 us), 1 space
+192 (1686 us), all exact. Negative: the 1098 us space is rejected as "ambiguous" (L7). Mutation (reverted): a 63-tick
+bit mark, which the receiver's band still accepts, fails the hand-tick check (33201 clocks for 33728).
+`git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3. The NEC test takes 88 s of simulation at 60 MHz.
+**Result:** worked: **D1's third held-out protocol**, on a frozen ISA, from a program and a model that existed before
+any design tried it. Writing it took one design decision that the divider made possible: pick a tick that divides the
+protocol's own unit, and the program becomes a list of durations. A first harness bug (my model run was 1 tick too
+short to compare) was in the test, not the design.
+**Lesson:** candidate C11: a programmable clock divider is worth most when set to the protocol's own time unit (NEC
+562.5 us, 1-Wire 1 us): waits become single delays and counters are freed for data.
+**Inbox:** none open (checked this step).
+**Next:** R033 (B1 step 6): NEC IR on D2's frozen ISA. D2 has no divider, so the 9 ms leader and 4.5 ms space need
+nested loops (DELAY's 14-bit immediate reaches 16384 clocks = 273 us); expect about 30 instructions, near D2's limit.
+
+---
+
 ## R031 · 2026-12-16 08:33 · WORK · B1 comparison campaign (step 4 of 8)
 **Hypothesis:** If I write the SPI slave for D2's frozen ISA (WAIT on SCK levels, SHIFT from the MOSI pin, MISO by
 SHIFT of the reply register into C and PIN = C), then it passes D1's tests in all four modes with no RTL change, but
