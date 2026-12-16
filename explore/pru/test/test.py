@@ -20,6 +20,8 @@ from pruasm import alu, pinw, wait, bra_pin, ADD, SUB, AND, OR, XOR, MOV, W_PINS
 from bench.protocols.uart import UartSink
 from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
+from bench.protocols.i2c import OpenDrainLine, design_puller
+from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -548,3 +550,118 @@ async def test_ws2812_heldout_negative(dut):
     except AssertionError as e:
         rejected = str(e)
     assert rejected and "ambiguous" in rejected, f"600 ns high time not rejected: {rejected}"
+
+
+# ---- R025: held-out 1-Wire master on the frozen D2 ISA (11653de; no RTL change) ----
+
+def onewire_program(write0_release=3900):
+    """1-Wire master on pin 0 (open drain: value 0, direction 1 pulls low), 60 clocks per us, no divider.
+    TX words: 0x8000 = reset; otherwise the low 8 bits are a byte, sent as is (PIN = not C releases for a 1, so the
+    host does not invert). A read is a write of 0xFF. RX words: bit 15 = line 70 us after a reset's release (0 = a
+    device answered); after a byte, bits [15:8] = the 8 sampled bits. 28 of 32 instructions: CRC-8 on the chip
+    (about 9 more) does not fit beside it."""
+    rel = write0_release
+    return [
+        pull(1),                              # 0
+        alu(6, 1, MOV),
+        shift(6, left=True),                  # C = bit 15
+        bra(18, CARRY),                       # reset
+        ldi(2, 8),
+        ldi(4, 0),
+        pin_set(0, SET, direction=True),      # 6: slot: pull low (t = 0)
+        shift(1),                             # C = next bit, LSB first
+        delay(177),
+        pin_set(0, NOT_C, direction=True),    # t = 180 (3 us): a 1 releases, a 0 keeps pulling
+        delay(418),
+        shift(4, bit_in=IN_PIN, pin=0),       # t = 600 (10 us): sample
+        delay(rel - 602),
+        pin_set(0, CLR, direction=True),      # t = 3900 (65 us): release
+        delay(356),                           # recovery: next slot at 4259 clocks (71 us)
+        djnz(2, 6),
+        push(4),
+        bra(0),
+        pin_set(0, SET, direction=True),      # 18: reset low 28803 clocks (480 us)
+        delay(16383),
+        delay(12417),
+        pin_set(0, CLR, direction=True),
+        delay(4198),
+        shift(4, bit_in=IN_PIN, pin=0),       # 70 us after release: presence
+        push(4),
+        delay(16383),                         # leave the line alone for 480 us in all
+        delay(8217),
+        bra(0),
+    ]
+
+
+async def onewire_run(dut, words, rom=None, program=None, device=True):
+    host = await reset(dut)
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                         observers=[in_bit(dut, "uio_in", 0)])
+    cocotb.start_soon(line.run())
+    slave = OneWireSlave(dut.clk, line, us=60, rom=rom) if device else None
+    prog = program or onewire_program()
+    assert len(prog) <= 32
+    await load(host, prog)
+
+    async def serve():
+        try:
+            return await slave.serve(timeout_cycles=3_000_000)
+        except (AssertionError, TimeoutError) as e:
+            return e
+
+    srv = cocotb.start_soon(serve()) if device else None
+    await start(host)
+    pending, rx = list(words), []
+    for _ in range(20_000):
+        if not pending and len(rx) >= len(words):
+            break
+        st = (await host.transfer([0x00]))[0]
+        if st & 0x20:
+            rx += await read_words(host, 1)
+        elif pending and not st & 0x01:
+            await host.transfer(pa.write_fifo(pending.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 500)
+    log = await srv if device else None
+    line.stop()
+    if isinstance(log, Exception):
+        raise log
+    return log, rx
+
+
+def ow_presence(w):
+    return (w >> 15) & 1 == 0
+
+
+def ow_byte_of(w):
+    return (w >> 8) & 0xFF
+
+
+@cocotb.test()
+async def test_onewire_heldout(dut):
+    """Held-out 1-Wire on the frozen D2 ISA: Read ROM (CRC checked on the host), Write and Read Scratchpad."""
+    rom = make_rom(0x28, 0x0000_00AB_CDEF)
+    data = [0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x80, 0x55, 0xAA]
+    words = ([0x8000, 0x33] + [0xFF] * 8 + [0x8000, 0xCC, 0x4E] + data + [0x8000, 0xCC, 0xBE] + [0xFF] * 9)
+    log, rx = await onewire_run(dut, words, rom=rom)
+    assert ow_presence(rx[0]), "no presence pulse seen"
+    got_rom = [ow_byte_of(w) for w in rx[2:10]]
+    assert got_rom == rom and crc8(got_rom) == 0, f"ROM {[hex(b) for b in got_rom]}"
+    i = 10 + 3 + len(data)
+    assert ow_presence(rx[10]) and ow_presence(rx[i])
+    got = [ow_byte_of(w) for w in rx[i + 3:i + 12]]
+    assert got == data + [crc8(data)], f"scratchpad {[hex(b) for b in got]}"
+    assert ("rom", 0x33) in log and ("func", 0x4E) in log and ("func", 0xBE) in log, log
+
+
+@cocotb.test()
+async def test_onewire_heldout_negative(dut):
+    """No device: no presence. Write-0 slots released at 50 us are rejected by the bench device."""
+    _, rx = await onewire_run(dut, [0x8000], device=False)
+    assert not ow_presence(rx[0]), "presence seen on an empty line"
+    try:
+        await onewire_run(dut, [0x8000, 0xCC], program=onewire_program(write0_release=3000))
+        rejected = None
+    except AssertionError as e:
+        rejected = str(e)
+    assert rejected and "ambiguous" in rejected, f"50 us write-0 not rejected: {rejected}"

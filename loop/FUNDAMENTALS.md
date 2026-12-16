@@ -86,8 +86,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
 | I2C master | 23 | not written |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
-| 1-Wire master (held-out) | 21 (CRC on the host) | not yet (step 6: CRC on the chip) |
-| Held-out protocols passed | 2 | 1 |
+| 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
+| Held-out protocols passed | 2 | 2 |
 | Real (IHP) timing | unknown | unknown |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges

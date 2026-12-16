@@ -98,6 +98,9 @@ Program size is flexibility here, since a program that does not fit is a protoco
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- **C9 (R025). With a fixed program memory, a general ALU adds flexibility only if the protocol leaves room for it.**
+  D2's 1-Wire master used 28 of 32 instructions, so on-chip CRC-8 (about 9 more) did not fit. Measure instructions left
+  over next to instructions used when comparing instruction sets.
+- (R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

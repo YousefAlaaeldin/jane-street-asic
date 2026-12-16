@@ -1,26 +1,27 @@
 # Status
 
-*Updated by run R024 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R025 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **D2 pru**, step 5 of 6 done (R023), ISA frozen at `11653de`: UART TX (14 instructions; D1 13/9), SPI master (20; D1 11), held-out WS2812 (22; D1 9); 13/13 tests; area about 78 % of D1, depth 66 (D1: 46). **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
+| Working on | **D2 pru**, budget used (R025), ISA frozen at `11653de`: UART TX, SPI master, held-out WS2812 and 1-Wire from programs; 15/15 tests; area about 78 % of D1, depth 66 (D1: 46). Next: a review to close the D1/D2 comparison. **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812 and NEC IR; self-tests 25/25 |
-| Flexibility score | **D1: 2 held-out protocols** (WS2812, 1-Wire); **D2: 1** (WS2812); zero RTL change since each freeze; 3 of 8 held-out models ready. Designed protocols from programs: 3 (UART TX, SPI master modes 0-3, I2C master) |
+| Flexibility score | **D1: 2 held-out protocols** (WS2812, 1-Wire); **D2: 2** (WS2812, 1-Wire); zero RTL change since each freeze; 3 of 8 held-out models ready. Designed protocols from programs: 3 (UART TX, SPI master modes 0-3, I2C master) |
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R025 (work, D2): 1-Wire held-out on the frozen D2 ISA (28 of 32 instructions); on-chip CRC does not fit beside it.
 - R024 (review): D1 vs D2 table written (FUNDAMENTALS, below); D2 continues to its last step; lesson L17.
-- R023 (work, D2): WS2812 held-out on the frozen D2 ISA, 22 instructions (D1: 9), first run.
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
 
 ## Next up
-1. D2 step 6: 1-Wire master with CRC-8 checked on the chip (D2's claimed advantage).
-2. Next review (R030 at the latest): the full D1/D2 comparison for Yousef's Converge choice on 2027-01-01.
+1. Review (D2's budget is used): close the D1/D2 comparison for Yousef's Converge choice on 2027-01-01; optional
+   what-ifs (standalone CRC-8 program on D2, D2 with 64 instructions).
+2. Then, depending on the review: receive-side protocols (UART RX, SPI slave) on the leading design.
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
 | | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |
@@ -32,8 +33,8 @@
 | SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
 | I2C master | 23 | not written |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
-| 1-Wire master (held-out) | 21 (CRC on the host) | not yet (step 6: CRC on the chip) |
-| Held-out protocols passed | 2 | 1 |
+| 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
+| Held-out protocols passed | 2 | 2 |
 | Real (IHP) timing | unknown | unknown |
 
 ## Needs you

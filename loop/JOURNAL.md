@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R025 · 2026-12-16 05:26 · WORK · D2 pru (step 6 of 6, second D2 held-out)
+**Hypothesis:** If I write a 1-Wire master for the frozen D2 ISA with CRC-8 checked on the chip, then D2 shows the
+advantage its hypothesis claims (data-dependent work on the chip that D1 leaves to the host). Planning the program
+first: the 1-Wire master alone takes 28 of the 32 instructions (no divider, so every wait is a DELAY; dispatch on a
+reset flag; two-instruction reads of the line), and CRC-8 per bit needs about 9 more (two conditional XORs, a shift,
+constants, clearing and reporting). So the step became the plain 1-Wire master, with the CRC on the host as in D1.
+**Did:** `explore/pru/test/test.py`: `onewire_program` (28 instructions), `onewire_run`, `test_onewire_heldout`,
+`test_onewire_heldout_negative`. README, comparison table in FUNDAMENTALS and STATUS. No RTL change.
+**Measured:** explore/pru tests 13/13 -> 15/15; presence after every reset, Read ROM with CRC-8 = 0, scratchpad write
+and read back with its CRC; slots 4259 clocks (71 us), write-0 low 65 us, read/write-1 low 3 us, sample at 10 us.
+`git diff 11653de -- explore/pru/src`: 0 lines. Negatives (L7): empty line has no presence; write-0 released at 50 us
+is rejected as "ambiguous". `src/` tests 3/3.
+**Result:** worked on the first run: **D2's second held-out protocol** (D2 now 2, like D1). D2's claimed advantage
+did not materialise within the same 32-instruction memory: the general ALU can compute CRC-8, but not inside a
+program that also speaks the protocol, because D2 spends its memory on separate pin and delay instructions (L17).
+One small D2 advantage did show: PIN = not C on a direction drives open drain with data as is, where D1's host
+inverts (I2C, 1-Wire). D2's 6-step budget is now used.
+**Lesson:** candidate C9: with a fixed program memory, a general ALU only adds flexibility if the protocol leaves room
+for it; measure "instructions left over" next to "instructions used" when comparing instruction sets.
+**Inbox:** none open (checked this step).
+**Next:** the next review (due at R030 at the latest, or earlier since D2's budget is used): close D2's comparison
+(optional: a standalone CRC-8 program to show the ALU works, and D2 with a 64-word memory as a what-if), and hand
+the D1/D2 table to Yousef for the Converge choice.
+
+---
+
 ## R024 · 2026-12-16 05:25 · REVIEW · D2 pru (step 5 of 6)
 **Hypothesis:** If I put D1's and D2's numbers side by side now (the multiple-of-6 rule makes this a review before D2's
 last step), the comparison Yousef needs on 2027-01-01 takes shape and shows what D2's step 6 must settle.
