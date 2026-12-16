@@ -59,5 +59,8 @@ bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with th
   memory. Share program memory between engines, narrow the word, or test an SRAM macro before multiplying engines.
 - **C2 (R008). Keep the instruction-read-to-pin path free of wide variable shifters.** Adding OUT (1-32-bit barrel
   shift plus a pin window, same clock as the instruction read) doubled logic depth from 26 to 54 levels.
+- **C3 (R009). Generic-gate logic depth finds the big path but cannot judge the last 10-20 levels.** The ltp report
+  led straight to the 54 -> 37 fix; what remained was yosys resource sharing and a ripple decrement, which depend on
+  cell mapping. Measure real slack once the design looks right rather than polishing the proxy.
 - (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
   C6 -> L8.)

@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R009 · 2026-12-16 04:25 · WORK · D1 pio (step 3 of 10)
+**Hypothesis:** If I take the program-memory read off the execute path (an instruction register loaded with
+imem[pc_next] in the clock the PC moves, so programs see no extra clock) and drop the compare in OUT's bit count
+(a plain 5-bit field, 0 = 32), then logic depth falls from 54 to about 30 with every test unchanged, because the
+R008 path was memory read (13 levels) + count compare (9) + 32-bit shifter (18) + pin window (10) + pin mux (4).
+**Did:** Read the R008 longest path from `yosys ltp -noff` (it starts at the memory read register and ends at
+`pins_oe`). `explore/pio/src/pio_engine.v`: registered fetch (`instr <= imem[pc_next]`, `pc <= pc_next`, with
+pc_next = 0 when stopped, pc while delaying or stalled, the target on a taken JMP, else pc + 1); OUT count field is
+`[4:0]` with 0 = 32. `test/pioasm.py`: encoder and model follow the new field. New test `test_out_to_counters`
+(OUT X/Y with 16 and 32 bits set loop counts from host data; nothing covered OUT into X/Y before). README updated.
+**Measured:** logic depth 54 -> 37; local cells 7022 -> 6555, flip-flops 1158 -> 1177 (+24-bit instruction register,
+-5 pc read flops merged before). explore/pio tests 10/10 -> 11/11, every old test unchanged. Mutation check (L7,
+reverted): fetching from the old pc -> 9 tests fail; stall still advancing pc -> 3 fail; count 0 meaning 0 bits ->
+`test_out_to_counters` fails (3/3 caught). `src/` tests 3/3.
+**Result:** partial: depth fell 17 levels, not the 24 I aimed at. The new longest path (37) runs from SETCFG through a
+shifter yosys built by sharing the SET and OUT pin-window rotations (its `share` pass) and ends in the 16-bit X
+decrement, a ripple chain in generic gates. Both are artefacts of generic-gate counting as much as of the design:
+an adder in the IHP library maps to faster cells and the IHP flow may not share the same way. So the local proxy has
+reached its limit; the real question (setup slack at 60 MHz) needs the IHP flow, which only runs on `src/` today.
+**Lesson:** candidate C3: local generic-gate depth is good for finding the big path (54 -> 37 came straight from the
+ltp report) but not for judging the last 10-20 levels, which depend on cell mapping and on yosys resource sharing;
+measure real slack once the design looks right instead of polishing the proxy.
+**Inbox:** none open.
+**Next:** D1 step 4: SPI master (modes 0-3) from a program against `bench.protocols.spi.SpiSlave`, which needs
+reading MISO into the engine: an input shift register with IN from a pin and PUSH to a host RX FIFO. For the review
+at R012: decide how D1 gets real timing before Converge (e.g. a gds run on `explore/pio` through a separate
+workflow, or a short-lived promotion), since L3 says trust CI, and CI only sees `src/`.
+
+---
+
 ## R008 · 2026-12-16 04:20 · WORK · D1 pio (step 2 of 10)
 **Hypothesis:** If I add a 32-bit output shift register with OUT (pins, pin directions, X, Y, null; 1-32 bits;
 LSB- or MSB-first) and PULL from a 4-deep host TX FIFO (with a status byte on MISO for flow control), then UART TX at

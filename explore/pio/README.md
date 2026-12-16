@@ -44,11 +44,14 @@ taken or not, so a program's edges land on cycles you can count. The one excepti
 | 0 | `JMP` | `[11:9]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5-7 never |
 | 1 | `SET` | `[11:10]` dest, `[9:0]` value | dest 0 pins, 1 pin directions: value bits `[count-1:0]` go to pins `base .. base+count-1`, wrapping past pin 7, other pins unchanged; dest 2 X = value; 3 Y = value (X, Y are 16 bits) |
 | 2 | `PULL` | unused | OSR (32 bits) = next TX FIFO word; waits while the FIFO is empty |
-| 3 | `OUT` | `[11:9]` dest, `[5:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
+| 3 | `OUT` | `[11:9]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
 | 4-15 | reserved | | no-op (still 1 + delay clocks) |
 
 `JMP X--` (cond 2) loops X + 1 times. Long waits: two nested loops with an 8-bit delay reach about 16 million clocks
 (NEC IR's 9 ms leader is 540,000), e.g. the 3000-clock WS2812 reset in `test_long_wait_3000`.
+
+Fetch: the engine keeps the current instruction in a register, loaded from the program memory in the same clock
+the PC moves, so the memory read is off the execute path. Programs cannot see it: timing is unchanged.
 
 The executable specification is `test/pioasm.py` (`Engine`): every RTL test also runs the program on it and the pin
 traces must match clock for clock.
@@ -59,6 +62,7 @@ traces must match clock for clock.
 |---|---|---|---|---|
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
+| R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
 
 ## Programs
 

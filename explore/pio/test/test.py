@@ -318,3 +318,31 @@ async def test_uart_tx_flow_control(dut):
             await ClockCycles(dut.clk, 500)
     got = await rxt
     assert got == data, f"UART received {[hex(v) for v in got]}"
+
+
+@cocotb.test()
+async def test_out_to_counters(dut):
+    """OUT X/Y load loop counts from host data (16 bits, and 32 bits keeping the low 16): the host can set a bit time
+    or a repeat count without changing the program."""
+    host = await reset(dut)
+    prog = [
+        set_(PINDIRS, 0x01), pull(),
+        out(X, 16),                    # X = 5 (low half of the first word)
+        out(Y, 16),                    # Y = 2 (high half)
+        set_(PINS, 1, delay=1),        # 4: X+1 = 6 pulses
+        set_(PINS, 0, delay=1),
+        jmp(4, X_DEC),
+        set_(PINS, 0, delay=19),       # 7: gap of 20, then Y+1 = 3 more pulses
+        set_(PINS, 1, delay=2),        # 8
+        set_(PINS, 0, delay=2),
+        jmp(8, Y_DEC),
+        pull(), out(X, 32),            # 11: X = 0x0004 from 0xABCD0004 (32-bit count, encoded as 0)
+        set_(PINS, 0, delay=19),
+        set_(PINS, 1, delay=3),        # 14: 5 pulses of 4
+        set_(PINS, 0, delay=3),
+        jmp(14, X_DEC),
+        jmp(17),                       # 17: park
+    ]
+    tr = await run_and_compare(dut, host, prog, 400, fifo=[0x0002_0005, 0xABCD_0004])
+    highs = [n for lvl, n in widths(tr) if lvl == 1]
+    assert highs == [2] * 6 + [3] * 3 + [4] * 5, f"high runs {highs}"

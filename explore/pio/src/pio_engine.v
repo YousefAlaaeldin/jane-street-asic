@@ -12,9 +12,12 @@
  *   1 SET  operand [11:10] dest (0 pins, 1 pindirs, 2 X, 3 Y), [9:0] value
  *          pins/pindirs: value[count-1:0] goes to pins set_base .. +set_count-1 (wrapping at 8)
  *   2 PULL operand unused: OSR = next TX FIFO word; stalls while the FIFO is empty
- *   3 OUT  operand [11:9] dest (0 pins, 1 pindirs, 2 X, 3 Y, 4 null), [5:0] bit count (0 = 32)
+ *   3 OUT  operand [11:9] dest (0 pins, 1 pindirs, 2 X, 3 Y, 4 null), [4:0] bit count (0 = 32)
  *          shifts count bits out of the OSR (LSB end if shift_right, else MSB end); pins/pindirs use the OUT window
  *   4-15   reserved, executes as a no-op (still takes 1 + delay clocks)
+ *
+ * Fetch: the instruction register `instr` always holds imem[pc]; it is loaded with imem[pc_next] in the same clock
+ * that pc becomes pc_next, so the memory read is not on the execute path and programs see no extra clocks.
  */
 
 `default_nettype none
@@ -59,7 +62,7 @@ module pio_engine #(
   reg [31:0] osr;
   reg running;
 
-  wire [23:0] instr = imem[pc];
+  reg [23:0] instr;  // = imem[pc]
   wire [3:0] op = instr[23:20];
   wire [7:0] delay = instr[19:12];
   wire [11:0] arg = instr[11:0];
@@ -82,7 +85,7 @@ module pio_engine #(
   wire [15:0] set_w = window(set_base, set_count, arg[7:0]);
 
   // OUT: take n bits from the OSR.
-  wire [5:0] n = (arg[5:0] == 6'd0 || arg[5:0] > 6'd32) ? 6'd32 : arg[5:0];
+  wire [5:0] n = {arg[4:0] == 5'd0, arg[4:0]};
   wire [31:0] nmask = (n == 6'd32) ? 32'hFFFF_FFFF : ((32'd1 << n) - 32'd1);
   wire [31:0] out_bits = shift_right ? (osr & nmask) : ((osr >> (6'd32 - n)) & nmask);
   wire [31:0] osr_next = (n == 6'd32) ? 32'd0 : (shift_right ? (osr >> n) : (osr << n));
@@ -104,6 +107,11 @@ module pio_engine #(
   wire stall = (op == 4'd2) & tx_empty;
   assign tx_pop = exec & (op == 4'd2) & ~tx_empty;
 
+  wire [AW-1:0] pc_next = (!run || !running)           ? {AW{1'b0}} :
+                          (delay_cnt != 8'd0 || stall) ? pc :
+                          (op == 4'd0 && jmp_take)     ? arg[AW-1:0] : pc + 1'b1;
+  always @(posedge clk) instr <= imem[pc_next];
+
   always @(posedge clk) begin
     if (!rst_n) begin
       pc        <= {AW{1'b0}};
@@ -116,18 +124,16 @@ module pio_engine #(
       pins_oe   <= 8'd0;
     end else begin
       running <= run;
+      pc      <= pc_next;
       if (!run || !running) begin
         // Stopped, or the first clock after start: (re)start cleanly from PC 0.
-        pc        <= {AW{1'b0}};
         delay_cnt <= 8'd0;
       end else if (delay_cnt != 8'd0) begin
         delay_cnt <= delay_cnt - 1'b1;
       end else if (!stall) begin
         delay_cnt <= delay;
-        pc        <= pc + 1'b1;
         case (op)
           4'd0: begin  // JMP
-            if (jmp_take) pc <= arg[AW-1:0];
             if (arg[11:9] == 3'd2) x <= x - 1'b1;
             if (arg[11:9] == 3'd4) y <= y - 1'b1;
           end

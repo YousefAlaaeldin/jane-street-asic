@@ -35,7 +35,7 @@ def pull(delay: int = 0) -> int:
 def out(dest: int, bits: int, delay: int = 0) -> int:
     """Shift `bits` (1-32) out of the OSR to dest (PINS, PINDIRS, X, Y, NULL)."""
     assert 0 <= dest < 8 and 1 <= bits <= 32
-    return _word(OP_OUT, delay, (dest << 9) | (bits & 0x3F if bits < 32 else 0))
+    return _word(OP_OUT, delay, (dest << 9) | (bits & 0x1F))  # 32 is encoded as 0
 
 
 def nop(delay: int = 0, op: int = 15) -> int:
@@ -126,8 +126,7 @@ class Engine:
         elif op == OP_PULL:
             self.osr = self.fifo.pop(0)
         elif op == OP_OUT:
-            dest, n = arg >> 9, (arg & 0x3F) or 32
-            n = min(n, 32)
+            dest, n = arg >> 9, (arg & 0x1F) or 32
             m = (1 << n) - 1
             if self.shift_right:
                 bits, self.osr = self.osr & m, (self.osr >> n) & 0xFFFFFFFF
