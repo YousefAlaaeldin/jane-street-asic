@@ -17,6 +17,38 @@ Template:
 
 ---
 
+## R011 · 2026-12-16 04:33 · WORK · D1 pio (step 5 of 10)
+**Hypothesis:** If I write one SPI master program (SCK on side-set, MOSI by OUT, CS by SET, MISO by IN) whose mode is
+only its side-set values, then all four modes pass the bench `SpiSlave` with zero RTL change, at a half period as
+low as 3 clocks (the input latency measured in R010), in about 11 instructions, because R010 added exactly the
+primitives SPI was missing.
+**Did:** `explore/pio/test/test.py`: `spi_master_program(mode, half)` (11 instructions; pins 0 SCK, 1 MOSI, 2 CS,
+3 MISO; SET window over pins 0-2 so SET also sets their directions while side-set overrides SCK), `spi_run` helper
+(host writes bytes, `SpiSlave` serves one CS frame per byte, host reads the slave's bytes back through READ_FIFO),
+three tests: all 4 modes with exact SCK half periods; mode 3 at half period 9 and mode 0 at the minimum 3; negative
+tests. README programs table. No RTL change.
+**Measured:** explore/pio tests 15/15 -> 18/18. In every mode the slave receives A5 3C FF 00, the host reads back
+5A C3 00 FF, and all 32 active SCK levels last exactly 4 clocks. Negative tests (L7): a mode 0 program against a
+mode 1 slave is rejected by the slave with "MOSI changed on bit 0's sampling edge"; with half period 2 the slave
+still gets MOSI right, but the host reads MISO wrong, which confirms the 3-clock input budget from R010.
+Local synth unchanged (8729 cells, depth 46). `src/` tests 3/3.
+**Result:** worked. Designed protocols from programs alone: 2 (UART TX, SPI master in 4 modes). That meets the first
+half of D1's continue rule (UART TX and SPI from programs) at step 5 of 10; the held-out half (WS2812 or 1-Wire) is
+open. Three first-run failures, all in the test harness, none in the program: the slave saw the undriven pins (CS = 0)
+before the program drove CS high (same pattern as R008's UART idle level); the capture window was shorter than the
+host's FIFO write; cocotb fails a test on an exception in a background task, so the negative test needed the slave
+task to return its error as a value. One note for the write-up: the SPI mode lives entirely in four side-set bits,
+a clear way to explain the flexibility.
+**Lesson:** candidate C5: undriven pins read as 0 in simulation, and 0 is an active level for CS, START or a start bit,
+so every protocol test must wait for the program to drive the idle level before the bench model starts listening
+(R008 UART, R011 SPI). The real board needs the same thing, as pull-ups or a defined reset level.
+**Inbox:** none open.
+**Next:** R012 is a REVIEW (multiple of 6): judge D1 at its mid-point (2 designed protocols, depth 46 with no real
+slack figure, memory area C1, 8-bit delay vs program size), candidates C1-C5, how to get real timing for explore
+designs, and whether a short D2 comparison is still possible before Converge.
+
+---
+
 ## R010 · 2026-12-16 04:27 · WORK · D1 pio (step 4 of 10)
 **Hypothesis:** If I add side-set (1-2 pins driven by a field of every instruction), IN (pins, X, Y, zeros into a
 32-bit ISR, either direction), PUSH to a 4-deep RX FIFO the host reads with a new READ_FIFO command, and a 2-flop

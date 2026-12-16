@@ -66,5 +66,8 @@ bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with th
   set.** SPI was impossible with SET + OUT alone (SCK could not move without disturbing MOSI or CS); adding side-set
   later re-encoded every instruction. Also: yosys merges mutually exclusive variable shifters (IN and OUT) into one
   deep path, which supports C2.
+- **C5 (R011). Undriven pins read 0 in simulation, and 0 is an active level (CS, start bit, START).** Every protocol
+  test must wait for the program to drive the idle level before the bench model listens (R008 UART, R011 SPI); the
+  board needs pull-ups or a defined reset level for the same reason.
 - (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
   C6 -> L8.)

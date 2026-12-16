@@ -74,6 +74,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R011 | 18/18 | 8729 / 1400 | 46 | no RTL change: SPI master program, 4 modes, plus negative tests |
 | R010 | 15/15 | 8729 / 1400 | 46 | + side-set, IN, PUSH, 4 x 32 RX FIFO, host READ_FIFO, input synchroniser; yosys shares the OUT and IN shifters into one deep path |
 
 ## Programs
@@ -81,3 +82,4 @@ traces must match clock for clock.
 | Protocol | Instructions | Test | Notes |
 |---|---|---|---|
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 13 | `test_uart_tx_exact`, `test_uart_tx_flow_control` | each bit is 3 instructions because the delay field stops at 256 clocks |
+| SPI master, modes 0-3, MSB first, 8-bit frames | 11 | `test_spi_master_modes`, `test_spi_master_slower_clock`, `test_spi_master_negative` | SCK on side-set, MOSI by OUT, CS by SET, MISO by IN; the mode is only the side-set values; half period = a delay field, at least 3 clocks (input latency) |

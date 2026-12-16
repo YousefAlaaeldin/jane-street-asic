@@ -10,7 +10,7 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge
 
 from bench.protocols.pins import in_bit, out_bit
-from bench.protocols.spi import SpiMaster
+from bench.protocols.spi import SpiMaster, SpiSlave
 
 import pioasm as pa
 from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
@@ -487,3 +487,125 @@ async def test_input_latency_loopback(dut):
     lb.kill()
     assert eng.rx == [0b0011], f"model {eng.rx}"
     assert got == [0b0011], f"RTL saw the looped-back pin as {got[0]:#06b}, expected 0b0011 (3-clock latency)"
+
+
+# ---- R011: SPI master from a program ----
+
+def spi_master_program(mode: int, half: int, check: bool = True):
+    """SPI master, MSB first, one CS frame per 8-bit word. Pins: 0 SCK (side-set), 1 MOSI (OUT), 2 CS (SET window
+    covers pins 0-2 so SET can also set their directions), 3 MISO (IN). `half` clocks per SCK half period (>= 3: MISO
+    reaches IN 3 clocks after it changes). The host sends each byte in the low 8 bits of a TX word and reads the
+    received byte from the low 8 bits of an RX word. 11 instructions."""
+    assert mode in (0, 1, 2, 3) and half >= 2 and (half >= 3 or not check)
+    cpol, cpha = mode >> 1, mode & 1
+    idle, active = cpol, 1 - cpol
+    lead_side, trail_side = (idle, active) if cpha == 0 else (active, idle)
+    return [
+        set_(PINDIRS, 0b111, side=idle),
+        set_(PINS, 0b100, side=idle),            # 1: CS high, SCK idle
+        pull(side=idle),
+        out(NULL, 24, side=idle),                # keep the low byte at the top of the OSR
+        set_(X, 7, side=idle),
+        set_(PINS, 0b000, delay=half - 1, side=idle),   # CS low, setup time
+        # CPHA 0: MOSI changes while SCK is idle, the leading edge samples. CPHA 1: MOSI changes on the leading edge,
+        # the trailing edge samples. Either way IN runs on the sampling edge and reads MISO as it was before it.
+        out(PINS, 1, delay=half - 1, side=lead_side),   # 6
+        in_(SRC_PINS, 1, delay=half - 2, side=trail_side),
+        jmp(6, X_DEC, side=trail_side),
+        push(delay=half - 1, side=idle),          # SCK idle, hold before CS rises
+        jmp(1, side=idle),
+    ]
+
+
+async def spi_run(dut, mode, half, mosi_bytes, miso_bytes, slave_mode=None, check=True):
+    host = await reset(dut)
+    slave = SpiSlave(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
+                     in_bit(dut, "uio_in", 3), mode=mode if slave_mode is None else slave_mode)
+
+    async def serve():
+        # Undriven pins read 0 (CS low) until the program drives CS high: wait for that, as a board pull-up would.
+        while not ((int(dut.uio_oe.value) >> 2) & 1 and (int(dut.uio_out.value) >> 2) & 1):
+            await FallingEdge(dut.clk)
+        got = []
+        try:
+            for b in miso_bytes:
+                got += await slave.transaction([b], timeout_cycles=20_000)
+        except (AssertionError, TimeoutError) as e:  # returned, so a negative test can inspect it
+            return e
+        return got
+
+    await load(host, spi_master_program(mode, half, check), base=0, count=3, out_base=1, out_count=1, shift_right=False,
+               in_base=3, in_right=False, side_base=0, side_count=1)
+    srv = cocotb.start_soon(serve())
+    # Long enough for the start frame, the host's FIFO write (about 70 clocks per byte) and every SPI frame.
+    sck = cocotb.start_soon(capture(dut, 3000 + 30 * half * len(mosi_bytes)))
+    await start(host)
+    await host.transfer(pa.write_fifo(*mosi_bytes))
+    got_mosi = await srv
+    if isinstance(got_mosi, Exception):
+        raise got_mosi
+    tr = await sck
+    rx = []
+    for _ in range(200):
+        if len(rx) >= len(miso_bytes):
+            break
+        if (await status(host)) & 0x20:
+            rx += await read_words(host, 1)
+        else:
+            await ClockCycles(dut.clk, 50)
+    return got_mosi, rx, tr
+
+
+@cocotb.test()
+async def test_spi_master_modes(dut):
+    """SPI master in all 4 modes from programs only (same hardware, different side-set values): the benchmark SPI
+    slave receives the bytes, the host reads back the slave's bytes, and SCK half periods are exact."""
+    mosi = [0xA5, 0x3C, 0xFF, 0x00]
+    miso = [0x5A, 0xC3, 0x00, 0xFF]
+    for mode in (0, 1, 2, 3):
+        got_mosi, rx, tr = await spi_run(dut, mode, 4, mosi, miso)
+        assert got_mosi == mosi, f"mode {mode}: slave received {[hex(v) for v in got_mosi]}"
+        assert [w & 0xFF for w in rx] == miso and all(w >> 8 == 0 for w in rx), (
+            f"mode {mode}: host read {[hex(v) for v in rx]}")
+        # Inside each frame (CS low) every SCK level lasts exactly `half` clocks.
+        cpol = mode >> 1
+        runs, cur = [], None
+        first_idle = next(i for i, (o, oe) in enumerate(tr) if (oe >> 2) & 1 and (o >> 2) & 1)
+        for o, _ in tr[first_idle:]:  # before the program drives CS high, the undriven pins read 0
+            if (o >> 2) & 1:          # CS high: frame boundary
+                cur = None
+                continue
+            s = o & 1
+            if cur is not None and cur[0] == s:
+                cur[1] += 1
+            else:
+                cur = [s, 1]
+                runs.append(cur)
+        active = [n for s, n in runs if s != cpol]
+        assert len(active) == 8 * len(mosi) and all(n == 4 for n in active), f"mode {mode}: active SCK runs {active}"
+
+
+@cocotb.test()
+async def test_spi_master_slower_clock(dut):
+    """The same program at a different SCK rate is only a different delay field: half period 9 in mode 3, and the
+    minimum half period 3 in mode 0."""
+    for mode, half in ((3, 9), (0, 3)):
+        got_mosi, rx, _ = await spi_run(dut, mode, half, [0x81, 0x7E], [0x42, 0x99])
+        assert got_mosi == [0x81, 0x7E], f"mode {mode} half {half}: {got_mosi}"
+        assert [w & 0xFF for w in rx] == [0x42, 0x99], f"mode {mode} half {half}: {rx}"
+
+
+@cocotb.test()
+async def test_spi_master_negative(dut):
+    """The benchmark rejects wrong programs: a mode 0 program talking to a mode 1 slave fails, and a half period of 2
+    (below the 3-clock input latency) reads the slave's bytes wrong."""
+    try:
+        got_mosi, rx, _ = await spi_run(dut, 0, 4, [0xA5, 0x3C], [0x5A, 0xC3], slave_mode=1)
+        ok = got_mosi == [0xA5, 0x3C] and [w & 0xFF for w in rx] == [0x5A, 0xC3]
+    except (AssertionError, TimeoutError) as e:
+        ok = False
+        dut._log.info(f"mode mismatch rejected: {e}")
+    assert not ok, "a mode 0 program passed against a mode 1 slave"
+    got_mosi, rx, _ = await spi_run(dut, 0, 2, [0xA5, 0x3C], [0x5A, 0xC3], check=False)
+    assert got_mosi == [0xA5, 0x3C], "MOSI does not depend on input latency"
+    assert [w & 0xFF for w in rx] != [0x5A, 0xC3], f"half period 2 read MISO correctly: {rx}"
