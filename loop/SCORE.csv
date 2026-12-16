@@ -9,3 +9,4 @@ R005,2026-12-16,f20d340,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds run 495865
 R005,2026-12-16,f20d340,B0,bench,22,22,,,,,,,,,,WS2812 chain/driver models (second held-out model); bench self-tests
 R006,2026-12-16,e336186,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,"gds run 49648329417 (77 min, no RTL change since R003; build time noise)"
 R007,2026-12-16,70d47e3,D1,explore/pio,6,6,,,4600,930,,,,,,"first engine: host SPI loader, JMP/SET, 32x24 imem in flops; ltp depth 26 (D0 11); 4/4 RTL mutations caught"
+R008,2026-12-16,d1b98ec,D1,explore/pio,10,10,1,,7022,1158,,,,,,"OSR, PULL/OUT, 4x32 TX FIFO, status on MISO; UART TX program 13 instr; ltp depth 54 (was 26); 4/4 mutations caught"

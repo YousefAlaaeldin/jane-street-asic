@@ -17,6 +17,42 @@ Template:
 
 ---
 
+## R008 · 2026-12-16 04:20 · WORK · D1 pio (step 2 of 10)
+**Hypothesis:** If I add a 32-bit output shift register with OUT (pins, pin directions, X, Y, null; 1-32 bits;
+LSB- or MSB-first) and PULL from a 4-deep host TX FIFO (with a status byte on MISO for flow control), then UART TX at
+115200 runs from a program alone, matches the reference model clock for clock and is decoded by the bench
+`UartSink`, for about +1.5k local cells, because UART TX is "shift + drive + wait" and nothing else.
+**Did:** `explore/pio/src/pio_engine.v`: OSR, PULL (stalls on an empty FIFO; the only non-fixed-time instruction),
+OUT with its own pin window (OUTCFG) and shift direction (SHIFTCFG). `src/host_spi.v`: command 0x03 WRITE_FIFO
+(4 bytes per word), status byte latched at CS fall and shifted out on MISO during the first byte. `src/project.v`:
+4 x 32 TX FIFO (drops words while full), registers 2 OUTCFG and 3 SHIFTCFG, status (full, empty, level, running).
+`test/pioasm.py`: `pull`, `out`, `write_fifo`, model with FIFO, OSR and OUT window. `test/test.py`: 4 new tests
+(status and FIFO full/drop, OUT shift directions, UART TX exact against model + `UartSink` + bit widths, UART TX
+with host flow control over 12 bytes). README: host commands, registers, ISA, measurements, a programs table.
+**Measured:** explore/pio tests 6/6 -> 10/10. UART TX program: 13 instructions; 4 bytes (0x55, 0x00, 0xFF, 0xA3) match
+the model on all 20,940 clocks and every bit run is a multiple of 521 clocks; 12 bytes with host polling arrive in
+order. Mutation check (L7, reverted): shift direction ignored -> shift test fails; PULL never stalls -> 3 tests
+fail; status full/empty swapped -> 2 fail; FIFO accepts a push while full -> FIFO test fails (4/4 caught). Local
+synth: 4600 -> 7022 cells, 930 -> 1158 flip-flops. Logic depth (ltp): 26 -> 54. `src/` tests 3/3.
+**Result:** partial. Function worked: the first designed protocol (UART TX) runs from a program alone. Three
+first-run failures were all test-side (a nibble trace starting with the pins' initial 0; the UART sink reading the
+undriven pin as a start bit before the program set the idle level; the 3-clock idle before the first start bit in a
+width check), each fixed in the test, none by loosening the hardware check. Two costs showed up: (1) logic depth
+doubled to 54 levels, almost surely the variable 32-bit OUT shifter and its mask feeding the pin window in the same
+clock as the instruction read; at D0's ratio (11 levels -> 5.2 ns used) 54 levels could exceed 16.6 ns, which is the
+D1 "park" condition if it holds, so the next step measures and fixes it before adding features; (2) the 8-bit delay
+makes each 521-clock UART bit 3 instructions (13 for 8N1, 40 % of the 32-word memory), so a wider delay or a per-engine
+clock divider is worth testing against program size.
+**Lesson:** candidate C2: keep the instruction-read-to-pin path free of wide variable shifters: one OUT with a
+1-32-bit barrel shift and a pin window doubled the logic depth (26 -> 54). Shift by a fixed 1 per clock or limit the
+pin-bound part to 8 bits.
+**Inbox:** none open.
+**Next:** D1 step 3: cut the logic depth (find the path with yosys, then e.g. restrict OUT-to-pins to 8 bits, or
+register the decoded instruction with a fixed one-clock fetch so timing stays deterministic), aiming at <= 30 levels
+with the tests unchanged; then SPI master.
+
+---
+
 ## R007 · 2026-12-16 04:30 · WORK · D1 pio (step 1 of 10)
 **Hypothesis:** If I build one engine with a 32-instruction register-file program memory loaded through a host SPI
 port, and only SET (pins, pin directions, X, Y), JMP (always, X/Y zero, X--/Y--) and a delay field, then programs

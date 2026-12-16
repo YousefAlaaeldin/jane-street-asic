@@ -57,5 +57,7 @@ bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with th
 - **C1 (R007). Program memory in flip-flops dominates an engine's area.** 768 of the first engine's 930 flip-flops
   are its 32 x 24-bit program memory (about 10 % of the core estimated); L4's "area is free" holds for logic, not for
   memory. Share program memory between engines, narrow the word, or test an SRAM macro before multiplying engines.
+- **C2 (R008). Keep the instruction-read-to-pin path free of wide variable shifters.** Adding OUT (1-32-bit barrel
+  shift plus a pin window, same clock as the instruction read) doubled logic depth from 26 to 54 levels.
 - (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
   C6 -> L8.)

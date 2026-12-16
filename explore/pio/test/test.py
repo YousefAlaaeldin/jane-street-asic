@@ -13,7 +13,8 @@ from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster
 
 import pioasm as pa
-from pioasm import jmp, set_, nop, PINS, PINDIRS, X, Y, X_DEC, Y_DEC, X_ZERO, Y_ZERO
+from pioasm import jmp, set_, nop, pull, out, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
+from bench.protocols.uart import UartSink
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -36,10 +37,16 @@ def pins(dut):
     return int(dut.uio_out.value), int(dut.uio_oe.value)
 
 
-async def load(host, program, base=0, count=8):
+async def load(host, program, base=0, count=8, out_base=0, out_count=8, shift_right=True, fifo=()):
     await host.transfer(pa.write_reg(0, 0))  # stop
     await host.transfer(pa.write_imem(program))
-    await host.transfer(pa.write_reg(1, pa.setcfg(base, count)))
+    await host.transfer(pa.write_reg(1, pa.setcfg(base, count), pa.setcfg(out_base, out_count), int(shift_right)))
+    if fifo:
+        await host.transfer(pa.write_fifo(*fifo))
+
+
+async def status(host):
+    return (await host.transfer([0x00]))[0]
 
 
 async def start(host):
@@ -58,18 +65,18 @@ def first_change(trace):
     return next(i for i, t in enumerate(trace) if t != trace[0])
 
 
-async def run_and_compare(dut, host, program, cycles, base=0, count=8):
+async def run_and_compare(dut, host, program, cycles, base=0, count=8, **cfg):
     """Load and start `program`, capture `cycles` clocks of pins, check them against the reference model.
 
     The capture starts before the run bit is written; RTL and model are aligned on their first pin change, so every
     program must change a pin with its first instruction.
     """
-    await load(host, program, base, count)
+    await load(host, program, base, count, **cfg)
     before = pins(dut)
     cap = cocotb.start_soon(capture(dut, cycles + 200))
     await start(host)
     rtl = await cap
-    eng = pa.Engine(program, base, count)
+    eng = pa.Engine(program, base, count, **cfg)
     eng.pins_out, eng.pins_oe = before
     ref = [before] + eng.trace(cycles + 200)
     r0, m0 = first_change(rtl), first_change(ref)
@@ -195,3 +202,119 @@ async def test_stop_reload_restart(dut):
     tr = await run_and_compare(dut, host, prog_b, 200)
     assert {out & 0xF for out, _ in tr[1:]} == {0x5, 0xA}
     assert all(oe == 0x0F for _, oe in tr)
+
+
+# ---- R008: OUT / PULL / TX FIFO / status ----
+
+@cocotb.test()
+async def test_status_and_fifo_full(dut):
+    """Status byte on MISO tracks the TX FIFO level; a 5th word while full is dropped."""
+    host = await reset(dut)
+    assert await status(host) == 0x02, "after reset: empty, level 0, stopped"
+    await host.transfer(pa.write_fifo(0x11, 0x22))
+    assert await status(host) == (2 << 2), "level 2"
+    await host.transfer(pa.write_fifo(0x33, 0x44, 0x55))
+    assert await status(host) == (4 << 2) | 0x01, "level 4 and full"
+    prog = [set_(PINDIRS, 0xFF), pull(), out(PINS, 8, delay=9), jmp(1)]
+    await load(host, prog)
+    cap = cocotb.start_soon(capture(dut, 400))
+    await start(host)
+    tr = await cap
+    seq = []
+    for o, _ in tr:
+        if not seq or seq[-1] != o:
+            seq.append(o)
+    assert seq == [0, 0x11, 0x22, 0x33, 0x44], f"pin values {[hex(v) for v in seq]} (0x55 must be dropped)"
+    assert await status(host) == 0x80 | 0x02, "empty again, engine running"
+
+
+@cocotb.test()
+async def test_out_shift_directions(dut):
+    """OUT takes bits from the LSB end when shifting right and from the MSB end when shifting left."""
+    host = await reset(dut)
+    prog = [set_(PINDIRS, 0x0F), set_(PINS, 0), pull(), set_(X, 7),
+            out(PINS, 4, delay=4),          # 4
+            jmp(4, X_DEC),
+            out(NULL, 32), jmp(7)]          # 7: park
+    word = 0x12345678
+    for right, expect in ((True, [8, 7, 6, 5, 4, 3, 2, 1]), (False, [1, 2, 3, 4, 5, 6, 7, 8])):
+        tr = await run_and_compare(dut, host, prog, 120, out_count=4, shift_right=right, fifo=[word])
+        seq = []
+        for o, _ in tr:
+            if not seq or seq[-1] != (o & 0xF):
+                seq.append(o & 0xF)
+        seq = [v for v in seq if v]  # drop the pins' starting value (0 after SET PINS 0); no expected nibble is 0
+        assert seq == expect, f"shift_right={right}: nibbles {seq}"
+        await host.transfer(pa.write_reg(0, 0))
+
+
+def uart_tx_program(cpb: int = 521):
+    """8N1 UART TX on pin 0, LSB first, `cpb` clocks per bit (521 at 115200 baud and 60 MHz). 13 instructions."""
+    a, b = 256, 256
+    rest = cpb - a - b          # clocks left for the third instruction of each bit
+    assert 1 <= rest <= 256
+    return [
+        set_(PINDIRS, 1),
+        set_(PINS, 1),                      # idle high
+        pull(),                             # 2: wait for a byte
+        set_(X, 7),
+        set_(PINS, 0, delay=a - 1),         # start bit
+        nop(delay=b - 1),
+        nop(delay=rest - 1),
+        out(PINS, 1, delay=a - 1),          # 7: data bits, LSB first
+        nop(delay=b - 1),
+        jmp(7, X_DEC, delay=rest - 1),
+        set_(PINS, 1, delay=a - 1),         # stop bit; PULL + SET X complete it
+        nop(delay=b - 1),
+        jmp(2, delay=rest - 3),
+    ]
+
+
+@cocotb.test()
+async def test_uart_tx_exact(dut):
+    """UART TX from a program: 4 bytes match the reference model clock for clock, every bit is 521 clocks, and the
+    benchmark UART model decodes them."""
+    host = await reset(dut)
+    data = [0x55, 0x00, 0xFF, 0xA3]
+    sink = UartSink(dut.clk, out_bit(dut, "uio_out", 0), 521)
+
+    async def rx():
+        while not out_bit(dut, "uio_out", 0)():  # the pin reads 0 until the program drives the idle level
+            await FallingEdge(dut.clk)
+        return [await sink.receive(timeout_cycles=30_000) for _ in data]
+
+    rxt = cocotb.start_soon(rx())
+    tr = await run_and_compare(dut, host, uart_tx_program(), 4 * 10 * 521 + 100, out_count=1, fifo=data)
+    got = await rxt
+    assert got == data, f"UART received {[hex(v) for v in got]}"
+    # Every bit time is a multiple of 521 clocks (runs of equal bits merge); skip the pin-direction clock, the short
+    # idle before the first start bit, and the idle tail.
+    w = widths(tr)
+    assert w[1] == (1, 3), f"idle before the first start bit {w[1]}"
+    w = w[2:-1]
+    assert all(n % 521 == 0 for _, n in w), f"bit runs {w}"
+
+
+@cocotb.test()
+async def test_uart_tx_flow_control(dut):
+    """The host keeps the 4-word FIFO topped up by polling status; 12 bytes arrive in order with no gaps lost."""
+    host = await reset(dut)
+    data = [(i * 37 + 11) & 0xFF for i in range(12)]
+    await load(host, uart_tx_program(), out_count=1)
+    sink = UartSink(dut.clk, out_bit(dut, "uio_out", 0), 521)
+
+    async def rx():
+        while not out_bit(dut, "uio_out", 0)():  # the pin reads 0 until the program drives the idle level
+            await FallingEdge(dut.clk)
+        return [await sink.receive(timeout_cycles=60_000) for _ in data]
+
+    rxt = cocotb.start_soon(rx())
+    await start(host)
+    pending = list(data)
+    while pending:
+        if not (await status(host)) & 0x01:
+            await host.transfer(pa.write_fifo(pending.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 500)
+    got = await rxt
+    assert got == data, f"UART received {[hex(v) for v in got]}"

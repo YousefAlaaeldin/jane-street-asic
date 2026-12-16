@@ -9,7 +9,10 @@
  * Frame = one CS-low period. Byte 0 is a command:
  *   0x01 WRITE_IMEM  addr, then 3 bytes per 24-bit word (big-endian); the address auto-increments per word.
  *   0x02 WRITE_REG   index, then 1 byte per register; the index auto-increments per byte.
- * Unknown commands are ignored until CS rises. MISO is driven 0 for now.
+ *   0x03 WRITE_FIFO  4 bytes per 32-bit word (big-endian), each word pushed into the TX FIFO.
+ * Unknown commands are ignored until CS rises.
+ * MISO: the status byte, latched when CS falls, is shifted out MSB first during the first byte of every frame
+ * (changed after each falling SCK edge, so the host samples it on the rising edge as usual); then 0.
  */
 
 `default_nettype none
@@ -30,7 +33,12 @@ module host_spi #(
     // register write port
     output reg           reg_we,
     output reg  [7:0]    reg_waddr,
-    output reg  [7:0]    reg_wdata
+    output reg  [7:0]    reg_wdata,
+    // TX FIFO write port
+    output reg           fifo_we,
+    output reg  [31:0]   fifo_wdata,
+    // status byte returned on MISO
+    input  wire [7:0]    status
 );
 
   reg [2:0] sck_s, cs_s;
@@ -47,16 +55,20 @@ module host_spi #(
     end
   end
   wire sck_rise = sck_s[1] & ~sck_s[2];
+  wire sck_fall = ~sck_s[1] & sck_s[2];
+  wire cs_fall  = ~cs_s[1] & cs_s[2];
   wire cs_act   = ~cs_s[1];
   // mosi_s[1] is aligned with sck_s[1]: the MOSI value the host held at its SCK rising edge.
 
-  localparam S_CMD = 3'd0, S_IADDR = 3'd1, S_IDATA = 3'd2, S_RADDR = 3'd3, S_RDATA = 3'd4, S_IGNORE = 3'd5;
+  localparam S_CMD = 3'd0, S_IADDR = 3'd1, S_IDATA = 3'd2, S_RADDR = 3'd3, S_RDATA = 3'd4, S_IGNORE = 3'd5,
+             S_FDATA = 3'd6;
 
   reg [2:0] state;
   reg [2:0] bitcnt;
   reg [6:0] shreg;
-  reg [1:0] bytecnt;  // byte within a 24-bit word
-  reg [15:0] wordhi;
+  reg [1:0] bytecnt;  // byte within a 24- or 32-bit word
+  reg [23:0] wordhi;
+  reg [7:0] miso_sh;
   wire [7:0] byte_in = {shreg, mosi_s[1]};
   wire byte_done = cs_act & sck_rise & (bitcnt == 3'd7);
 
@@ -73,7 +85,13 @@ module host_spi #(
       reg_we     <= 1'b0;
       reg_waddr  <= 8'd0;
       reg_wdata  <= 8'd0;
+      fifo_we    <= 1'b0;
+      fifo_wdata <= 32'd0;
+      miso_sh    <= 8'd0;
     end else begin
+      fifo_we <= 1'b0;
+      if (cs_fall) miso_sh <= status;
+      else if (cs_act & sck_fall) miso_sh <= {miso_sh[6:0], 1'b0};
       // Advance the write addresses one clock after a write.
       if (imem_we) imem_waddr <= imem_waddr + 1'b1;
       if (reg_we) reg_waddr <= reg_waddr + 1'b1;
@@ -89,7 +107,11 @@ module host_spi #(
       end
       if (byte_done) begin
         case (state)
-          S_CMD:    state <= (byte_in == 8'h01) ? S_IADDR : (byte_in == 8'h02) ? S_RADDR : S_IGNORE;
+          S_CMD: begin
+            bytecnt <= 2'd0;
+            state   <= (byte_in == 8'h01) ? S_IADDR : (byte_in == 8'h02) ? S_RADDR :
+                       (byte_in == 8'h03) ? S_FDATA : S_IGNORE;
+          end
           S_IADDR: begin
             imem_waddr <= byte_in[AW-1:0];
             bytecnt    <= 2'd0;
@@ -97,13 +119,22 @@ module host_spi #(
           end
           S_IDATA: begin
             if (bytecnt == 2'd2) begin
-              imem_wdata <= {wordhi, byte_in};
+              imem_wdata <= {wordhi[15:0], byte_in};
               imem_we    <= 1'b1;
               bytecnt    <= 2'd0;
             end else begin
-              wordhi  <= {wordhi[7:0], byte_in};
+              wordhi  <= {wordhi[15:0], byte_in};
               bytecnt <= bytecnt + 1'b1;
             end
+          end
+          S_FDATA: begin
+            if (bytecnt == 2'd3) begin
+              fifo_wdata <= {wordhi, byte_in};
+              fifo_we    <= 1'b1;
+            end else begin
+              wordhi <= {wordhi[15:0], byte_in};
+            end
+            bytecnt <= bytecnt + 1'b1;
           end
           S_RADDR: begin
             reg_waddr <= byte_in;
@@ -119,6 +150,6 @@ module host_spi #(
     end
   end
 
-  assign miso = 1'b0;
+  assign miso = miso_sh[7];
 
 endmodule
