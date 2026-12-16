@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R039 · 2026-12-16 09:26 · WORK · B2 held-out breadth campaign (step 3 of 8, D1 Manchester at full rate)
+**Hypothesis:** If D1's Manchester receiver gives its byte boundary its own delay, 3 shorter, and jumps straight to
+the sample (as D2's does), then D1 decodes down to about 10 clocks per bit like D2, showing that R037's limit of 28
+was the program and not the ISA.
+**Did:** `explore/pio/test/test.py`: `manchester_rx_program(cpb, compensate=False)`; with `compensate=True` the tail
+is IN zeros, PUSH, SET X 7 with delay d - 3, JMP to the sample (15 instructions). The default program and R037's two
+tests are unchanged (their simulated times are identical to R037's). New `test_manchester_rx_compensated`. README,
+FUNDAMENTALS and comparison tables. No RTL change.
+**Measured:** explore/pio tests 40/40 -> 41/41. Compensated: 120 clocks per bit equal to the model; 20 and 10 clocks
+per bit (model and RTL) with senders exact, 3 % slow and 3 % fast; senders 40 % slow or 30 % fast still fail (L7).
+Mutation (reverted): the boundary delay back to 4 clocks late fails at 10 clocks per bit (the last byte of a frame
+decodes 0x00 for 0x01). `git diff e1c89ef -- explore/pio/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked as predicted: D1 and D2 both reach 6 Mbit/s Manchester from software, so on receiving with clock
+recovery the two ISAs are equal in speed and nearly equal in size (15 and 15; D1 right-justifies the byte, D2's host
+shifts it). The comparison table now records ISAs, not my first drafts.
+**Lesson:** none new (the boundary path of a per-byte loop is the one most easily left uncompensated; noted in the
+README rather than as a lesson, one instance).
+**Inbox:** none open (checked this step).
+**Next:** R040 (B2 step 4): a Manchester transmitter on D1 against `ManchesterSink` (D1: side-set or SET per half bit,
+OUT for the data bit), then R041 on D2.
+
+---
+
 ## R038 · 2026-12-16 09:21 · WORK · B2 held-out breadth campaign (step 2 of 8, Manchester receiver on D2)
 **Hypothesis:** If I port D1's Manchester method to D2 (WAIT / BRA-on-pin poll for the mid-bit edge, DELAY to the
 3/4-bit point, SHIFT from the pin), then D1's tests pass with no RTL change in about 15 instructions; I expected a

@@ -1627,15 +1627,21 @@ async def test_ps2_heldout_negative(dut):
 
 # ---- R037 (B2): held-out Manchester receiver (ISA frozen at e1c89ef; no RTL change) ----
 
-def manchester_rx_program(cpb: int):
+def manchester_rx_program(cpb: int, compensate: bool = False):
     """Manchester receiver (IEEE 802.3: 1 = rising edge at mid-bit) on input pin 0, full clock rate, `cpb` clocks per
     bit. Syncs on the start bit's mid-bit rise, then for every bit: waits to 3/4 of a bit after the last mid-bit edge
     (the next bit's first half), and if the line is high there the bit is a 0: WAIT for the falling mid-bit edge; if
     low, the bit is a 1 or the frame has ended: poll for the rise (JMP PIN, 2 clocks a poll) for half a bit, else back
     to waiting for a frame. Every mid-bit edge re-times the next sample, so the sender's clock is recovered from the
-    data. IN reads the level just after the edge: the bit. One RX word per byte. 14 instructions."""
+    data. IN reads the level just after the edge: the bit. One RX word per byte. 14 instructions.
+
+    `compensate` (R039): the byte boundary (IN zeros, PUSH, then SET X) gets its own delay, 3 shorter, and jumps
+    straight to the sample, so the boundary's sample lands where the others do; 15 instructions. Without it the
+    boundary sample is 4 clocks late, which limits the rate to 28 clocks per bit (R037)."""
     d = (3 * cpb) // 4 - 4
-    assert 0 <= d < 256 and cpb // 4 < 256
+    assert 0 <= d < 256 and cpb // 4 < 256 and (not compensate or d >= 3)
+    tail = ([in_(SRC_ZEROS, 24), push(), set_(X, 7, delay=d - 3), jmp(3)] if compensate else
+            [in_(SRC_ZEROS, 24), push(), jmp(1)])
     return [
         wait(1, 0),                # 0: the start bit's mid-bit rise
         set_(X, 7),                # 1: 8 bits per byte
@@ -1648,9 +1654,7 @@ def manchester_rx_program(cpb: int):
         wait(0, 0),                # 8: the falling mid-bit edge of a 0
         in_(SRC_PINS, 1),          # 9: the second half is the bit
         jmp(2, X_DEC),
-        in_(SRC_ZEROS, 24),        # 11: right-justify the byte
-        push(),
-        jmp(1),                    # 13
+        *tail,                     # 11: right-justify the byte, push it, start the next
     ]
 
 
@@ -1663,9 +1667,9 @@ def manchester_line(frames, cpb, idle_bits=3, lead=200):
     return line + [0] * (2 * cpb)
 
 
-def manchester_rx_model(frames, cpb):
+def manchester_rx_model(frames, cpb, compensate=False):
     line = manchester_line(frames, cpb)
-    eng = pa.Engine(manchester_rx_program(cpb), in_base=0, jmp_pin=0, in_right=True,
+    eng = pa.Engine(manchester_rx_program(cpb, compensate), in_base=0, jmp_pin=0, in_right=True,
                     pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 0)
     got = []
     for _ in range(len(line)):
@@ -1675,10 +1679,10 @@ def manchester_rx_model(frames, cpb):
     return got
 
 
-async def manchester_rx_run(dut, frames, cpb, cpb_src=None, **src_kw):
+async def manchester_rx_run(dut, frames, cpb, cpb_src=None, compensate=False, **src_kw):
     host = await reset(dut)
     src = ManchesterSource(dut.clk, in_bit(dut, "uio_in", 0), cpb_src or cpb, **src_kw)
-    await load(host, manchester_rx_program(cpb), in_base=0, jmp_pin=0, in_right=True)
+    await load(host, manchester_rx_program(cpb, compensate), in_base=0, jmp_pin=0, in_right=True)
     await start(host)
     await ClockCycles(dut.clk, 50)
     got = []
@@ -1717,4 +1721,22 @@ async def test_manchester_rx_heldout_limits_and_negative(dut):
     assert await manchester_rx_run(dut, MAN_FRAMES, 20) != flat, "20 clocks per bit still works: the limit is wrong"
     for cpb_src in (168, 84):
         got = await manchester_rx_run(dut, MAN_FRAMES, 120, cpb_src=cpb_src)
+        assert got != flat, f"a sender at {cpb_src} clocks per bit was decoded exactly: the check is too loose"
+
+
+@cocotb.test()
+async def test_manchester_rx_compensated(dut):
+    """R039: with the byte boundary compensated (15 instructions) D1 decodes the same frames at 120 clocks per bit
+    (equal to the model), and down to 10 clocks per bit (6 Mbit/s, the shortest the program encodes, like D2's) with
+    senders 3 % either side, where the uncompensated program stops at 28."""
+    flat = [b for f in MAN_FRAMES for b in f]
+    assert manchester_rx_model(MAN_FRAMES, 120, compensate=True) == flat
+    assert await manchester_rx_run(dut, MAN_FRAMES, 120, compensate=True) == flat
+    for cpb in (20, 10):
+        assert manchester_rx_model(MAN_FRAMES, cpb, compensate=True) == flat
+        for cpb_src in (cpb, cpb * 1.03, cpb * 0.97):
+            got = await manchester_rx_run(dut, MAN_FRAMES, cpb, cpb_src=cpb_src, compensate=True)
+            assert got == flat, f"{cpb} clocks per bit, sender at {cpb_src}: {[hex(b) for b in got]}"
+    for cpb_src in (168, 84):
+        got = await manchester_rx_run(dut, MAN_FRAMES, 120, cpb_src=cpb_src, compensate=True)
         assert got != flat, f"a sender at {cpb_src} clocks per bit was decoded exactly: the check is too loose"
