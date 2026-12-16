@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R044 · 2026-12-17 00:18 · FIX · CI: gds red on main (PDK download timeout)
+**Hypothesis:** If the two red gds runs on `main` (49819755351 for R043, 49819863378 for Yousef's notes commit) failed
+in the infrastructure, then `src/` still passes locally and a push with `src/` unchanged rebuilds `main` green, because
+`src/` has not changed since 9d90ba4, which built green many times.
+**Did:** Read the failed logs: both stop in "Build GDS" after about 2 minutes, at librelane's PDK fetch
+(`ciel fetch` of IHP PDK e73adb4, "not found locally"), with `httpx2.ReadTimeout: The read operation timed out`, then
+"harden failed"; the lint step only fails because the harden step left no log. Both started within 30 s of each other
+(14:27 UTC). New `loop/ci_failure.py <run-id>`: classifies a failed run as infrastructure (PDK/network timeouts,
+Pages deploys, runner disk or shutdown) or design (`%Error`, DRC/LVS, timing, precheck). LESSONS candidate C17.
+This push is the rebuild. No RTL change.
+**Measured:** `src/` tests 3/3 locally. Classifier: both new failures -> infrastructure (exit 0); the two older gds
+failures (R022 49692284490, R026 49692991518), which I checked by hand, were GitHub Pages deploy timeouts in the viewer
+job -> infrastructure after adding that signature; synthetic logs with `%Error` -> design, with nothing -> unknown.
+gds_explore: `explore/pru` built (gds and precheck pass, run 49819895941, metrics not read yet: CI is red, so rule 3
+holds them for the next step); `explore/pio` is on attempt 2 (re-run at 20:17 UTC, not by this session).
+**Result:** root cause is a transient PDK download timeout, not the design; the fix is this push's rebuild. Green is
+confirmed by the next step, which reads this push's gds run.
+**Lesson:** candidate C17 (check the failed log before touching `src/`; every gds failure so far was infrastructure).
+**Inbox:** one open item (gds_explore is ready: use real slack for D1 and D2). Held by GUARDRAILS rule 3 until `main`
+is green; handled in the next step.
+**Next:** when this push's gds run passes: INBOX step: read `explore/pru` (and `explore/pio` when done) with
+`loop/ci_metrics.py`, record them, put real timing in the D1 vs D2 table.
+
+---
+
 ## R043 · 2026-12-16 16:39 · WORK · B2 held-out breadth campaign (step 6 of 13, compact D1 Manchester transmitter)
 **Hypothesis:** If the host sends every Manchester bit as two half bits (not-bit, bit) and D1 only serialises them
 (one `OUT PINS, 1` with its delay per half bit), then the transmitter shrinks from 29 to about 9 instructions and
