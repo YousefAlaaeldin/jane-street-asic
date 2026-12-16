@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R025 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R026 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **D2 pru**, budget used (R025), ISA frozen at `11653de`: UART TX, SPI master, held-out WS2812 and 1-Wire from programs; 15/15 tests; area about 78 % of D1, depth 66 (D1: 46). Next: a review to close the D1/D2 comparison. **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
+| Working on | **B1 comparison campaign** from R027: receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). | **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812 and NEC IR; self-tests 25/25 |
@@ -13,15 +13,15 @@
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R026 (review): D2 closed with exit criteria met; B1 campaign set up for the rest of Explore; lesson L18.
 - R025 (work, D2): 1-Wire held-out on the frozen D2 ISA (28 of 32 instructions); on-chip CRC does not fit beside it.
-- R024 (review): D1 vs D2 table written (FUNDAMENTALS, below); D2 continues to its last step; lesson L17.
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
 
 ## Next up
-1. Review (D2's budget is used): close the D1/D2 comparison for Yousef's Converge choice on 2027-01-01; optional
-   what-ifs (standalone CRC-8 program on D2, D2 with 64 instructions).
-2. Then, depending on the review: receive-side protocols (UART RX, SPI slave) on the leading design.
+1. R027: UART RX from a program on D1, then D2 (frozen ISAs). Then SPI slave on both.
+2. Next review (R030): add one held-out model (DMX512, PS/2, SWD, JTAG or Manchester) and try it on both designs.
+3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
 | | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |

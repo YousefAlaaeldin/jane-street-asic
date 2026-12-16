@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R026 · 2026-12-16 05:28 · REVIEW · D2 pru (budget used) -> B1 comparison campaign
+**Hypothesis:** If I judge D2 against the exit criteria written in R018, then both directions are closed on evidence
+and the rest of Explore (15 days) can go to the biggest gap in the D1/D2 table instead of a third architecture.
+**Did:** Read R019-R025. `DIRECTIONS.md`: D2 status "explored: exit criteria met, kept as a Converge candidate" with
+the R026 judgement; new B1 comparison campaign (receive-side protocols and new held-out models on both frozen designs,
+no RTL change, 8 steps, done by 2026-12-31). `LESSONS.md`: C9 -> L18. `STATUS.md`: plan. No RTL or benchmark change
+(the held-out model for this review is deferred to the next one, to keep this session's last step small).
+**Measured:** nothing new; R019-R025's numbers (comparison table in FUNDAMENTALS and STATUS).
+**Result:** both directions met their exit criteria and stay candidates; D1 leads on program size, edge speed and
+held-out count per instruction, D2 on area; neither has real timing. Why B1 and not D3/D4: the table cannot yet say
+anything about receiving (clock recovery, an external clock), and the bench already has those models; D3 (timing
+table) is weaker at decisions than both by its own hypothesis, D4 (assists) needs a promoted base first, and D5 is a
+long shot. Which design to promote stays Yousef's choice (rule 14), with Converge starting 2027-01-01.
+**Lesson:** C9 promoted to L18.
+**Inbox:** none open (checked this step).
+**Next:** R027 (B1 step 1): UART RX at 115200 from a program on D1's frozen ISA (WAIT for the start edge, delay to
+mid-bit, IN per bit, PUSH), against `bench.protocols.uart.UartSource`, then the same on D2.
+
+---
+
 ## R025 · 2026-12-16 05:26 · WORK · D2 pru (step 6 of 6, second D2 held-out)
 **Hypothesis:** If I write a 1-Wire master for the frozen D2 ISA with CRC-8 checked on the chip, then D2 shows the
 advantage its hypothesis claims (data-dependent work on the chip that D1 leaves to the host). Planning the program

@@ -100,7 +100,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   measured options on 2027-01-01 rather than one (GUARDRAILS rule 14: the choice is his).
 
 ## D2 pru: one small deterministic core with I/O instructions
-- **Status:** **active from R019** (timeboxed comparison, decided in the R018 review).
+- **Status:** **explored (R026): exit criteria met, kept as a Converge candidate.** Budget used (6 steps, R019-R025).
 - **Hypothesis:** a small single-issue core (about 8 registers of 16 bits, add/sub/and/or/xor/shift, compare-and-
   branch, load immediate, pin read/write/direction registers, wait-for-pin, a delay or cycle counter, and the same
   host FIFOs) runs UART TX, SPI master and the two held-out protocols from programs of similar size to D1's, at
@@ -122,9 +122,26 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   claimed advantage. So far D2 is about 78 % of D1's local area, 20 levels deeper (generic gates), and needs 1.1-2.4x
   D1's instructions (UART 14/13, SPI 20/11, WS2812 22/9); WS2812 passed as held-out. Not stalled: every step added a
   protocol or the ISA. The comparison table is in FUNDAMENTALS and STATUS.
+- **Review R026 (budget used):** "comparable" criterion met: UART TX, SPI master (modes 0-3) and two held-out
+  protocols (WS2812, 1-Wire) from programs, the held-out ones on the frozen ISA with an empty RTL diff. "Weaker"
+  criteria: WS2812 bands were met at full speed; area is lower than D1's (about 78 %), depth higher (66 vs 46 generic
+  levels, from the 16-bit adder), and the expected flexibility gain (CRC on the chip) did not fit beside a protocol in
+  32 instructions (C9). Net: D2 is a smaller, simpler core with programs 1.1-2.4x longer. Both stay candidates; the
+  choice is Yousef's.
 - **ISA freeze (R022, 2026-12-16):** `11653decded6b3bce00b7b362f2d55bacceef723`. A held-out protocol counts for D2
   only if `git diff 11653de -- explore/pru/src` is empty when it passes (GUARDRAILS rule 6). A later RTL change (for
   example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
+
+## B1 comparison campaign: receive side and more held-out protocols on both frozen designs
+- **Status:** active from R027 (decided in the R026 review).
+- **Goal:** complete the D1/D2 table before Converge without touching either design: receive-side protocols (UART RX,
+  then SPI slave) from programs on both frozen ISAs, and each new held-out model (added one per review) tried on
+  both. No RTL change to `explore/pio/src` or `explore/pru/src` (both diffs against their freeze hashes stay empty).
+- **Why now:** the bench has UART RX and SPI slave models that no design has been run against, and clock recovery
+  (FUNDAMENTALS primitive 9) is untested on both; this is the largest gap in what the table can say.
+- **Done when:** UART RX and SPI slave tried on both designs (pass, or a written reason it cannot be done without an
+  RTL change), or 2026-12-31, whichever comes first.
+- **Budget:** 8 steps.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
