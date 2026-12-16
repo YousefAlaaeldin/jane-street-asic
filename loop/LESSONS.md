@@ -93,16 +93,25 @@ gate set (`explore/pio/area_sweep.sh`). *Evidence: R017. Confidence: medium.*
 **L17. A delay field and side-set on every instruction roughly halve protocol programs against a plain
 one-action-per-instruction core.** Same bench, same program memory: SPI 11 vs 20 instructions (and 3 vs 5 clocks
 minimum half period), WS2812 9 vs 22, UART 13 vs 14 (9 with a divider); the plain core is about 22 % smaller.
-Program size is flexibility here, since a program that does not fit is a protocol the chip cannot speak.
-*Evidence: R011, R015, R020, R021, R023. Confidence: medium (two architectures, four protocols).*
+Program size is flexibility here, since a program that does not fit is a protocol the chip cannot speak. The gap is
+a transmit-side effect: receiving moves few pins, so it narrows (UART RX 10 vs 12, and 3 of D2's 12 only
+right-justify its 16-bit register).
+*Evidence: R011, R015, R020, R021, R023, R027, R028. Confidence: medium (two architectures, five protocols).*
 
 **L18. With a fixed program memory, a general ALU adds flexibility only if the protocol leaves room for it.** D2's
 1-Wire master used 28 of 32 instructions, so on-chip CRC-8 (about 9 more) did not fit; its ALU's advantage stayed
 theoretical. Measure instructions left over next to instructions used when comparing instruction sets.
 *Evidence: R025 (with L17's program sizes). Confidence: medium.*
 
+**L19. A device that follows someone else's clock through a synchroniser samples late, and its speed limit is the
+reply path.** D1's SPI slave samples MOSI 2-3 clocks after each edge, so a mode 0 program even works against a mode
+1 master (tolerance in one direction, so a mode-mismatch negative must use a pairing that can fail); and it receives
+at a half period of 5 clocks but answers on MISO only from 7. Budget such slaves by "edge seen -> reply pin moved",
+and choose negatives that are seen to fail (L7). *Evidence: R029. Confidence: low (one design, one protocol; the
+reason is general).*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- None open. (R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

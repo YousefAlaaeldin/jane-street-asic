@@ -16,6 +16,7 @@ from bench.protocols.spi import SpiMaster, SpiSlave
 from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.ws2812 import Ws2812Chain, Ws2812Driver
 from bench.protocols.nec import NecReceiver, NecSender
+from bench.protocols.ps2 import Ps2Device, Ps2Host, odd_parity
 
 
 async def start(dut):
@@ -766,3 +767,136 @@ async def test_nec_rejects_bad_senders(dut):
         in_bit(dut, "drive", 5)(0)
         await ClockCycles(dut.clk, 5)
         assert err is not None and reason in err, f"{kw}: expected '{reason}', got {err}"
+
+
+# ---- PS/2 (R030 review: held-out model) ----
+
+def ps2_setup(dut, us=2, **host_kw):
+    clk_line, data_line = OpenDrainLine(dut.clk), OpenDrainLine(dut.clk)
+    dev = Ps2Device(dut.clk, clk_line, data_line, us)
+    host = Ps2Host(dut.clk, clk_line, data_line, us, **host_kw)
+    return dev, host, clk_line, data_line
+
+
+async def ps2_device_error(dev, coro):
+    """Run the device while `coro` (a host action) runs; return the device's AssertionError text, or None."""
+
+    async def serve():
+        try:
+            await dev.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(serve())
+    host = cocotb.start_soon(coro)
+    for _ in range(200):
+        await ClockCycles(dev.clk, 1000)
+        if task.done():
+            break
+    host.cancel()
+    dev.stop()
+    return await task
+
+
+@cocotb.test()
+async def test_ps2_parity(dut):
+    assert odd_parity(0x00) == 1 and odd_parity(0x01) == 0 and odd_parity(0xFF) == 1 and odd_parity(0x1C) == 0
+
+
+@cocotb.test()
+async def test_ps2_transfers(dut):
+    """Scan codes from the device; set-LEDs, echo and reset commands from the host, with the keyboard's replies;
+    bit timing on the wire: 40 us half periods, DATA changing only in the middle of CLK high."""
+    await start(dut)
+    dev, host, cl, dl = ps2_setup(dut)
+    task = cocotb.start_soon(dev.run())
+    dev.send(0x1C, 0xF0, 0x1C)
+    got = [await host.receive(timeout_cycles=50_000) for _ in range(3)]
+    assert got == [0x1C, 0xF0, 0x1C], got
+    assert await host.send(0xED)
+    assert await host.receive(timeout_cycles=50_000) == 0xFA
+    assert await host.send(0x02)
+    assert await host.receive(timeout_cycles=50_000) == 0xFA
+    assert dev.leds == 0x02
+    assert await host.send(0xEE)
+    assert await host.receive(timeout_cycles=50_000) == 0xEE
+    assert await host.send(0xFF)
+    assert [await host.receive(timeout_cycles=50_000) for _ in range(2)] == [0xFA, 0xAA]
+    assert [e for e in dev.log if e[0] == "rx"] == [("rx", 0xED), ("rx", 0x02), ("rx", 0xEE), ("rx", 0xFF)]
+    # one more byte, recording the wire: CLK lows and highs are 80 clocks (40 us at 2 clocks/us), DATA moves only
+    # while CLK is high, 40 clocks after it rose
+    dev.send(0xA5)
+    trace = []
+    for _ in range(2000):
+        await FallingEdge(dut.clk)
+        trace.append((cl.level(), dl.level()))
+    dev.stop()
+    await task
+    runs, cur, n = [], trace[0][0], 0
+    for c, _ in trace:
+        if c == cur:
+            n += 1
+        else:
+            runs.append((cur, n))
+            cur, n = c, 1
+    lows = [n for c, n in runs if c == 0]
+    assert len(lows) == 11 and all(n == 80 for n in lows), runs
+    for i in range(1, len(trace)):
+        if trace[i][1] != trace[i - 1][1]:
+            assert trace[i][0] == 1 and trace[i - 1][0] == 1, f"DATA changed next to a CLK low at clock {i}"
+
+
+@cocotb.test()
+async def test_ps2_inhibit_and_retry(dut):
+    """A host holding CLK low keeps the device quiet; holding it low in the middle of a byte aborts it, and the
+    device sends the whole byte again once CLK is released (logged once as sent)."""
+    await start(dut)
+    dev, host, cl, dl = ps2_setup(dut)
+    cl.pull("host", 1)  # inhibited from the start
+    task = cocotb.start_soon(dev.run())
+    dev.send(0x5A)
+    await ClockCycles(dut.clk, 2000)
+    assert dl.level() == 1 and not dev.log, "the device sent while inhibited"
+    cl.pull("host", 0)
+    # wait for the 4th falling edge of the frame, then inhibit
+    edges, prev = 0, 1
+    while edges < 4:
+        await FallingEdge(dut.clk)
+        c = cl.level()
+        edges += prev == 1 and c == 0
+        prev = c
+    await ClockCycles(dut.clk, 100)  # inside the high phase after the 4th low
+    await host.inhibit(300)
+    assert await host.receive(timeout_cycles=50_000) == 0x5A
+    dev.stop()
+    await task
+    assert ("abort", 3) in dev.log or ("abort", 4) in dev.log, dev.log
+    assert [e for e in dev.log if e[0] == "tx"] == [("tx", 0x5A)], dev.log
+
+
+@cocotb.test()
+async def test_ps2_rejects_bad_hosts(dut):
+    """Each broken host is caught by the device, with the right reason (L7)."""
+    await start(dut)
+    cases = [
+        (dict(rts_us=60), "request-to-send"),
+        (dict(late_data=True), "changed DATA while CLK was high"),
+        (dict(parity_error=True), "parity error"),
+        (dict(keep_data_low=True), "stop bit 0"),
+    ]
+    for kw, reason in cases:
+        dev, host, cl, dl = ps2_setup(dut, **kw)
+        err = await ps2_device_error(dev, host.send(0xED, timeout_cycles=20_000))
+        cl.pull("host", 0)
+        dl.pull("host", 0)
+        assert err is not None and reason in err, f"{kw}: expected '{reason}', got {err}"
+    # DATA pulled low with CLK high, without a request-to-send
+    dev, host, cl, dl = ps2_setup(dut)
+
+    async def bad():
+        await ClockCycles(dut.clk, 10)
+        dl.pull("host", 1)
+
+    err = await ps2_device_error(dev, bad())
+    assert err is not None and "outside a frame" in err, err

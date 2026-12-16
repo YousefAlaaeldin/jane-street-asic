@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R030 · 2026-12-16 08:45 · REVIEW · B1 comparison campaign (3 of 8 steps used)
+**Hypothesis:** If I judge R027-R029 against B1's goal and add the next held-out model, then B1's remaining steps can
+be ordered by score value: held-out protocols count most, and one held-out model (NEC IR) has sat untried since R018.
+**Did:** Read R027-R029 and FUNDAMENTALS. `FUNDAMENTALS.md`: clock recovery (primitive 9) now has evidence for
+one-edge-per-frame streams; new 9b "follow a foreign clock" (R029's limits); NEC and PS/2 rows in the timing table;
+open questions updated. `LESSONS.md`: C10 -> L19 (a slave that follows a foreign clock samples late, and its speed
+limit is the reply path); L17 gains R027/R028 (the D1/D2 program-size gap is a transmit-side effect). `DIRECTIONS.md`:
+B1 judgement and reordered steps. Benchmark addition (review run, GUARDRAILS rule 5): `bench/protocols/ps2.py`
+(`Ps2Device`, a keyboard model where the design is the host; partner `Ps2Host`) with 4 self-tests; `bench/README.md`
+and `bench/CHANGELOG.md`. CI: R026's one red gds run was only the `viewer` job (gds, precheck and gl_test passed),
+most likely two pushes 12 seconds apart racing on the page deploy; not a design failure.
+**Measured:** bench self-tests 25/25 -> 29/29. PS/2 checks seen to fail (L7): five broken hosts (request-to-send
+60 us, DATA changed while CLK high, parity error, stop bit 0, DATA low outside a frame) each caught with the right
+reason; mutations (reverted): a 120 us request-to-send minimum fails the transfer test, removing the DATA-hold check
+fails the broken-host test. While writing the model, the partner host started its request-to-send inside the device's
+last clock low and the device under-counted it (55 us); fixed by counting from the device's release of CLK, which is
+what the wire can show (L8), and by making the partner wait for the frame's end. No RTL change; `src/` 3/3.
+**Result:** B1 continues (not stalled; every step produced a measurement, and R029 a lesson). Remaining order: R031
+SPI slave on D2; R032-R033 NEC IR on D1 and D2; R034-R035 PS/2 host on D1 and D2; R036 review. The model makes the
+design the PS/2 host (the README had said "device side"): following a foreign clock is the primitive no model covered,
+and the change is logged in the bench changelog.
+**Lesson:** C10 promoted to L19; L17 refined.
+**Inbox:** none open (checked this step).
+**Next:** R031 (B1 step 4): the SPI slave on D2's frozen ISA, against D1's two tests.
+
+---
+
 ## R029 · 2026-12-16 08:25 · WORK · B1 comparison campaign (step 3 of 8)
 **Hypothesis:** If I write an SPI slave for D1's frozen ISA (WAIT for CS_N, then per bit WAIT on the SCK level, IN for
 MOSI, OUT for MISO; the mode is only the WAIT levels and where the OUT sits), then all four modes pass against the

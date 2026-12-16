@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R024 (2026-12-16).*
+*Last reviewed: R030 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -27,7 +27,8 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | WS2812 | 0-high 15-33 clocks, 1-high 39-57 | bands 18 clocks wide; bit period 39-111 | reset >= 3000 (50 us) |
 | 1-Wire | write-1 low < 900 (15 us), sample at about 900 | a few us | reset 28,800 (480 us) |
 | SPI / I2C master | half period chosen by the program (>= 2) | edges must keep data stable across the sampling edge | clock stretching: unbounded, needs wait-on-pin |
-| NEC IR (held-out, no model yet) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
+| NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
+| PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out) | bit 240 (250 kbaud) | +-2 % | break >= 88 us = 5,280 |
 
 Consequences **[belief, from the table]**:
@@ -56,7 +57,14 @@ Consequences **[belief, from the table]**:
    events can fall inside a clock already counted as the next bit (L5), so a program's bit counter must allow them.
 7. **Move data to and from the host**: FIFOs or a mailbox, plus flow control.
 8. **Timing precision**: deterministic instruction timing, so a program's output edges land on known cycles.
-9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester).
+9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester). For
+   one start edge per frame (UART), WAIT plus counted delays is enough: both designs sample within 1 clock of every
+   bit's middle, with glitch and framing checks, in 10 (D1) and 12 (D2) instructions **[evidence: R027, R028]**.
+   Streams with an edge in every bit (Manchester) or long runs without edges (USB) are untested.
+9b. **Follow a foreign clock** (SPI slave, PS/2, I2C slave): the input synchroniser (2 clocks) plus the instructions
+   between seeing an edge and moving a reply pin set the speed limit: D1's SPI slave needs a half period of 7 clocks
+   (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
+   after an edge also tolerates a master that changes data on that edge (L19).
 10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Too fast to do bit-by-bit in software
     at 6 to 40 clocks per bit, so these may need small hardware assists. CRC-8 for 1-Wire is slow enough for software
     if the instruction set has XOR and shift.
@@ -99,8 +107,8 @@ faster; D2's simpler core is about a fifth smaller but deeper (its adder) and sp
 
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
-  tried (three designed, two held-out) **[evidence: R008-R016]**; receive-side protocols (UART RX, SPI slave) and
-  data-dependent decisions are untested.
+  tried (three designed, two held-out) **[evidence: R008-R016]**, and for receiving: UART RX on both designs and
+  SPI slave on D1 **[evidence: R027-R029]**. Data-dependent decisions beyond ACK/NACK and presence are untested.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell?

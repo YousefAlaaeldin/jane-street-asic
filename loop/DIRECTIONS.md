@@ -142,6 +142,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Done when:** UART RX and SPI slave tried on both designs (pass, or a written reason it cannot be done without an
   RTL change), or 2026-12-31, whichever comes first.
 - **Budget:** 8 steps.
+- **R030 review (3 of 8 steps used: R027-R029): continue.** UART RX passed on both designs (D1 10 instructions, D2
+  12, same tests, samples within 1 clock of mid-bit) and the SPI slave in all modes on D1 (14 / 11 instructions, SCK
+  up to 4.3 / 5 MHz). Not stalled: every step measured something new and gave L19. Revised order for the remaining
+  5 steps, putting held-out protocols (the top score item) first: R031 SPI slave on D2; R032 and R033 NEC IR on D1
+  and D2 (its model has been ready since R018 and no design has tried it); R034 and R035 PS/2 host on D1 and D2
+  (model added in this review). R036 is the next review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

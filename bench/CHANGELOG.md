@@ -46,3 +46,19 @@
   with the right reason. Mutation check (not committed): narrowing the 1-space minimum to 1400 us, the bit-mark
   maximum to 650 us or the leader minimum to 8200 us each makes the hand-waveform test fail. Review-run addition
   (GUARDRAILS rule 5).
+- 2026-12-16 (R030 review): added the fourth held-out model, `ps2.Ps2Device` (the design is the PS/2 host, the model
+  a small keyboard on two open-drain lines from `i2c.OpenDrainLine`), and its partner `ps2.Ps2Host` (timings and
+  faults are parameters). The device makes the clock in both directions (half period 40 us by default, 30-50 allowed);
+  it sends 11-bit frames (start, 8 data LSB first, odd parity, stop) with DATA changing in the middle of CLK high,
+  waits while the host inhibits (CLK low) and resends a byte the host inhibited before its 11th falling edge; it takes
+  commands after a request-to-send (CLK low >= 100 us, counted from when the device released CLK, then DATA low),
+  reads each bit with CLK high, acknowledges in an 11th clock and answers like a keyboard (0xED + data -> 0xFA 0xFA and
+  `leds`, 0xEE -> 0xEE, 0xFF -> 0xFA 0xAA, others 0xFA). Errors: request-to-send under 100 us, DATA low with CLK high
+  outside a frame, DATA changing while CLK is high, the host holding CLK during a command, parity error, stop bit 0.
+  Self-tests: parity, transfers both ways with the wire timing checked (11 lows of 40 us, DATA moving only mid-high),
+  inhibit before and during a byte (aborted once, sent once), and five broken hosts each caught with the right reason.
+  Mutation check (not committed): a 120 us request-to-send minimum fails the transfer test; removing the DATA-hold
+  check fails the broken-host test. The README row said "PS/2 (device side)"; the model makes the design the host,
+  because following a foreign clock is the primitive no model tested yet (the design as device would be another
+  clock-generating protocol, like the SPI master); a device-side benchmark can be added later with `Ps2Host`.
+  Review-run addition (GUARDRAILS rule 5).
