@@ -13,11 +13,15 @@ different values by two flops in the same cycle. *Evidence: R000 (design rule, n
 **L2. Test only through the top-level pins.** Then the same tests run on the RTL and on the gate-level netlist after
 place and route, which is where reset and timing bugs show up. *Evidence: R000. Confidence: high.*
 
-**L4. At 8x4 tiles area is a budget to spend, not a constraint to fight.** D0 fills 0.34 % of a 1.208e6 um^2 core, so
-roughly 100x D0's cells fit before routing gets hard, and Yousef keeps 8x4 on purpose (2026-12-15). Spend area on
-flexibility (more engines, bigger program memory, general assists). What can actually fail is timing at 60 MHz,
-routing congestion and gds build time, so exit criteria should be phrased in those terms, not "fits N engines".
-*Evidence: R003, Yousef's 8x4 note (R005). Confidence: high for the area numbers, medium for where the real limit is.*
+**L4. At 8x4 tiles logic is cheap but storage is not: count flip-flops before multiplying engines.** D0 fills
+0.34 % of a 1.208e6 um^2 core, and Yousef keeps 8x4 on purpose (2026-12-15), so small logic is nearly free. But one
+D1 engine with its 32 x 24-bit program memory, two 4 x 32 FIFOs and the host port is 8729 local cells and 1400
+flip-flops, about 57x D0 and so roughly 19 % of the core by D0's ratio: only about 2 such engines fit before the
+40-60 % routing band. Program memory and FIFOs in flip-flops are most of it (768 of the first engine's 930 flops).
+Size memories on purpose (shared program memory, shallower FIFOs, narrower words, or an SRAM macro), and judge
+directions on flexibility per flip-flop, timing at 60 MHz and gds build time. *Evidence: R003 (D0), R007, R010
+(local cells; one CI calibration point, so the 19 % is an estimate). Confidence: high that storage dominates, medium
+on the exact percentage. R012 rewrote this lesson: its first version said area was a budget to spend freely.*
 
 **L5. Count a clock-qualified protocol's bits as "clocks begun", and allow framing events inside the first clock.**
 I2C START/STOP happen while SCL is high, during a clock a counter has already taken as bit 1 of the next byte; the
@@ -52,22 +56,30 @@ the local number, trust the CI number. *Evidence: R000, R003, R005, R006. Confid
 bits of `ui_in` need a shared pending value (`bench/protocols/pins.py`); with the old code the SPI suite scored 2/7.
 *Evidence: R001. Confidence: high.*
 
+**L10. Wide variable shifters set the logic depth, whether or not they are merged.** OUT's 1-32-bit shift plus a pin
+window doubled depth (26 -> 54, R008); later yosys's `share` pass merged the IN and OUT shifters (and two mask
+shifters) into one deep path, so rewriting the expressions did not help (R010: 53 and 54 against 46). Keep pin-bound
+paths free of wide variable shifters, or shift a fixed amount per instruction. *Evidence: R008, R009, R010.
+Confidence: medium.*
+
+**L11. A local generic-gate depth finds the big path but cannot judge the last 10-20 levels.** The ltp report led
+straight to the registered-fetch fix (54 -> 37, R009); what remained depended on resource sharing and adder mapping.
+Get real slack from the IHP flow before deciding on the last levels. *Evidence: R009, R010. Confidence: medium.*
+
+## Design (continued)
+
+**L12. Write down "move a control pin in the same instruction" (side-set) before encoding an instruction set.** SPI
+was impossible with SET + OUT alone: SCK could not move without disturbing MOSI or CS. Adding side-set later
+re-encoded every instruction. *Evidence: R010, R011 (with side-set the SPI mode is just 4 side-set bits).
+Confidence: high.*
+
+## Verification (continued)
+
+**L13. Undriven pins read 0 in simulation, and 0 is an active level (CS, a start bit, START).** Every protocol test
+must wait for the program to drive the idle level before the bench model listens; the board needs pull-ups or a
+defined reset level for the same reason. *Evidence: R008 (UART), R011 (SPI). Confidence: high.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C1 (R007). Program memory in flip-flops dominates an engine's area.** 768 of the first engine's 930 flip-flops
-  are its 32 x 24-bit program memory (about 10 % of the core estimated); L4's "area is free" holds for logic, not for
-  memory. Share program memory between engines, narrow the word, or test an SRAM macro before multiplying engines.
-- **C2 (R008). Keep the instruction-read-to-pin path free of wide variable shifters.** Adding OUT (1-32-bit barrel
-  shift plus a pin window, same clock as the instruction read) doubled logic depth from 26 to 54 levels.
-- **C3 (R009). Generic-gate logic depth finds the big path but cannot judge the last 10-20 levels.** The ltp report
-  led straight to the 54 -> 37 fix; what remained was yosys resource sharing and a ripple decrement, which depend on
-  cell mapping. Measure real slack once the design looks right rather than polishing the proxy.
-- **C4 (R010). Write down "move a control pin in the same instruction" (side-set) before encoding an instruction
-  set.** SPI was impossible with SET + OUT alone (SCK could not move without disturbing MOSI or CS); adding side-set
-  later re-encoded every instruction. Also: yosys merges mutually exclusive variable shifters (IN and OUT) into one
-  deep path, which supports C2.
-- **C5 (R011). Undriven pins read 0 in simulation, and 0 is an active level (CS, start bit, START).** Every protocol
-  test must wait for the program to drive the idle level before the bench model listens (R008 UART, R011 SPI); the
-  board needs pull-ups or a defined reset level for the same reason.
-- (R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4 rewritten for the 8x4 budget,
-  C6 -> L8.)
+- None open. (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
+  L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

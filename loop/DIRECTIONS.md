@@ -24,7 +24,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   extend it). Plan meanwhile: each review adds at most one held-out model.
 
 ## D1 pio: several small state machines with a tiny instruction set
-- **Status:** active (from R007)
+- **Status:** active (from R007). **R012 mid-point review: continue, with a depth guard** (see "Review R012" below)
 - **Hypothesis:** a few PIO-like engines, each with a small register-file program memory and a tiny instruction set
   (set/out pins and pin directions, wait for pin level, in/out shift with a selectable direction, jump on condition
   with a loop counter, push/pull to the host, a delay field on every instruction), cover UART TX, SPI master and
@@ -54,12 +54,34 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 10 steps (R007-R016 at most, reviews in between do not count).
 - **Inherits:** all bench models and pin helpers (`bench/protocols/`), lessons L1-L9, the timing table in
   FUNDAMENTALS, `loop/test.sh` and `loop/synth.sh`; debt: `design_puller` has no test yet, the first I2C program is it.
+- **Review R012 (after step 5 of 10):**
+  - *Results:* UART TX (13 instructions) and SPI master in modes 0-3 (11 instructions) from programs alone, tests
+    18/18, each new piece of hardware mutation-checked. The continue rule's first half is met; the held-out half
+    (WS2812 or 1-Wire) is open.
+  - *Park rule, applied honestly:* local depth is 46 levels. By D0's single calibration (11 levels -> 5.2 ns used),
+    46 extrapolates to about 22 ns, above 16.6 ns, so on its face the rule fires. It is not applied because of its
+    own second clause: the rule parks only if meeting 60 MHz needs pipelining that breaks deterministic timing, and
+    R009 cut 17 levels with a registered fetch that programs cannot see; the remaining path (IN/OUT variable shifters,
+    L10) can be restructured the same way (fixed 1-bit shifts or counts limited to 8). The unreliability of the proxy
+    (L11) is not the reason; it was noted after the depth rose.
+  - *Guard:* no D1 step may raise local depth above 46 until a real slack figure exists. Getting one needs Yousef
+    (STATUS, "Questions for you").
+  - *Area is a live criterion again (L4):* one engine is about 19 % of the core (estimate). Before a second engine,
+    D1 must decide shared vs private program memory and FIFO depth, and record flip-flops per engine.
+  - *Next steps, in order:* (6) WAIT on a pin (with the 3-clock latency documented), then an I2C master with clock
+    stretching from a program, open drain through side-set directions, which also tests `design_puller`;
+    (7) optional per-engine clock divider if it shrinks UART without costing depth; then **freeze the ISA by
+    recording the freeze commit hash here** (`git diff <hash> -- explore/pio/src` must stay empty for held-out
+    passes, GUARDRAILS rule 6; no tag is pushed); (8-9) WS2812 and 1-Wire from programs alone; (10) shared memory /
+    second engine decision with flip-flop counts.
 - **Timeline check (R006):** Explore ends 2026-12-31 (15 days). If D1 is on track at its mid-point review, start a
   timeboxed D2 comparison (about 6 steps, same bench, same measures) before Converge, so Yousef chooses between two
   measured options on 2027-01-01 rather than one (GUARDRAILS rule 14: the choice is his).
 
 ## D2 pru: one small deterministic core with I/O instructions
-- **Status:** candidate
+- **Status:** candidate. **R012:** if D1 ends on track, D2 gets a timeboxed comparison of about 6 steps before
+  2027-01-01, measured on the same bench with the same measures as D1, plus flip-flops per core and how many cores
+  fit (L4), so the Converge choice (Yousef's) compares two sets of numbers.
 - **Hypothesis:** a single-cycle RISC-like core with direct pin registers, cycle-exact timing and a
   wait-for-pin instruction is more flexible than D1 (real branching and arithmetic, e.g. CRC in software)
   at similar area.

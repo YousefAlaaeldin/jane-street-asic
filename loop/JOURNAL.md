@@ -17,6 +17,40 @@ Template:
 
 ---
 
+## R012 · 2026-12-16 04:37 · REVIEW · D1 pio (mid-point)
+**Hypothesis:** If I judge D1 against the criteria R006 wrote, with the numbers from R007-R011 and not the ones I
+hoped for, then the review either confirms D1's plan or changes it on evidence, because by now there are two
+working protocols, four area points and a growing depth figure.
+**Did:** Read R006-R011. `LESSONS.md`: L4 rewritten (storage is expensive: one engine is about 57x D0, about 19 % of
+the core by D0's ratio, so only about 2 engines fit; the R006 version said area was free to spend); new L10 (wide
+variable shifters set the depth, merged or not; from C2 and half of C4), L11 (generic-gate depth finds big paths but
+cannot judge the last levels; C3), L12 (plan side-set before encoding; the other half of C4), L13 (undriven pins
+read 0, an active level; C5). `FUNDAMENTALS.md`: storage estimate, CI only sees `src/`, the 3-clock input latency
+with evidence, side-set as part of "drive a pin", a program-size section, open questions updated. `DIRECTIONS.md`: D1
+mid-point review (results, park rule, guard, area criterion, ordered next steps, freeze by commit hash); D2's
+comparison budget and measures. `STATUS.md`: a question on real timing for explore designs and on the path filter.
+No RTL or benchmark change.
+**Measured:** nothing new; the numbers judged are R007-R011's (tests 18/18; local cells 4600 -> 7022 -> 6555 -> 8729;
+depth 26 -> 54 -> 37 -> 46; 2 designed protocols from programs). CI: test and docs green for every push this
+session; six gds builds of the unchanged `src/` (R006-R011) were running when this was written.
+**Result:** D1 continues, with conditions. (1) My R006 claim that area does not bind was wrong for a design with
+memories in flip-flops, and the R007 note of "about 10 %" was for a half-built engine; with FIFOs and the host
+port it is about 19 %. Engine count is a live criterion again, and memory sizing comes before a second engine.
+(2) On its face D1's park rule fires (46 levels extrapolate to about 22 ns by D0's one calibration point). It is
+not applied, because the rule's own condition is "needs pipelining that breaks deterministic timing", and R009 showed
+the opposite: a registered fetch cut 17 levels and programs cannot see it. The guard: no step above 46 levels until
+a real slack figure exists, which needs Yousef (no approved way to build an `explore/` design on CI). (3) Held-out
+order: WAIT and I2C first, then freeze the ISA by commit hash (a pushed tag is not covered by the approval), then
+WS2812 and 1-Wire, so the first held-out pass is not made stale by WAIT. (4) No held-out model this review: D1's
+held-out targets already have models, and the "one per review" plan stands for later reviews.
+**Lesson:** L4 rewritten, L10-L13 promoted (see LESSONS); no new candidate.
+**Inbox:** none open.
+**Next:** R013, D1 step 6: WAIT on a pin level (from the IN pin base), then an I2C master with clock stretching and
+ACK/NACK from a program, open drain through side-set directions, against `bench.protocols.i2c.I2cSlave`; first use
+of `design_puller`.
+
+---
+
 ## R011 · 2026-12-16 04:33 · WORK · D1 pio (step 5 of 10)
 **Hypothesis:** If I write one SPI master program (SCK on side-set, MOSI by OUT, CS by SET, MISO by IN) whose mode is
 only its side-set values, then all four modes pass the bench `SpiSlave` with zero RTL change, at a half period as

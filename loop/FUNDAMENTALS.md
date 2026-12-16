@@ -4,17 +4,19 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R006 (2026-12-16).*
+*Last reviewed: R012 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
   40 clocks at 1.5 Mbit/s low-speed USB. Fast protocols leave only a few clocks per bit for any decision.
 - 8 inputs, 8 outputs, 8 bidirectional pins (with per-pin output enable), clock, reset. Pins are 3.3V on the board.
 - 8x4 tiles, kept on purpose by Yousef (2026-12-15). Core area 1.208e6 um^2 **[evidence: R003]**; D0's 278 cells use
-  0.34 % of it, so about 100x D0 fits before utilisation reaches the 40-60 % routing tolerates (lesson L4).
+  0.34 % of it. Logic is cheap, storage is not: one D1 engine with its program memory and FIFOs is about 57x D0, an
+  estimated 19 % of the core, so about 2 fit before the 40-60 % routing band **[evidence: R007, R010; lesson L4]**.
 - The host is the RP2350 on the demo board. It must load programs and exchange data with the chip through the pins.
 - Registers do not start at 0: everything needs reset.
 - A gds build takes 50 to 80 minutes at D0's size **[evidence: R003-R006]**, so CI feedback arrives one push late.
+  CI builds only `src/`, so an `explore/` design has no real slack figure until it is built by the IHP flow.
 
 ## Timing the benchmark demands, in 60 MHz clocks [evidence: bench models R001-R005]
 
@@ -38,11 +40,14 @@ Consequences **[belief, from the table]**:
   ideally with a timeout so a dead bus does not hang the engine.
 
 ## Primitives every protocol is built from [belief]
-1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together).
+1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A clock pin
+   must be able to move in the same instruction that shifts data without disturbing other pins: side-set
+   **[evidence: R010, R011; L12]**.
 2. **Release a pin**: open-drain behaviour for I2C, 1-Wire, PS/2: drive low or let it float (use `uio_oe`).
-3. **Sample a pin** at a precise time, and synchronise inputs (2 flops) before using them (L1). The 2-flop
-   synchroniser adds 2 clocks of input latency that programs must budget for when reading a bit the other side drives
-   (1-Wire read slot, I2C ACK).
+3. **Sample a pin** at a precise time, and synchronise inputs (2 flops) before using them (L1). A pin the engine drives
+   and reads back is seen 3 clocks after the driving instruction (1 to the pin, 2 in the synchroniser)
+   **[evidence: R010 loopback]**; an SPI master at a half period of 2 reads MISO wrong, at 3 it works
+   **[evidence: R011]**. Programs reading a reply (1-Wire read slot, I2C ACK, SPI MISO) budget for it.
 4. **Wait**: a fixed number of cycles (range above), or until a pin condition (edge or level), ideally with a timeout.
 5. **Shift**: serialise and deserialise bits in either order (UART LSB first, SPI and I2C MSB first, WS2812 MSB first
    in GRB), any width (8, 9 with parity, 24 for WS2812, 64 for a 1-Wire ROM).
@@ -60,11 +65,17 @@ Consequences **[belief, from the table]**:
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.
 
+## Program size so far [evidence: R008, R011]
+- UART TX 8N1 at 115200: 13 instructions, because one bit (521 clocks) needs 3 instructions with an 8-bit delay.
+- SPI master, any of the 4 modes: 11 instructions; the mode is only the side-set values.
+- Both fit a 32-instruction memory, but not together in one engine. An opt-in per-engine clock divider (1 = full
+  speed, so WS2812 keeps its 1-clock resolution) would shrink UART to about 7 instructions; untested.
+
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? (D1 tests this first.)
-- Is several small engines better than one bigger core (D1 vs D2)? Area does not decide it (L4); flexibility per
-  program and timing at 60 MHz do.
+- Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
+  flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell?
-- Program memory: registers (big, simple) or an SRAM macro (dense, but more flow risk)? With area to spare, registers
-  are the low-risk first choice; the question matters again only if program size, not area, becomes the limit.
+- Program memory: registers (big, simple) or an SRAM macro (dense, but more flow risk)? Registers are now most of the
+  area (L4), so the question is live: shared memory between engines, shallower FIFOs, or a macro.
 - Answered: tile count stays 8x4 (Yousef, 2026-12-15).
