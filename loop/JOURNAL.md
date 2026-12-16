@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R043 · 2026-12-16 16:39 · WORK · B2 held-out breadth campaign (step 6 of 13, compact D1 Manchester transmitter)
+**Hypothesis:** If the host sends every Manchester bit as two half bits (not-bit, bit) and D1 only serialises them
+(one `OUT PINS, 1` with its delay per half bit), then the transmitter shrinks from 29 to about 9 instructions and
+goes faster than 18 clocks per bit, which shows R041's 22 vs 29 depends on who encodes, not only on the ISA.
+**Did:** `explore/pio/test/test.py`: `man_encoded_words` (host encoding: 32 half bits per word, each frame padded
+with idle low to a whole word), `manchester_tx_encoded_program(cpb)` (8 instructions), `manchester_tx_run` takes
+`words`, `test_manchester_tx_encoded` (R040's frames at 40 clocks per bit) and
+`test_manchester_tx_encoded_fast_and_negative` (two frames over 4 words at 8 clocks per bit; half bits 9 clocks too
+long at 36 rejected). README, FUNDAMENTALS (primitive 10, program table, comparison), LESSONS (C15 verdict, C16),
+STATUS. No RTL change.
+**Measured:** explore/pio tests 43/43 -> 45/45; RTL = model; every run a half or a whole bit at 40 and at 8 clocks per
+bit (7.5 Mbit/s); the stretched half bits are rejected ("missing mid-bit edge"). `git diff e1c89ef --
+explore/pio/src`: 0 lines. The model check (L21) found two bugs of mine before any RTL simulation: the loop counted
+16 half bits per 32-bit word, and the last `SET X` was meant to fall back into the loop but the PC runs on (it needs a
+JMP, which costs the 4th clock at the word boundary, so the limit is 8 clocks per bit, not the 6 I first planned).
+**Result:** worked: 8 instructions (planned 9) and 8 clocks per bit, against 29 and 18 with one byte per word, and
+D2's 22 and 18. So C15 holds only when the chip does the coding; host encoding moved program size more than either
+ISA did. 10BASE-T (6) stays out of reach by the word boundary, and for sustained streams the host port binds first
+(one word per 256 clocks at SCK <= clk/8: candidate C16, arithmetic only). Session note: the PC was suspended during
+this step's RTL run (a 7-minute wait took 1 h 39 min of wall time), so the session ended at about 2 h 15 min instead
+of 2 h; the step itself was started at 0 h 25 min and only its verification and write-up ran past the 2-hour mark.
+**Lesson:** candidate C16; C15 revised.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R044 (B2 step 7): SWD host on D1's frozen ISA against `SwdTarget` (plan on paper first: side-set SWCLK,
+OUT/IN on SWDIO, a JMP on the ACK; expect 20-26 instructions), then R045 on D2.
+
+---
+
 ## R042 · 2026-12-16 16:27 · REVIEW · B2 held-out breadth campaign (after step 5)
 **Hypothesis:** If the review fixes what R037-R041 changed in the shared knowledge (a counterexample to L17, a stale
 line-coding primitive, B2's budget) and adds the held-out model that tests the most new primitives, then the next

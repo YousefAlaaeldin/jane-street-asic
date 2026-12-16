@@ -73,10 +73,14 @@ Consequences **[belief, from the table]**:
    keyboard's clock in both directions **[evidence: R034, R035]**; at one instruction per clock a released line reads
    stale for the synchroniser's depth (L20).
 10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Manchester is done in software on both
-    designs: receiving down to 10 clocks per bit, transmitting down to 18 (every half bit exact; the byte boundary's
-    instructions must fit in a half bit) **[evidence: R037-R041]**. So for 10BASE-T (6 clocks per bit) the transmitter
-    is the binding side, 3x off, and a transmit assist (a serialiser that outputs a bit and its inverse, or a
-    two-half-bits-per-bit shift) would matter more than a receive assist; this reshapes D4's case. NRZI and bit
+    designs: receiving down to 10 clocks per bit, transmitting down to 18 with one byte per word (every half bit
+    exact; the byte boundary's instructions must fit in a half bit) **[evidence: R037-R041]**, and down to 8 on D1
+    when the host sends half bits and the program only serialises them (8 instructions; the word boundary's 4
+    instructions set the limit) **[evidence: R043]**. So 10BASE-T (6 clocks per bit) is 1.33x off on transmit, not 3x.
+    For sustained streams the host port binds first: at SCK <= clk/8 it delivers one 32-bit word per 256 clocks at
+    best, which is 16 bit times of host-encoded Manchester (sustained only down to 16 clocks per bit) and 8 bit times
+    with one byte per word (32); faster rates are bursts of the 4-word FIFO. A line-coding assist therefore matters
+    less than host bandwidth or a deeper FIFO **[belief, from the port's arithmetic; not measured]**. NRZI and bit
     stuffing (USB) are untested. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
     shift.
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several
@@ -96,6 +100,7 @@ Consequences **[belief, from the table]**:
 | WS2812 (held-out) | 9 | full speed, 1-clock resolution |
 | 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
 | Manchester transmitter (held-out, R040) | 29 | exact half bits on every path; down to 18 clocks per bit |
+| Manchester transmitter, host-encoded half bits (R043) | 8 | a timed serialiser (OUT 1 bit per half bit); down to 8 clocks per bit |
 | Manchester receiver (held-out, R037, R039) | 14 / 15 | re-times on every mid-bit edge; 28 clocks per bit, or 10 with the byte boundary compensated |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
@@ -117,7 +122,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
-| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. The first protocol where D2's program is shorter, against D1's first program: a D1 program with host-encoded half bits is untried (R043) |
+| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | Held-out protocols passed | 5 | 5 |
 | Real (IHP) timing | unknown | unknown |
 

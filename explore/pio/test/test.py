@@ -1790,10 +1790,11 @@ def man_words(frame):
     return [b | ((i == len(frame) - 1) << 8) for i, b in enumerate(frame)]
 
 
-async def manchester_tx_run(dut, frames, cpb, program=None):
-    """Load the transmitter with all frames queued (at most 4 words), decode each frame with the bench sink while
-    comparing the pins with the reference model clock for clock. Returns (decoded frames, pin trace)."""
-    words = [w for f in frames for w in man_words(f)]
+async def manchester_tx_run(dut, frames, cpb, program=None, words=None):
+    """Load the transmitter with all frames queued (at most 4 words; `words` overrides the one-byte-per-word format,
+    R043), decode each frame with the bench sink while comparing the pins with the reference model clock for clock.
+    Returns (decoded frames, pin trace)."""
+    words = words or [w for f in frames for w in man_words(f)]
     assert len(words) <= 4
     host = await reset(dut)
     sink = ManchesterSink(dut.clk, out_bit(dut, "uio_out", 0), cpb)
@@ -1805,7 +1806,7 @@ async def manchester_tx_run(dut, frames, cpb, program=None):
             return e
 
     rxt = cocotb.start_soon(rx())
-    n = sum(1 + 8 * len(f) for f in frames) * cpb + 40 * cpb
+    n = max(sum(1 + 8 * len(f) for f in frames), 16 * len(words)) * cpb + 40 * cpb
     tr = await run_and_compare(dut, host, program or manchester_tx_program(cpb), n, out_count=1, fifo=words)
     got = await rxt
     if isinstance(got, AssertionError):
@@ -1841,3 +1842,71 @@ async def test_manchester_tx_fast_and_negative(dut):
     except AssertionError as e:
         err = str(e)
     assert err and "mid-bit" in err, f"a stretched half bit was not rejected: {err}"
+
+
+# ---- R043 (B2): Manchester transmitter with host-encoded half bits (ISA frozen at e1c89ef; no RTL change) ----
+
+def man_encoded_words(frames):
+    """Host-side Manchester encoding: every bit (start bit included) becomes two half bits, not-bit then bit; each
+    frame is padded with idle-low half bits to a whole 32-bit word (at least 15 bits of idle, so the frame ends), and
+    the stream is packed LSB first: 32 half bits, two bytes' worth, per word."""
+    words = []
+    for f in frames:
+        halves = [h for b in manchester_bits(f) for h in (1 - b, b)]
+        halves += [0] * (-len(halves) % 32)
+        words += [sum(halves[k + i] << i for i in range(32)) for k in range(0, len(halves), 32)]
+    return words
+
+
+def manchester_tx_encoded_program(cpb: int, half_extra: int = 0):
+    """Manchester transmitter as a timed serialiser: the host sends half bits (`man_encoded_words`), the program
+    shifts one per half bit to pin 0 with OUT, so every half bit is one instruction with its delay. The 32nd half bit
+    of a word has its own copy, 3 clocks shorter, which absorbs JMP, PULL and SET X. Idle and frame ends are the
+    host's padding; while the TX FIFO is empty PULL waits with the line at the padding's idle low. 8 instructions;
+    every half bit exact down to 8 clocks per bit (h = 4: the word boundary needs 4 instructions between two half
+    bits, so 6 clocks per bit cannot be reached)."""
+    h = cpb // 2
+    assert cpb % 2 == 0 and 4 <= h <= 257
+    return [
+        set_(PINDIRS, 1),
+        set_(PINS, 0),                              # idle low
+        pull(),                                     # 2: the next word
+        set_(X, 30),
+        out(PINS, 1, delay=h - 2 + half_extra),     # 4: half bits 1-31 of a word (+ JMP)
+        jmp(4, X_DEC),
+        out(PINS, 1, delay=h - 4),                  # 6: half bit 32 (+ JMP, PULL, SET X)
+        jmp(2),
+    ]
+
+
+@cocotb.test()
+async def test_manchester_tx_encoded(dut):
+    """The 8-instruction serialiser with host-encoded half bits sends R040's frames at 40 clocks per bit: they decode
+    exactly in the bench sink, the pins equal the model clock for clock, and every run is a half or a whole bit,
+    with the host's padding as the idle gap between frames."""
+    frames = [[0x00, 0xFF, 0xA5], [0x80]]
+    words = man_encoded_words(frames)
+    got, tr = await manchester_tx_run(dut, frames, 40, program=manchester_tx_encoded_program(40), words=words)
+    assert got == frames, got
+    runs = widths(tr)[1:-1]
+    assert [lvl for lvl, n in runs if n > 40] == [0], f"one idle gap between frames: {runs}"
+    assert all(n in (20, 40) for lvl, n in runs if n <= 40), f"runs that are not a half or a whole bit: {runs}"
+
+
+@cocotb.test()
+async def test_manchester_tx_encoded_fast_and_negative(dut):
+    """8 clocks per bit (7.5 Mbit/s, the shortest it encodes: a word boundary needs 4 clocks between half bits), two
+    frames over 4 words, every run 4 or 8 clocks, equal to the model. Check seen to fail (L7): half bits 9 clocks too
+    long at 36 clocks per bit are rejected by the sink."""
+    frames = [[0x5A, 0xC3], [0x00, 0xFF, 0x3C]]
+    words = man_encoded_words(frames)
+    got, tr = await manchester_tx_run(dut, frames, 8, program=manchester_tx_encoded_program(8), words=words)
+    assert got == frames, got
+    assert all(n in (4, 8) for lvl, n in widths(tr)[1:-1] if n <= 8), widths(tr)
+    try:
+        await manchester_tx_run(dut, [[0x00, 0x00]], 36, program=manchester_tx_encoded_program(36, half_extra=9),
+                                words=man_encoded_words([[0x00, 0x00]]))
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err and "mid-bit" in err, f"stretched half bits were not rejected: {err}"

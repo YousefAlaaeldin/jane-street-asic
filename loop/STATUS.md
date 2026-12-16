@@ -1,25 +1,26 @@
 # Status
 
-*Updated by run R042 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R043 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **B2 held-out breadth campaign** (steps 1-5 of 13 done: Manchester receiver on D1 and D2, both down to 10 clocks per bit; Manchester transmitter on D1 (29 instructions) and D2 (22)): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
+| Working on | **B2 held-out breadth campaign** (steps 1-6 of 13 done: Manchester receiver on D1 and D2, both down to 10 clocks per bit; Manchester transmitter on D1 (29 instructions) and D2 (22)): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9d90ba4, unchanged since e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; this session's builds took 65-74 min, but up to 10 ran at once (every push rebuilds the unchanged `src/`), so durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042); self-tests 37/37 |
 | Flexibility score | **D1: 5 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); **D2: 5** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); zero RTL change since each freeze; 6 of 8 held-out models written; the first 5 pass on both designs, SWD is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
-| CI on `main` | green: test, docs and gds all passed for every push through 581777c (R040) |
+| CI on `main` | green: test, docs and gds all passed for every push through 80d1cd4 (R042); `src/` unchanged, so the gds numbers are the same as 581777c (metrics not re-read) |
 
 ## Last runs
+- R043 (work, B2): D1 Manchester transmitter as an 8-instruction serialiser of host-encoded half bits, down to 8 clocks per bit (7.5 Mbit/s); 45/45. R041's 22 vs 29 holds only with one byte per word.
 - R042 (review): B2 continues, budget 8 -> 13 steps; SWD target model written (self-tests 37/37, two mutations caught); C14 -> L21; L17 gets R041's counterexample; FUNDAMENTALS primitive 10: the Manchester transmitter (18 clocks per bit) is the binding side for 10BASE-T.
 - R041 (work, B2): Manchester transmitter on D2's frozen ISA in 22 instructions (D1: 29), no branch on the bit value; exact half bits, down to 18 clocks per bit; 29/29. First protocol where D2's program is shorter.
 - R040 (work, B2): Manchester transmitter on D1's frozen ISA (29 instructions, every half bit exact, down to 18 clocks per bit); 43/43. Counted under the same held-out protocol as the receiver.
 
 
 ## Next up
-1. R043: a compact D1 Manchester transmitter (host-encoded half bits through OUT PINS) to see whether R041's 22 vs 29 is the ISA or my program. R044-R045: SWD host on D1, then D2 (plan sizes on paper first: D2 may overflow 32 words).
+1. R044-R045: SWD host on D1, then D2 (plan sizes on paper first: D2 may overflow 32 words).
 2. R048 (review): JTAG or DMX512 model.
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
@@ -39,7 +40,7 @@
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
-| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041), branch-free (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1's first program; a D1 program with host-encoded half bits is untried (R043) |
+| Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041), branch-free (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | Held-out protocols passed | 5 | 5 |
 | Real (IHP) timing | unknown | unknown |
 

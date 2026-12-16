@@ -135,10 +135,14 @@ model first: frames and run lengths right, the RTL passed at once). Confidence: 
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C15 (R041).** A pin mode that copies a flag or its inverse (D2's PIN = C / not C) makes complementary line codes
-  branch-free: D2's Manchester transmitter is 22 instructions, D1's 29 (a code path per bit value). One instance, and
-  D1's alternative (the host pre-encodes two half bits per data bit, sent with OUT PINS) is untried: R042 kept it a
-  candidate until that program exists (R043).
+- **C15 (R041, R043).** A pin mode that copies a flag or its inverse (D2's PIN = C / not C) makes complementary line
+  codes branch-free when the chip does the coding: with one byte per word D2's Manchester transmitter is 22
+  instructions, D1's 29. But when the host does the coding, D1's OUT with a delay is a timed serialiser for any line
+  code: 8 instructions, down to 8 clocks per bit (R043). Who encodes (host or chip) moved the program size more than
+  either ISA did.
+- **C16 (R043).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per 256 clocks at
+  best (SCK <= clk/8), so a program's word format sets its sustained rate (8 bit times per word with one byte per
+  word, 16 with host-encoded Manchester); pack words densely. Arithmetic only, not measured.
 - Earlier candidates: none open. (R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)
