@@ -17,6 +17,7 @@ from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.ws2812 import Ws2812Chain, Ws2812Driver
 from bench.protocols.nec import NecReceiver, NecSender
 from bench.protocols.ps2 import Ps2Device, Ps2Host, odd_parity
+from bench.protocols.manchester import ManchesterSink, ManchesterSource
 
 
 async def start(dut):
@@ -900,3 +901,94 @@ async def test_ps2_rejects_bad_hosts(dut):
 
     err = await ps2_device_error(dev, bad())
     assert err is not None and "outside a frame" in err, err
+
+
+# ---- Manchester (R036 review: held-out model) ----
+
+async def manchester_pair(dut, cpb_src, cpb_sink=40, **src_kw):
+    in_bit(dut, "drive", 6)(0)
+    await ClockCycles(dut.clk, 3)
+    src = ManchesterSource(dut.clk, in_bit(dut, "drive", 6), cpb_src, **src_kw)
+    await ClockCycles(dut.clk, 3)
+    sink = ManchesterSink(dut.clk, out_bit(dut, "sense", 6), cpb_sink)
+    return src, sink
+
+
+@cocotb.test()
+async def test_manchester_loopback(dut):
+    """Frames at 40 and 37 clocks per bit decode exactly, including runs of equal bits (boundary edges) and a last
+    bit of 1 and of 0; senders 3 % slow and 3 % fast also decode (the sink re-times on every mid-bit edge)."""
+    await start(dut)
+    frames = [[0x00, 0xFF, 0xA5], [0x3C], [0x80, 0x01]]
+    for cpb_src, cpb_sink in ((40, 40), (37, 37), (41.2, 40), (38.8, 40)):
+        src, sink = await manchester_pair(dut, cpb_src, cpb_sink)
+        for f in frames:
+            rx = cocotb.start_soon(sink.receive(timeout_cycles=1000))
+            await src.send(f)
+            assert await rx == f, f"cpb {cpb_src}/{cpb_sink}: {f}"
+
+
+@cocotb.test()
+async def test_manchester_wire_timing(dut):
+    """On the wire, a frame of 0x00 is a start bit and 8 zeros: the start bit's mid-bit rise, a whole bit to the first
+    0's mid-bit fall (a 1 then a 0 need no boundary edge), then an edge every half bit."""
+    await start(dut)
+    src, sink = await manchester_pair(dut, 40)
+    levels = []
+
+    async def rec():
+        for _ in range(500):
+            await FallingEdge(dut.clk)
+            levels.append(out_bit(dut, "sense", 6)())
+
+    r = cocotb.start_soon(rec())
+    await src.send([0x00], idle_bits=0)
+    await r
+    edges = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
+    gaps = [b - a for a, b in zip(edges, edges[1:])]
+    assert gaps == [40] + [20] * 14, f"edge gaps {gaps}"
+
+
+async def manchester_error(dut, coro_src, sink, timeout=2000):
+    async def serve():
+        try:
+            await sink.receive(timeout_cycles=timeout)
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(serve())
+    snd = cocotb.start_soon(coro_src)
+    err = await task
+    snd.cancel()
+    return err
+
+
+@cocotb.test()
+async def test_manchester_rejects_bad_senders(dut):
+    """Each broken sender is caught with the right reason (L7): a mid-bit edge 10 clocks early (a quarter bit: outside
+    both windows), one 10 clocks late (seen as a missing edge, since the line is still high when the window closes), a
+    frame of 12 data bits, a sender 15 % slow, and a line left high for 2.5 bits."""
+    await start(dut)
+    cases = [
+        (dict(skew=(3, -10)), 40, "from the mid-bit time"),
+        (dict(skew=(3, 10)), 40, "missing mid-bit edge"),     # bit 3 is a 0 of 0x5A: high until its mid-bit edge
+        (dict(extra_bits=[1, 0, 1, 1]), 40, "not whole bytes"),
+        (dict(), 46, "from the mid-bit time"),
+    ]
+    for kw, cpb_src, reason in cases:
+        src, sink = await manchester_pair(dut, cpb_src, 40, **kw)
+        err = await manchester_error(dut, src.send([0x5A, 0xC3]), sink)
+        in_bit(dut, "drive", 6)(0)
+        await ClockCycles(dut.clk, 200)
+        assert err is not None and reason in err, f"{kw} cpb {cpb_src}: expected '{reason}', got {err}"
+    src, sink = await manchester_pair(dut, 40)
+    line = in_bit(dut, "drive", 6)
+
+    async def stuck_high():
+        line(1)
+        await ClockCycles(dut.clk, 100)
+        line(0)
+
+    err = await manchester_error(dut, stuck_high(), sink)
+    assert err is not None and "line left high" in err, err

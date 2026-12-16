@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R030 (2026-12-16).*
+*Last reviewed: R036 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -60,11 +60,14 @@ Consequences **[belief, from the table]**:
 9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester). For
    one start edge per frame (UART), WAIT plus counted delays is enough: both designs sample within 1 clock of every
    bit's middle, with glitch and framing checks, in 10 (D1) and 12 (D2) instructions **[evidence: R027, R028]**.
-   Streams with an edge in every bit (Manchester) or long runs without edges (USB) are untested.
+   Streams with an edge in every bit (Manchester: bench model since R036) or long runs without edges (USB) are
+   untested on the designs.
 9b. **Follow a foreign clock** (SPI slave, PS/2, I2C slave): the input synchroniser (2 clocks) plus the instructions
    between seeing an edge and moving a reply pin set the speed limit: D1's SPI slave needs a half period of 7 clocks
    (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
-   after an edge also tolerates a master that changes data on that edge (L19).
+   after an edge also tolerates a master that changes data on that edge (L19). Both designs follow the PS/2
+   keyboard's clock in both directions **[evidence: R034, R035]**; at one instruction per clock a released line reads
+   stale for the synchroniser's depth (L20).
 10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Too fast to do bit-by-bit in software
     at 6 to 40 clocks per bit, so these may need small hardware assists. CRC-8 for 1-Wire is slow enough for software
     if the instruction set has XOR and shift.
@@ -108,6 +111,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
 faster; D2's simpler core is about a fifth smaller but deeper (its adder) and spends instructions on every pin move.
+After B1 (R027-R035) both pass the same 4 held-out protocols, but D2 needed all 32 instructions for two of them (NEC
+IR, PS/2), so its program memory is a hard ceiling now; D1's largest program is 26 **[evidence: R033, R035]**.
 
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five

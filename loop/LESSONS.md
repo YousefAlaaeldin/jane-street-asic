@@ -84,7 +84,9 @@ of the pin-update logic fixed the semantics and removed 3 levels of depth. *Evid
 
 **L15. An opt-in clock divider makes slow protocols short and readable without costing fast ones.** With 1 us ticks
 1-Wire needed no nested loops (21 instructions, delays in microseconds) and UART TX shrank from 13 to 9, while WS2812
-runs at full speed with 1-clock resolution. *Evidence: R014, R016. Confidence: medium.*
+runs at full speed with 1-clock resolution. It pays most when set to the protocol's own time unit: at CLKDIV = 527
+the NEC unit (562.5 us) is 64 ticks, every NEC wait became one delay and the counters were freed for data (22
+instructions, against D2's 32 without a divider). *Evidence: R014, R016, R032, R033. Confidence: medium-high.*
 
 **L16. Generic cmos2 gate counts overstate multiplexers 2-3x against flip-flops.** A 32 x 24 read port is 2361 cmos2
 cells but 833 with MUX cells; memory-heavy designs look larger than they are. Compare such designs with a MUX-aware
@@ -100,8 +102,11 @@ right-justify its 16-bit register).
 
 **L18. With a fixed program memory, a general ALU adds flexibility only if the protocol leaves room for it.** D2's
 1-Wire master used 28 of 32 instructions, so on-chip CRC-8 (about 9 more) did not fit; its ALU's advantage stayed
-theoretical. Measure instructions left over next to instructions used when comparing instruction sets.
-*Evidence: R025 (with L17's program sizes). Confidence: medium.*
+theoretical. Measure instructions left over next to instructions used when comparing instruction sets. D2 then
+filled all 32 instructions twice (NEC IR, PS/2 host; D1 22 and 26), so its memory, not its ISA, is its ceiling.
+Count a program's size on paper before writing it; when it overflows, the fixes that work are structural (one counter
+over a two-register shift, shared wait loops, reusing a code path with a counter at 0), not instruction-level.
+*Evidence: R025, R033, R035 (with L17's program sizes). Confidence: medium.*
 
 **L19. A device that follows someone else's clock through a synchroniser samples late, and its speed limit is the
 reply path.** D1's SPI slave samples MOSI 2-3 clocks after each edge, so a mode 0 program even works against a mode
@@ -110,8 +115,15 @@ at a half period of 5 clocks but answers on MISO only from 7. Budget such slaves
 and choose negatives that are seen to fail (L7). *Evidence: R029. Confidence: low (one design, one protocol; the
 reason is general).*
 
+**L20. At one instruction per clock, a line the program has just released reads its old level for the input
+synchroniser's depth; after a release, wait a fixed number of clocks, not for a level.** D2's PS/2 host received
+every frame one bit early (the first WAIT for a falling edge passed on the stale low), and waiting for CLK high
+instead missed a device that answers within 1 clock. A slow-ticking design (D1 at 60 clocks per instruction) hides
+both, so test programs at the design's fastest instruction rate. *Evidence: R035 (two failures, one fix).
+Confidence: medium (one protocol; the cause is the synchroniser, which every design has, L1).*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- None open. (R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

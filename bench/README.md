@@ -30,6 +30,6 @@ Directions must not add hardware aimed at one of these by name; they should come
 | DMX512 | UART at 250 kbaud plus a long break and mark-after-break | to do |
 | SWD (host) | bidirectional data with turnaround on one pin | to do |
 | JTAG (host) | 4-wire state machine driving TMS/TDI, sampling TDO | to do |
-| Manchester-coded serial | clock recovery from data | to do |
+| Manchester-coded serial (IEEE 802.3 convention) | clock recovery from an edge in every bit | `manchester.ManchesterSink` (design transmits) and `manchester.ManchesterSource` (design receives), done |
 
 Stretch (may need assists, see D4): low-speed USB, 10BASE-T, CAN.

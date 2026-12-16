@@ -133,7 +133,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
 
 ## B1 comparison campaign: receive side and more held-out protocols on both frozen designs
-- **Status:** steps complete (R035): UART RX, SPI slave, NEC IR and PS/2 host pass on both designs with no RTL change; closed by the R036 review. Active from R027 (decided in the R026 review).
+- **Status:** done (R036 review): 8 of 8 steps (R027-R029, R031-R035). UART RX, SPI slave, NEC IR and PS/2 host pass on
+  both frozen designs with no RTL change; held-out counts D1 2 -> 4, D2 2 -> 4; lessons L19, L20 and additions to L15,
+  L17, L18. Outcome for the Converge choice: same held-out coverage, D1 with headroom (largest program 26 of 32), D2
+  at its ceiling twice (32 of 32), D2 about 78 % of D1's area. Active from R027 (decided in the R026 review).
 - **Goal:** complete the D1/D2 table before Converge without touching either design: receive-side protocols (UART RX,
   then SPI slave) from programs on both frozen ISAs, and each new held-out model (added one per review) tried on
   both. No RTL change to `explore/pio/src` or `explore/pru/src` (both diffs against their freeze hashes stay empty).
@@ -148,6 +151,17 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   5 steps, putting held-out protocols (the top score item) first: R031 SPI slave on D2; R032 and R033 NEC IR on D1
   and D2 (its model has been ready since R018 and no design has tried it); R034 and R035 PS/2 host on D1 and D2
   (model added in this review). R036 is the next review.
+
+## B2 held-out breadth campaign: every new held-out model on both frozen designs
+- **Status:** active from R037 (decided in the R036 review).
+- **Goal:** raise the flexibility score (the top judging item) and test the D1/D2 ceiling before Converge: each
+  held-out model, new or untried, run on both frozen designs with no RTL change. First Manchester (model R036; the
+  design as receiver recovers the clock from an edge in every bit, the open half of FUNDAMENTALS primitive 9), then
+  one new model per review (DMX512, SWD, JTAG). A protocol that does not fit a design is a result: write down by how
+  many instructions it overflows and what would make it fit.
+- **Inherits:** B1's harnesses (`*_session`, guarded device tasks), L17-L20, the planning-on-paper habit (L18).
+- **Done when:** 2026-12-31 (end of Explore) or 8 steps.
+- **Budget:** 8 steps.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

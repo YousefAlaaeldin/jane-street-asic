@@ -1,25 +1,25 @@
 # Status
 
-*Updated by run R035 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R036 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **B1 comparison campaign** (8 of 8 steps done: UART RX, SPI slave, held-out NEC IR and PS/2 host on both designs; R036 review closes it): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
+| Working on | **B2 held-out breadth campaign** from R037 (R036 review): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812, NEC IR and PS/2 host (R030); self-tests 29/29 |
-| Flexibility score | **D1: 4 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host); **D2: 4** (WS2812, 1-Wire, NEC IR, PS/2 host); zero RTL change since each freeze; 4 of 8 held-out models written, all passed on both designs. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
-| CI on `main` | test, docs and gds green for 08c4a46 (R026's last commit) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036); self-tests 32/32 |
+| Flexibility score | **D1: 4 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host); **D2: 4** (WS2812, 1-Wire, NEC IR, PS/2 host); zero RTL change since each freeze; 5 of 8 held-out models written; the first 4 pass on both designs, Manchester is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
+| CI on `main` | test and docs green through 7834666 (R035); gds green for 08c4a46; the 9 gds builds of R027-R035 were still running together at R036 (`src/` unchanged since e336186) |
 
 ## Last runs
+- R036 (review): B1 closed (D1 and D2 both 2 -> 4 held-out); B2 set up; Manchester model added; L20, L15/L18 extended.
 - R035 (work, B1): PS/2 host held-out on D2's frozen ISA in all 32 instructions (D1 26); D2 now 4 held-out; 25/25. B1 complete.
 - R034 (work, B1): PS/2 host held-out on D1's frozen ISA (26 instructions): scan codes, LED command, echo; D1 now 4 held-out; 38/38.
-- R033 (work, B1): NEC IR held-out on D2's frozen ISA in all 32 instructions (D1 22), exact to the clock; D2 now 3 held-out; 22/22.
 
 ## Next up
-1. R036 (review, multiple of 6): close B1, judge what is left of Explore (15 days), add a held-out model.
-2. R036 (review): add one more held-out model (DMX512, SWD, JTAG or Manchester).
+1. R037-R038: Manchester receiver (clock recovery from an edge in every bit) on D1, then D2.
+2. R042 (review): next held-out model (DMX512, SWD or JTAG), then the same on both designs.
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
@@ -54,3 +54,8 @@
 - B0 is done, so the GUARDRAILS rule 5 exception (benchmark additions in work runs) has ended. Six held-out models
   (PS/2, NEC IR, DMX512, SWD, JTAG, Manchester) are still to write, and held-out protocols are the top score item.
   Extend the exception for held-out models only, or keep review-only (the loop then adds one model per review)?
+  (Update R036: PS/2 and Manchester are now written in reviews; DMX512, SWD and JTAG remain.)
+- **Program memory for the Converge design (a strategy note, your call).** After B1 both designs pass the same
+  4 held-out protocols, but D2 filled all 32 instructions twice (NEC IR, PS/2) and D1's largest program is 26. Each
+  extra 24-bit instruction word costs about 103 cmos2 cells on D1 (R017), so 64 words would cost about 3.3k cells
+  (roughly a third more area) and remove the ceiling D2 hit. Worth deciding together with D1 vs D2.

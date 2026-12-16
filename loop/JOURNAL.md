@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R036 · 2026-12-16 09:10 · REVIEW · B1 comparison campaign (done) -> B2 held-out breadth campaign
+**Hypothesis:** If I close B1 on its evidence and point the rest of Explore at held-out breadth, then the next 15
+days raise the top score item on both designs and test where each design's ceiling is, which is what the Converge
+choice needs; the next model should be Manchester, the untested half of clock recovery.
+**Did:** Read R031-R035 (R027-R030 were read in R030). `DIRECTIONS.md`: B1 done with its outcome; new B2 (held-out
+breadth on both frozen designs, 8 steps, to 2026-12-31). `LESSONS.md`: C11 merged into L15 (set the divider to the
+protocol's unit), C12 into L18 (D2's memory is its ceiling; plan sizes on paper, compress structurally), C13 -> L20
+(after releasing a line at one instruction per clock, wait a fixed number of clocks). `FUNDAMENTALS.md`: primitives
+9 and 9b, the D1/D2 pattern after B1. Benchmark addition (review run, rule 5): `bench/protocols/manchester.py`
+(`ManchesterSink`, `ManchesterSource`) with 3 self-tests; README and CHANGELOG. `STATUS.md`: B2 plan; a strategy note
+for Yousef on program memory size for Converge.
+**Measured:** bench self-tests 29/29 -> 32/32. Manchester checks seen to fail (L7): five broken senders each caught
+with the right reason; mutations (reverted): a quarter-bit window misses the early edge, and no re-timing fails the
+3 % slow sender. Two of my own expectations in the first self-test draft were wrong and the model right (a 1 then a 0
+has no boundary edge; an edge later than its window is first seen as a missing edge). `src/` 3/3. CI: test and docs
+green for every push this session; the 9 gds builds (R027-R035) were all still running together, because every
+push rebuilds the unchanged `src/` (the path-filter question in STATUS).
+**Result:** B1 met its goal: 8 steps, receive side and two held-out protocols on both designs, no RTL change, held-out
+count 2 -> 4 on each. The Converge evidence is sharper: equal coverage, D1 with headroom, D2 at its 32-word ceiling
+twice and about 78 % of D1's area; real timing is still unknown for both. B2 continues the same method on new
+protocols. No new architecture direction: D3-D5 remain candidates, and Converge starts 2027-01-01 with Yousef's choice.
+**Lesson:** L20 new; L15 and L18 extended.
+**Inbox:** none open (checked this step).
+**Next:** R037 (B2 step 1): a Manchester receiver on D1's frozen ISA (sync on the start bit's mid-bit edge, sample
+each half bit or re-time on mid-bit edges), against `ManchesterSource`, including senders 3 % off rate.
+
+---
+
 ## R035 · 2026-12-16 09:06 · WORK · B1 comparison campaign (step 8 of 8, held-out PS/2 host on D2)
 **Hypothesis:** If I port D1's PS/2 host transactions to D2 (one DELAY for the 120 us request-to-send, SHIFT and
 PIN direction = not C to send data as is, SHIFT from the DATA pin to receive), then D2 passes D1's three PS/2 tests

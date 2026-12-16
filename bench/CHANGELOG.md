@@ -62,3 +62,13 @@
   because following a foreign clock is the primitive no model tested yet (the design as device would be another
   clock-generating protocol, like the SPI master); a device-side benchmark can be added later with `Ps2Host`.
   Review-run addition (GUARDRAILS rule 5).
+- 2026-12-16 (R036 review): added the fifth held-out model, `manchester.py`: Manchester-coded serial with the IEEE
+  802.3 convention (1 = rising edge at mid-bit, 0 = falling; boundary edges between equal bits). A frame is a start
+  bit 1 (its mid-bit rise is the first edge), bytes LSB first, then idle low. `ManchesterSink` judges a design that
+  transmits: it re-times on every mid-bit edge, allows boundary edges, and rejects an edge outside both windows (default
+  +-1/8 bit), a missing mid-bit edge with the line left high, and a frame that is not whole bytes. `ManchesterSource`
+  drives a design that receives (fractional bit period for off-rate senders; one edge can be moved; raw extra bits).
+  Self-tests: frames at 40 and 37 clocks per bit, senders 3 % slow and fast, the wire timing of a frame, and five
+  broken senders (edge a quarter bit early, a quarter bit late, 12 data bits, 15 % slow, line left high) each caught
+  with the right reason. Mutation check (not committed): a quarter-bit window misses the early edge; no re-timing
+  fails the 3 % sender. Review-run addition (GUARDRAILS rule 5).
