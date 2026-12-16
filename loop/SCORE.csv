@@ -43,3 +43,5 @@ R041,2026-12-16,581777c,B2,explore/pru,29,29,4,5,7120,,,,,,,"Manchester transmit
 R042,2026-12-16,581777c,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for 581777c (src unchanged since e336186): same numbers
 R042,2026-12-16,aec10a3,B2,bench/selftest,37,37,,,,,,,,,,"SWD held-out model (SwdTarget, SwdLine, SwdHost) + 5 self-tests; 2 mutations caught"
 R043,2026-12-16,80d1cd4,B2,explore/pio,45,45,5,5,9173,1437,,,,,,"Manchester TX with host-encoded half bits: 8-instr serialiser on frozen D1, down to 8 clk/bit; RTL = model; git diff e1c89ef -- explore/pio/src empty"
+R045,2026-12-17,490ab40,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for 490ab40 (R044 rebuild after the PDK download timeout; src unchanged since e336186): same numbers
+R045,2026-12-17,3451f46,D2,explore/pru,,,,,,1241,8835,13.068,2.79,pass,,first real IHP build of frozen D2 via gds_explore run 49819895941 (no GL test); 6693 synth cells; hold 0.115 ns; meets 60 MHz

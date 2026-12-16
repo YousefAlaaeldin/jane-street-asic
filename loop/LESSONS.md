@@ -147,6 +147,9 @@ model first: frames and run lengths right, the RTL passed at once). Confidence: 
   (`python loop/ci_failure.py <run-id>`). Every gds failure so far was infrastructure: two IHP PDK download timeouts
   in 2 minutes (R043 and Yousef's notes commit, `src/` unchanged) and two GitHub Pages deploy timeouts (R022, R026).
   The fix for those is a rebuild of an unchanged `src/`, not an edit.
+- **C18 (R045).** Local generic-gate depth over-predicts real IHP delay when extrapolated from one small design: D0
+  (11 levels) used 5.2 ns, D2 (66 levels) 13.8 ns, not the 31 ns a per-level scaling predicts. Two-point fit: about
+  3.5 ns fixed + 0.16 ns per level. Prediction to test: D1 (46 levels) about 10.7 ns, slack about +5.9 ns.
 - Earlier candidates: none open. (R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

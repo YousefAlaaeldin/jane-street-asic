@@ -131,6 +131,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **ISA freeze (R022, 2026-12-16):** `11653decded6b3bce00b7b362f2d55bacceef723`. A held-out protocol counts for D2
   only if `git diff 11653de -- explore/pru/src` is empty when it passes (GUARDRAILS rule 6). A later RTL change (for
   example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
+- **Real build (R045, gds_explore run 49819895941, commit 3451f46, RTL identical to the freeze):** meets 60 MHz,
+  setup slack +2.79 ns (worst corner), hold +0.115 ns, 8835 cells after place and route (6693 synthesised, 1241
+  flip-flops), 13.1 % of the 8x4 core, precheck 10/10. Registering the adder is not needed; the "weaker" timing
+  worry from R026 is closed.
 
 ## B1 comparison campaign: receive side and more held-out protocols on both frozen designs
 - **Status:** done (R036 review): 8 of 8 steps (R027-R029, R031-R035). UART RX, SPI slave, NEC IR and PS/2 host pass on

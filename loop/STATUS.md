@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R044 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R045 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -10,9 +10,10 @@
 | gds build time | 50, 56, 77 min for single pushes; this session's builds took 65-74 min, but up to 10 ran at once (every push rebuilds the unchanged `src/`), so durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042); self-tests 37/37 |
 | Flexibility score | **D1: 5 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); **D2: 5** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester receiver); zero RTL change since each freeze; 6 of 8 held-out models written; the first 5 pass on both designs, SWD is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
-| CI on `main` | **red, being fixed (R044)**: gds failed for R043 and Yousef's notes commit after 2 min, because the IHP PDK download timed out (infrastructure; `src/` unchanged, 3/3 locally). R044's push rebuilds it; `python loop/ci_failure.py <id>` classifies failures. test and docs green |
+| CI on `main` | green again: R044's rebuild (490ab40) passed gds, precheck 10/10, GL 3/3, same numbers as 9d90ba4. The two red runs were a PDK download timeout (`loop/ci_failure.py`) |
 
 ## Last runs
+- R045 (inbox): first real build of D2 meets 60 MHz with +2.79 ns slack (8835 cells, 13.1 %); local depth over-predicted delay about 2x (fit: 3.5 ns + 0.16 ns per level, candidate C18). D1's build still running. R044's rebuild green.
 - R044 (fix, CI): gds red twice from a PDK download timeout (not the design); new `loop/ci_failure.py`, candidate C17; this push is the rebuild. `explore/pru` real build passed (metrics next step).
 - R043 (work, B2): D1 Manchester transmitter as an 8-instruction serialiser of host-encoded half bits, down to 8 clocks per bit (7.5 Mbit/s); 45/45. R041's 22 vs 29 holds only with one byte per word.
 - R042 (review): B2 continues, budget 8 -> 13 steps; SWD target model written (self-tests 37/37, two mutations caught); C14 -> L21; L17 gets R041's counterexample; FUNDAMENTALS primitive 10: the Manchester transmitter (18 clocks per bit) is the binding side for 10BASE-T.
@@ -21,7 +22,7 @@
 
 
 ## Next up
-0. When R044's gds passes: read the real `explore/pru` and `explore/pio` builds (INBOX), fill "Real (IHP) timing".
+0. When `explore/pio`'s build finishes: record it, fill D1's real timing, test the C18 prediction, settle D1's park rule.
 1. Then: SWD host on D1, then D2 (plan sizes on paper first: D2 may overflow 32 words).
 2. R048 (review): JTAG or DMX512 model.
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
@@ -44,19 +45,15 @@
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041), branch-free (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | Held-out protocols passed | 5 | 5 |
-| Real (IHP) timing | unknown | unknown |
+| Real (IHP) build, 8x4, 60 MHz | building (gds_explore 49819884046, attempt 2); predicted slack about +6 ns (R045 fit) | **meets 60 MHz**: setup slack +2.79 ns (path 13.8 ns), hold +0.115 ns; 8835 cells after P&R (6693 synth, 1241 flip-flops), 13.1 % of the core; precheck 10/10 (R045, frozen RTL) |
 
 ## Needs you
 - Nothing right now. Add ideas or corrections to `loop/INBOX.md` at any time.
 
 ## Questions for you
-- **Real timing for `explore/pio` and `explore/pru`.** CI builds only `src/`. D1's local depth (46 levels) and D2's
-  (66) both extrapolate past 16.6 ns by D0's one calibration point, so neither can be judged on timing yet. Options, none approved today: (a) a gds workflow with
-  `workflow_dispatch` only that builds an `explore/` directory (copy it into `src/` inside the CI job), which you
-  trigger, or which you allow the loop to trigger with `gh workflow run`; (b) permission to push a measurement
-  branch whose `src/` is D1. I suggest (a); it cannot turn `main` red because it never runs on push.
-  Related: every push rebuilds the unchanged `src/` (6 builds ran at once this session). A path filter on `gds.yaml`
-  (`src/**`, `info.yaml`, `test/**`) would stop that; it is a workflow change, so I have left it to you.
+- Real timing: answered by your gds_explore workflow (thank you). D2 meets 60 MHz (+2.79 ns); D1 is building.
+  Still yours: a path filter on `gds.yaml` (`src/**`, `info.yaml`, `test/**`) so pushes stop rebuilding the
+  unchanged `src/`.
 - B0 is done, so the GUARDRAILS rule 5 exception (benchmark additions in work runs) has ended. Six held-out models
   (PS/2, NEC IR, DMX512, SWD, JTAG, Manchester) are still to write, and held-out protocols are the top score item.
   Extend the exception for held-out models only, or keep review-only (the loop then adds one model per review)?

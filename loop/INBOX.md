@@ -15,6 +15,9 @@ directly from your PC).
   the limits are in GUARDRAILS rule 10b. First builds of `explore/pio` and `explore/pru` were started when it was added. Use the real
   slack to settle D1's and D2's park rules, and put real timing in the D1 vs D2 table. The path filter for
   `gds.yaml` is not done yet; I'll decide that separately.
+  *R045, partial (kept open until D1 is read): D2's build is recorded: it meets 60 MHz with +2.79 ns slack, 8835
+  cells, 13.1 %, precheck pass, so D2 needs no timing change. D1's build (run 49819884046, attempt 2) is still
+  running; the next step records it and settles D1's park rule.*
 
 
 ## Addressed

@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R045 · 2026-12-17 01:30 · INBOX · real IHP builds of the explore designs (D2 read, D1 pending)
+**Hypothesis:** If the frozen D2 is built with the real IHP flow, its setup slack at 60 MHz settles whether its
+66-level local depth (which D0's single calibration point extrapolates to about 31 ns) is a real timing problem; I
+expected a small negative or small positive slack, because the local depth proxy (L11) is known to be rough.
+**Did:** Read gds_explore run 49819895941 (`explore/pru` at 3451f46) with `loop/ci_metrics.py`; it has no gate-level
+artifact (gl_test was not requested) and still reads correctly. Checked the workflow keeps `src/config.json`
+(16.6 ns), and that `git diff 11653de 3451f46 -- explore/pru/src` is empty, so this is the frozen D2. Read R044's
+`main` rebuild (49895595708). Recorded both with `loop/record.py`. STATUS (D1 vs D2 table row "Real (IHP) build",
+CI row, question closed), DIRECTIONS (D2 real build), LESSONS candidate C18, INBOX item answered in part.
+**Measured:** `main` (490ab40): gds green, 278 cells, slack 11.379 ns, hold 0.151 ns, precheck 10/10, GL 3/3, same as
+9d90ba4, so R044's diagnosis holds. D2 real: setup slack **+2.79 ns** (critical path about 13.8 ns), hold +0.115 ns,
+8835 cells after P&R (6693 synth; local cmos2 estimate 7120), 1241 flip-flops, 13.07 % of the 8x4 core, precheck
+10/10, no setup/hold/DRC/LVS violations. D1 (`explore/pio`, run 49819884046 attempt 2) still building at 01:30.
+**Result:** D2 meets 60 MHz on the real flow with margin; the R026 timing worry is closed and no adder register is
+needed. The per-level extrapolation was about 2x pessimistic: a two-point fit (D0 11 levels 5.2 ns, D2 66 levels
+13.8 ns) gives about 3.5 ns fixed plus 0.16 ns per level. Placed-and-routed cells were 24 % above the local cmos2
+estimate (8835 vs 7120), including P&R buffers.
+**Lesson:** candidate C18 (depth extrapolated from one small design over-predicts; with a fixed term D1's 46 levels
+predict about 10.7 ns, slack about +5.9 ns: a falsifiable check for D1's build).
+**Inbox:** the gds_explore item: answered for D2, kept open until D1's build is read.
+**Next:** when run 49819884046 finishes: record D1, test C18's prediction, settle D1's park rule (DIRECTIONS R012
+guard on depth 46), complete the D1 vs D2 table and close the INBOX item; then B2 step 7 (SWD host on D1).
+
+---
+
 ## R044 · 2026-12-17 00:18 · FIX · CI: gds red on main (PDK download timeout)
 **Hypothesis:** If the two red gds runs on `main` (49819755351 for R043, 49819863378 for Yousef's notes commit) failed
 in the infrastructure, then `src/` still passes locally and a push with `src/` unchanged rebuilds `main` green, because
