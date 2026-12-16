@@ -133,7 +133,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   example registering the adder if real timing fails) needs a new hash here, and held-out passes are re-earned.
 
 ## B1 comparison campaign: receive side and more held-out protocols on both frozen designs
-- **Status:** active from R027 (decided in the R026 review).
+- **Status:** steps complete (R035): UART RX, SPI slave, NEC IR and PS/2 host pass on both designs with no RTL change; closed by the R036 review. Active from R027 (decided in the R026 review).
 - **Goal:** complete the D1/D2 table before Converge without touching either design: receive-side protocols (UART RX,
   then SPI slave) from programs on both frozen ISAs, and each new held-out model (added one per review) tried on
   both. No RTL change to `explore/pio/src` or `explore/pru/src` (both diffs against their freeze hashes stay empty).

@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R035 · 2026-12-16 09:06 · WORK · B1 comparison campaign (step 8 of 8, held-out PS/2 host on D2)
+**Hypothesis:** If I port D1's PS/2 host transactions to D2 (one DELAY for the 120 us request-to-send, SHIFT and
+PIN direction = not C to send data as is, SHIFT from the DATA pin to receive), then D2 passes D1's three PS/2 tests
+with no RTL change, in about 30 instructions.
+**Did:** `explore/pru/test/test.py`: `ps2_program` (32 instructions), `ps2_lines`, `ps2_session`, `test_ps2_heldout`,
+`test_ps2_heldout_inhibit`, `test_ps2_heldout_negative` (same sessions and negatives as D1). README, comparison
+tables. No RTL change.
+**Measured:** explore/pru tests 22/22 -> 25/25: the same session as D1 (0x1C 0xF0 0x1C read; 0xED, 0x02, 0xEE sent and
+acknowledged; 0xFA 0xFA 0xEE answers; `leds` = 0x02; nothing aborted), the inhibit test, and both negatives rejected
+with the right reasons. `git diff 11653de -- explore/pru/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked after two program bugs, both from running one instruction per clock. (1) After releasing CLK, the
+2-clock input synchroniser still shows the old low level, so the first WAIT for a falling edge passed at once and
+every received frame came one bit early (0xA9 for the frame of 0x2A). D1 never meets this: at CLKDIV = 60 each of its
+instructions lasts 60 clocks. (2) Waiting to see CLK high instead failed on sending: the keyboard model starts
+clocking 1 clock after the release, too short a high to reach the synchroniser, so the program ran one bit late (the
+keyboard read 0xDA for 0xED and reported a parity error). A fixed 5-clock DELAY after each release works for any
+device response time. With the two waits D2's program fills all 32 instructions (D1: 26). **D2's fourth held-out
+protocol**: both designs now pass the same four held-out protocols. B1 is complete: 8 steps, every receive-side and
+held-out goal passed on both designs, no RTL change to either.
+**Lesson:** candidate C13: at one instruction per clock, a line the program has just released reads its old level
+for the synchroniser's depth; after releasing a line, wait a fixed number of clocks rather than for a level, because
+the other side may answer within one clock.
+**Inbox:** none open (checked this step).
+**Next:** R036 is a review (multiple of 6): close B1, judge C11-C13, decide what the rest of Explore (to 2026-12-31)
+is for, and add the next held-out model.
+
+---
+
 ## R034 · 2026-12-16 08:59 · WORK · B1 comparison campaign (step 7 of 8, held-out PS/2 host on D1)
 **Hypothesis:** If D1 runs the PS/2 host as host-driven transactions (one TX word each: receive a byte, or send a
 command byte) and holds CLK low between them, then it reads scan codes and sends acknowledged commands to the bench

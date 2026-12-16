@@ -1,24 +1,24 @@
 # Status
 
-*Updated by run R034 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R035 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **B1 comparison campaign** (7 of 8 steps done: UART RX, SPI slave and held-out NEC IR on both designs, PS/2 host on D1; PS/2 on D2 next): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
+| Working on | **B1 comparison campaign** (8 of 8 steps done: UART RX, SPI slave, held-out NEC IR and PS/2 host on both designs; R036 review closes it): receive-side protocols (UART RX, SPI slave) and new held-out models on both frozen designs, no RTL change. D1 and D2 both explored with exit criteria met (R018, R026); the Converge choice between them is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812, NEC IR and PS/2 host (R030); self-tests 29/29 |
-| Flexibility score | **D1: 4 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host); **D2: 3** (WS2812, 1-Wire, NEC IR); zero RTL change since each freeze; 4 of 8 held-out models ready (PS/2 not yet tried on D2). Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
+| Flexibility score | **D1: 4 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host); **D2: 4** (WS2812, 1-Wire, NEC IR, PS/2 host); zero RTL change since each freeze; 4 of 8 held-out models written, all passed on both designs. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
 | CI on `main` | test, docs and gds green for 08c4a46 (R026's last commit) |
 
 ## Last runs
+- R035 (work, B1): PS/2 host held-out on D2's frozen ISA in all 32 instructions (D1 26); D2 now 4 held-out; 25/25. B1 complete.
 - R034 (work, B1): PS/2 host held-out on D1's frozen ISA (26 instructions): scan codes, LED command, echo; D1 now 4 held-out; 38/38.
 - R033 (work, B1): NEC IR held-out on D2's frozen ISA in all 32 instructions (D1 22), exact to the clock; D2 now 3 held-out; 22/22.
-- R032 (work, B1): NEC IR held-out on D1's frozen ISA (22 instructions, clock divider 527), frame and repeat exact to the tick; D1 now 3 held-out; 35/35.
 
 ## Next up
-1. R035: PS/2 host on D2 (B1's last step). Then R036 (review): close B1, add a held-out model.
+1. R036 (review, multiple of 6): close B1, judge what is left of Explore (15 days), add a held-out model.
 2. R036 (review): add one more held-out model (DMX512, SWD, JTAG or Manchester).
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
@@ -36,8 +36,8 @@
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |
 | 1-Wire master (held-out) | 21 (CRC on the host; host inverts data) | 28 of 32 (CRC on the host: on-chip CRC does not fit beside it; data not inverted) |
 | NEC IR transmitter (held-out) | 22, CLKDIV = 527 (the NEC unit = 64 ticks), frame and repeat | 32 of 32 (no divider: wait loops of 273 us; 32-bit shift through two registers) |
-| PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | next (R035) |
-| Held-out protocols passed | 4 | 3 |
+| PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
+| Held-out protocols passed | 4 | 4 |
 | Real (IHP) timing | unknown | unknown |
 
 ## Needs you
