@@ -16,6 +16,7 @@ import pioasm as pa
 from pioasm import jmp, set_, nop, pull, out, in_, push, PINS, PINDIRS, X, Y, NULL, X_DEC, Y_DEC, X_ZERO, Y_ZERO
 from pioasm import SRC_PINS, SRC_X, SRC_Y, SRC_ZEROS, wait, PIN
 from bench.protocols.i2c import OpenDrainLine, I2cSlave, design_puller
+from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.uart import UartSink
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -867,3 +868,74 @@ async def test_jmp_pin_and_timeout(dut):
     t_timeout = next(i for i, (o, _) in enumerate(tr) if o == 0b1011)
     # SET X (1 clock) + 21 rounds of JMP PIN [1] + JMP X-- (3 clocks each) + 1 clock until the marker shows
     assert t_timeout - t_marker3 == 1 + 21 * 3 + 1, f"timeout after {t_timeout - t_marker3} clocks"
+
+
+# ---- R015: held-out WS2812 (ISA frozen at e1c89ef; no RTL change) ----
+
+def ws2812_program(t_first=24, t_second=24, t_low=26):
+    """WS2812 driver on pin 0 at 60 MHz, full speed. One TX word per LED, 0x00GGRRBB; bits go out MSB first.
+    Every bit: high for t_first clocks, then the bit value for t_second, then low for t_low + 1 (the loop JMP):
+    0 = 24 high / 51 low, 1 = 48 high / 27 low, 75 clocks per bit. 9 instructions."""
+    return [
+        set_(PINDIRS, 1),
+        pull(),                              # 1: next LED; the line stays low while the host is late
+        out(NULL, 8),
+        set_(X, 23),
+        set_(PINS, 1, delay=t_first - 1),    # 4
+        out(PINS, 1, delay=t_second - 1),
+        set_(PINS, 0, delay=t_low - 1),
+        jmp(4, X_DEC),
+        jmp(1),
+    ]
+
+
+async def ws2812_run(dut, frames, n, program):
+    """Feed `frames` (lists of (r, g, b)) through the FIFO with flow control, waiting past the reset time between
+    frames; return what the bench chain latched."""
+    host = await reset(dut)
+    chain = Ws2812Chain(dut.clk, out_bit(dut, "uio_out", 0), mhz=60, n=n)
+    await load(host, program, out_count=1, shift_right=False)
+    async def serve():
+        try:
+            return await chain.serve(timeout_cycles=300_000, frames=len(frames))
+        except (AssertionError, TimeoutError) as e:  # returned, so a negative test can inspect it
+            return e
+
+    srv = cocotb.start_soon(serve())
+    await start(host)
+    for frame in frames:
+        pending = [(g << 16) | (r << 8) | b for r, g, b in frame]
+        while pending:
+            if not (await status(host)) & 0x01:
+                await host.transfer(pa.write_fifo(pending.pop(0)))
+            else:
+                await ClockCycles(dut.clk, 200)
+        while not (await status(host)) & 0x02:   # wait until the engine has taken the last word
+            await ClockCycles(dut.clk, 200)
+        await ClockCycles(dut.clk, 24 * 80 + 60 * 60)  # the last LED's bits, then 60 us of low line (reset >= 50 us)
+    got = await srv
+    if isinstance(got, Exception):
+        raise got
+    return got
+
+
+@cocotb.test()
+async def test_ws2812_heldout(dut):
+    """Held-out protocol WS2812 from a program alone: two frames to an 8-LED chain, checked by the bench model's
+    datasheet bands (0/1 high times, bit period, low time, reset latch, pixel boundary)."""
+    f1 = [(i * 30, 255 - i * 30, (i * 77) & 0xFF) for i in range(8)]
+    f2 = [(0, 0, 0), (255, 255, 255), (0x80, 0x01, 0xFE), (1, 2, 3), (0, 0, 0), (0xAA, 0x55, 0xAA), (7, 7, 7),
+          (0xFF, 0, 0)]
+    got = await ws2812_run(dut, [f1, f2], 8, ws2812_program())
+    assert got == [f1, f2], f"latched {got}"
+
+
+@cocotb.test()
+async def test_ws2812_heldout_negative(dut):
+    """The bench rejects a bad WS2812 program: a 0 bit held high for 36 clocks (600 ns) is in the forbidden band."""
+    try:
+        await ws2812_run(dut, [[(1, 2, 3)]], 1, ws2812_program(t_first=36, t_second=12))
+        rejected = None
+    except AssertionError as e:
+        rejected = str(e)
+    assert rejected and "ambiguous" in rejected, f"600 ns high time not rejected: {rejected}"

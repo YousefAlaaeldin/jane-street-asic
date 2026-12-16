@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R015 · 2026-12-16 04:53 · WORK · D1 pio (step 8 of 10, first held-out)
+**Hypothesis:** If I write a WS2812 program for the frozen ISA (high for 24 clocks, OUT the bit for 24, low for the
+rest; one TX word per LED), then two frames to an 8-LED chain pass the bench `Ws2812Chain` (datasheet bands, bit
+period, low time, reset latch, pixel boundary) with `git diff e1c89ef -- explore/pio/src` empty, because WS2812 is
+only timed pin levels and a shift, which D1 had before WS2812 was ever considered in its design.
+**Did:** Freeze recorded first (separate commit fbfb185: hash `e1c89ef` in DIRECTIONS and README). `test/test.py`:
+`ws2812_program` (9 instructions), `ws2812_run` (host feeds one word per LED with flow control, waits for the FIFO to
+empty and then 60 us of low line between frames), `test_ws2812_heldout`, `test_ws2812_heldout_negative`.
+README programs table. No RTL change.
+**Measured:** explore/pio tests 24/24 -> 26/26. Both frames latched exactly (8 LEDs each, including 000000 and FFFFFF
+pixels). Timing: 0 = 24 clocks high (400 ns) and 51 low; 1 = 48 high (800 ns) and 27 low (450 ns); 75 clocks
+(1.25 us) per bit, 79 at a pixel boundary. `git diff e1c89ef -- explore/pio/src`: 0 lines. Negative test (L7): a
+0 bit held high for 36 clocks (600 ns) is rejected by the model as "ambiguous". `src/` tests 3/3.
+**Result:** worked: **first held-out protocol from a program alone** (flexibility score 0 -> 1 for D1). The program
+was right on its first run; the two first-run failures were harness timing (a fixed wait between frames shorter than
+draining 5 queued pixels plus the 50 us reset, which the model reported as a 44.78 us gap) and the background-task
+exception pattern again (the negative test must receive the model's error as a value; L13-like pattern for every
+bench model wrapper). One caution for the write-up: the host must keep the FIFO fed, since a gap of 2-50 us inside a
+frame is a protocol error; at 1800 clocks per LED and about 400 clocks per host word there is a wide margin.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** D1 step 9: 1-Wire master (reset/presence, write and read slots, ROM read) from a program for the frozen
+ISA against `bench.protocols.onewire.OneWireSlave`, with the RTL diff still empty.
+
+---
+
 ## R014 · 2026-12-16 04:49 · WORK · D1 pio (step 7 of 10)
 **Hypothesis:** If I add an opt-in 16-bit clock divider (0/1 = full speed, so WS2812 keeps 1-clock resolution) with a
 registered tick, and a JMP condition on a pin, then UART TX shrinks from 13 to about 9 instructions, every program can

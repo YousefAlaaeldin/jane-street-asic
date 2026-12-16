@@ -15,3 +15,4 @@ R010,2026-12-16,98d6573,D1,explore/pio,15,15,1,,8729,1400,,,,,,"side-set, IN/PUS
 R011,2026-12-16,15763bc,D1,explore/pio,18,18,2,,8729,1400,,,,,,SPI master modes 0-3 from one 11-instr program; negative tests; no RTL change
 R013,2026-12-16,126407e,D1,explore/pio,21,21,3,,8708,1400,,,,,,"WAIT, side-set while stalled, I2C master program (23 instr) with stretching; depth 46 (49 before restructuring); design_puller tested"
 R014,2026-12-16,cb986fa,D1,explore/pio,24,24,3,,9173,1437,,,,,,"16-bit clock divider (UART 13->9 instr), JMP PIN cond 5; depth 46; 3/3 mutations caught"
+R015,2026-12-16,fbfb185,D1,explore/pio,26,26,3,1,9173,1437,,,,,,WS2812 held-out from a 9-instr program; git diff e1c89ef -- explore/pio/src empty
