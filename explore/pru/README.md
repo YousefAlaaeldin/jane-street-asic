@@ -38,6 +38,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Protocol | Instructions (D1) | Test | Notes |
 |---|---|---|---|
+| **WS2812 (held-out)**, 60 MHz, two words per LED ((G << 8) \| R, then B << 8) | 22 (D1: 9) | `test_ws2812_heldout`, `test_ws2812_heldout_negative` | written after the freeze, no RTL change; per bit PIN high, SHIFT, DELAY, PIN = C, DELAY, PIN low, DELAY, DJNZ: 75 clocks; two copies of the bit loop because PULL loads 16 bits |
 | SPI master, modes 0-3, MSB first, 8-bit frames | 20 (D1: 11) | `test_spi_master_modes`, `test_spi_master_min_half_and_negative` | the mode is the instruction order and edge levels (D1: 4 side-set bits); minimum half period 5 clocks (D1: 3); the host sends each byte as byte << 8 |
 | UART TX 8N1, 115200 at 60 MHz (521 clocks per bit) | 14 (D1: 13, 9 with its divider) | `test_uart_tx_exact` | per bit: SHIFT into C, PIN = C, DELAY, DJNZ; the last bit leaves through a NOP so it is as long as the others |
 
@@ -45,6 +46,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R023 | 13/13 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: WS2812 held-out program |
 | R022 | 11/11 | 7120 / 3847 | 5871 / 3102 | 66 | + ALU (add, sub, and, or, xor, mov), PINW, WAIT, BRA on a pin: ISA complete. Depth 66: yosys merges ADD, SUB and ADDI into one 16-bit two-register adder (a ripple chain in generic gates, L11) |
 | R021 | 9/9 | 6144 / 3374 | 4844 / 2611 | 48 | no RTL change: SPI master program |
 | R020 | 7/7 | 6144 / 3374 | 4844 / 2611 | 48 | + SHIFT, PIN = C, BRA on C, PULL/PUSH: FIFOs now in use, so comparable with D1's 9177 / 4877 (top) and 7340 / 3759 (engine): about 67-69 % of D1. Deepest path: register read, 16-bit ripple add, register |

@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R023 · 2026-12-16 05:23 · WORK · D2 pru (step 5 of 6, first D2 held-out)
+**Hypothesis:** If I write a WS2812 program for the frozen D2 ISA (per bit: PIN high, SHIFT the bit into C, DELAY,
+PIN = C at clock 24, DELAY, PIN low at clock 48, DELAY, DJNZ), then two frames to an 8-LED chain pass the bench
+`Ws2812Chain` with `git diff 11653de -- explore/pru/src` empty, because one instruction per clock gives exact edges;
+the cost should show in program size, since PULL loads only 16 bits.
+**Did:** Freeze recorded first (commit 7367886: hash `11653de` in DIRECTIONS and the D2 README). `test/test.py`:
+`ws2812_program` (22 instructions: two copies of an 8-instruction bit loop, for the 16-bit and 8-bit halves of an
+LED), `ws2812_run`, `test_ws2812_heldout`, `test_ws2812_heldout_negative`. README. No RTL change.
+**Measured:** explore/pru tests 11/11 -> 13/13; both frames latched exactly; 75 clocks per bit (77-78 at a word or
+LED boundary), 0 = 24 high, 1 = 48 high. `git diff 11653de -- explore/pru/src`: 0 lines. Negative (L7): a 0 held high
+36 clocks (600 ns) is rejected as "ambiguous". Program 22 instructions against D1's 9. `src/` tests 3/3.
+**Result:** worked on the first run: **D2's first held-out protocol** from a program alone. The comparison on
+WS2812: both meet the bands at full speed; D2 needs 2.4x the instructions (no delay field, no OUT of a pin from the
+shift register, 16-bit PULL), and the host sends two words per LED instead of one. D2's claimed advantage (work done
+on the chip) is the last open question of the comparison.
+**Lesson:** none new.
+**Inbox:** none open (checked this step).
+**Next:** D2 step 6: 1-Wire master with CRC-8 checked on the chip (the program verifies a Read ROM's CRC and reports
+pass or fail), the test of D2's general ALU against D1's host-side CRC; then the review that compares D1 and D2 for
+Yousef's Converge choice.
+
+---
+
 ## R022 · 2026-12-16 05:20 · WORK · D2 pru (step 4 of 6)
 **Hypothesis:** If I implement the rest of D2's planned ISA (ALU add/sub/and/or/xor/mov, PINW, WAIT, BRA on a pin),
 then every opcode in the header is real and tested, ready for a freeze, at about +1k local cells; depth may grow

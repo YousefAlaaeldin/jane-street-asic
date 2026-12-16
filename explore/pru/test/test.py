@@ -19,6 +19,7 @@ from pruasm import shift, pull, push, IN_ZERO, IN_C, IN_PIN, CLR, SET, EQ_C, NOT
 from pruasm import alu, pinw, wait, bra_pin, ADD, SUB, AND, OR, XOR, MOV, W_PINS, W_DIRS, R_PINS
 from bench.protocols.uart import UartSink
 from bench.protocols.spi import SpiSlave
+from bench.protocols.ws2812 import Ws2812Chain
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -464,3 +465,86 @@ async def test_pinw_wait_bra_pin(dut):
     assert core.rx == [0x04], core.rx
     assert await read_words(host, 1) == [0x04]
     assert pins(dut) == (0x00, 0x0B)
+
+
+# ---- R023: held-out WS2812 on the frozen D2 ISA (11653de; no RTL change) ----
+
+def ws2812_program(t_first=24, t_second=24):
+    """WS2812 on pin 0 at 60 MHz. PULL loads 16 bits, so the host sends each LED as two words: (G << 8) | R, then
+    B << 8, bits MSB first. Every bit: PIN 0 high, SHIFT the bit into C, PIN 0 = C at clock t_first, PIN 0 low at
+    t_first + t_second, 75 clocks per bit (77-78 at a word or LED boundary). 22 instructions."""
+    x = t_first - 3
+    y = t_second - 2
+
+    def bits(start):
+        return [
+            pin_set(0, SET),            # start: rise
+            shift(1, left=True),        # C = bit
+            delay(x),
+            pin_set(0, EQ_C),           # a 0 falls here (t_first)
+            delay(y),
+            pin_set(0, CLR),            # a 1 falls here (t_first + t_second)
+            delay(75 - t_first - t_second - 3),
+            djnz(2, start),
+        ]
+
+    prog = [pin_set(0, SET, direction=True)]
+    prog += [pull(1), ldi(2, 16)]       # 1: G and R
+    prog += bits(len(prog))
+    prog += [pull(1), ldi(2, 8)]        # B
+    prog += bits(len(prog))
+    prog += [bra(1)]
+    return prog
+
+
+async def ws2812_run(dut, frames, n, program):
+    host = await reset(dut)
+    chain = Ws2812Chain(dut.clk, out_bit(dut, "uio_out", 0), mhz=60, n=n)
+    await load(host, program)
+
+    async def serve():
+        try:
+            return await chain.serve(timeout_cycles=300_000, frames=len(frames))
+        except (AssertionError, TimeoutError) as e:
+            return e
+
+    srv = cocotb.start_soon(serve())
+    await start(host)
+    for frame in frames:
+        pending = []
+        for r, g, b in frame:
+            pending += [(g << 8) | r, b << 8]
+        while pending:
+            if not (await host.transfer([0x00]))[0] & 0x01:
+                await host.transfer(pa.write_fifo(pending.pop(0)))
+            else:
+                await ClockCycles(dut.clk, 200)
+        while not (await host.transfer([0x00]))[0] & 0x02:
+            await ClockCycles(dut.clk, 200)
+        await ClockCycles(dut.clk, 24 * 80 + 60 * 60)   # the last LED's bits, then 60 us of low line
+    got = await srv
+    if isinstance(got, Exception):
+        raise got
+    return got
+
+
+@cocotb.test()
+async def test_ws2812_heldout(dut):
+    """Held-out WS2812 on the frozen D2 ISA: two frames to an 8-LED chain within the datasheet bands."""
+    f1 = [(i * 30, 255 - i * 30, (i * 77) & 0xFF) for i in range(8)]
+    f2 = [(0, 0, 0), (255, 255, 255), (0x80, 0x01, 0xFE), (1, 2, 3), (0, 0, 0), (0xAA, 0x55, 0xAA), (7, 7, 7),
+          (0xFF, 0, 0)]
+    assert len(ws2812_program()) == 22
+    got = await ws2812_run(dut, [f1, f2], 8, ws2812_program())
+    assert got == [f1, f2], f"latched {got}"
+
+
+@cocotb.test()
+async def test_ws2812_heldout_negative(dut):
+    """A 0 bit held high for 36 clocks (600 ns) is rejected by the bench chain."""
+    try:
+        await ws2812_run(dut, [[(1, 2, 3)]], 1, ws2812_program(t_first=36, t_second=12))
+        rejected = None
+    except AssertionError as e:
+        rejected = str(e)
+    assert rejected and "ambiguous" in rejected, f"600 ns high time not rejected: {rejected}"

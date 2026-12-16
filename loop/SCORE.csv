@@ -22,3 +22,4 @@ R019,2026-12-16,b57bd6f,D2,explore/pru,5,5,,,5157,1045,,,,,,minimal core (ISA su
 R020,2026-12-16,615e607,D2,explore/pru,7,7,1,,6144,1257,,,,,,SHIFT/PIN=C/PULL/PUSH; UART TX 14 instr; mux-aware top 3374 (D1 4877); core 4844/2611; ltp depth 48; 4/4 mutations
 R021,2026-12-16,3e3f0de,D2,explore/pru,9,9,2,,6144,1257,,,,,,"SPI master modes 0-3, 20 instr (D1 11), min half 5 clk (D1 3); no RTL change"
 R022,2026-12-16,323963e,D2,explore/pru,11,11,2,,7120,1257,,,,,,"ALU, PINW, WAIT, BRA pin: ISA complete; mux-aware top 3847 (D1 4877); ltp depth 66 (shared 16-bit adder)"
+R023,2026-12-16,7367886,D2,explore/pru,13,13,2,1,7120,1257,,,,,,WS2812 held-out on frozen D2 ISA (22 instr; D1 9); git diff 11653de -- explore/pru/src empty
