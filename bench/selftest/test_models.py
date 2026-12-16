@@ -15,6 +15,7 @@ from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster, SpiSlave
 from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.ws2812 import Ws2812Chain, Ws2812Driver
+from bench.protocols.nec import NecReceiver, NecSender
 
 
 async def start(dut):
@@ -678,3 +679,90 @@ async def test_ws2812_wrong_byte_order_shows_wrong_colours(dut):
     await drv.send([(0xFF, 0x10, 0x00)])
     frames = await task
     assert frames == [[(0x10, 0xFF, 0x00)]], frames
+
+
+# ---------------------------------------------------------------- NEC infrared (held-out)
+# The "design" drives drive[5]; the receiver watches sense[5]. 2 clocks per microsecond keeps frames short.
+
+async def nec_setup(dut, us=2, active=1, **sender_kw):
+    snd = NecSender(dut.clk, in_bit(dut, "drive", 5), us, active=active, **sender_kw)
+    await ClockCycles(dut.clk, 3)  # let the sender's idle level reach the pin
+    rcv = NecReceiver(dut.clk, out_bit(dut, "sense", 5), us, active=active)
+    return snd, rcv
+
+
+@cocotb.test()
+async def test_nec_frames_and_repeat(dut):
+    """Two frames and a repeat code decode in order, for an active-high and an active-low line."""
+    await start(dut)
+    for active in (1, 0):
+        snd, rcv = await nec_setup(dut, active=active)
+        task = cocotb.start_soon(rcv.serve(timeout_cycles=400_000, events=3))
+        await snd.send(0x00, 0x45)
+        await snd.send(0xA5, 0x0F)
+        await snd.repeat()
+        log = await task
+        assert log == [("frame", [0x00, 0xFF, 0x45, 0xBA]), ("frame", [0xA5, 0x5A, 0x0F, 0xF0]), ("repeat",)], log
+
+
+@cocotb.test()
+async def test_nec_hand_waveform(dut):
+    """Hand-built marks and spaces at the edges of every band decode to the intended bytes."""
+    await start(dut)
+    us = 2
+    set_ = in_bit(dut, "drive", 5)
+    set_(0)
+    await ClockCycles(dut.clk, 3)
+    rcv = NecReceiver(dut.clk, out_bit(dut, "sense", 5), us)
+    task = cocotb.start_soon(rcv.serve(timeout_cycles=400_000, events=1))
+
+    async def hold(v, t_us):
+        set_(v)
+        await ClockCycles(dut.clk, int(t_us * us), rising=False)
+
+    data = [0x96, 0x69, 0xC3, 0x3C]
+    await hold(1, 8100)          # leader mark at its minimum
+    await hold(0, 4950)          # leader space at its maximum
+    k = 0
+    for byte in data:
+        for i in range(8):
+            await hold(1, 450 if k % 2 else 675)                      # bit marks at both edges
+            if (byte >> i) & 1:
+                await hold(0, 1350 if k % 3 else 2025)                # 1 spaces at both edges
+            else:
+                await hold(0, 450 if k % 3 else 675)                  # 0 spaces at both edges
+            k += 1
+    await hold(1, 562)           # stop mark
+    await hold(0, 1000)
+    assert await task == [("frame", data)]
+
+
+@cocotb.test()
+async def test_nec_rejects_bad_senders(dut):
+    """Each broken sender timing is caught by the receiver, with the right reason."""
+    await start(dut)
+    cases = [
+        (dict(bit_mark=350), "bit mark"),                 # bit marks too short
+        (dict(space1=1000), "ambiguous"),                 # a 1 space in the gap between the bands
+        (dict(space0=300), "neither a 0 nor a 1"),        # a 0 space too short
+        (dict(space1=2600), "inside a frame"),            # a 1 space too long
+        (dict(leader_mark=7000), "leader"),               # leader mark too short
+        (dict(leader_space=3300), "after the leader"),    # leader space between repeat and frame
+    ]
+    for kw, reason in cases:
+        snd, rcv = await nec_setup(dut, **kw)
+
+        async def serve():
+            try:
+                await rcv.serve(timeout_cycles=400_000)
+                return None
+            except AssertionError as e:
+                return str(e)
+
+        task = cocotb.start_soon(serve())
+        sender = cocotb.start_soon(snd.send(0x12, 0x34))
+        err = await task
+        sender.kill()
+        in_bit(dut, "drive", 5)(0)
+        await ClockCycles(dut.clk, 5)
+        assert err is not None and reason in err, f"{kw}: expected '{reason}', got {err}"

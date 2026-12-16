@@ -24,7 +24,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   extend it). Plan meanwhile: each review adds at most one held-out model.
 
 ## D1 pio: several small state machines with a tiny instruction set
-- **Status:** active (from R007). **R012 mid-point review: continue, with a depth guard** (see "Review R012" below)
+- **Status:** **explored (R018): exit criteria met, kept as a Converge candidate.** Budget used (10 steps, R007-R017).
+  Which architecture to promote is Yousef's choice (GUARDRAILS rule 14); D1's open risk is timing (see R018 below)
 - **Hypothesis:** a few PIO-like engines, each with a small register-file program memory and a tiny instruction set
   (set/out pins and pin directions, wait for pin level, in/out shift with a selectable direction, jump on condition
   with a loop counter, push/pull to the host, a delay field on every instruction), cover UART TX, SPI master and
@@ -78,17 +79,42 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   only if `git diff e1c89ef -- explore/pio/src` is empty when it passes (GUARDRAILS rule 6), with a new program and a
   bench model. Any later RTL change to `explore/pio/src` needs a new freeze hash here, and held-out passes are
   re-earned against it.
+- **Review R018 (budget used):**
+  - *Continue rule:* met. Designed protocols from programs: UART TX (13 instructions, 9 with the divider), SPI master
+    in modes 0-3 (11), I2C master with stretching, repeated START and NACK (23). Held-out protocols on the frozen ISA
+    with an empty RTL diff: WS2812 (9 instructions) and 1-Wire master (21). 28/28 tests, every hardware feature
+    mutation-checked, negative tests for every protocol.
+  - *Revise rule:* did not fire. No instruction exists for one protocol alone (the additions after R008, side-set,
+    WAIT, JMP PIN and the divider, are each used by two or more protocols); the largest program (I2C, 23) fits in 32.
+  - *Park rule:* still open, not fired. Local depth stayed at the guard (46) through R013-R017, but no real slack
+    figure exists. Promoting D1 without one is the main risk; the STATUS question to Yousef stands.
+  - *Area:* about 16 % (MUX-aware) to 20 % (cmos2) of the core for one engine with host port and FIFOs, by one CI
+    calibration point. A second engine with shared memory saves only 7-11 % (R017), so private memories stay.
+  - *What D1 does not cover yet:* receive-side protocols (UART RX, SPI slave), two protocols at once (one engine),
+    data-dependent decisions in hardware (CRC, 1-Wire search stay on the host).
 - **Timeline check (R006):** Explore ends 2026-12-31 (15 days). If D1 is on track at its mid-point review, start a
   timeboxed D2 comparison (about 6 steps, same bench, same measures) before Converge, so Yousef chooses between two
   measured options on 2027-01-01 rather than one (GUARDRAILS rule 14: the choice is his).
 
 ## D2 pru: one small deterministic core with I/O instructions
-- **Status:** candidate. **R012:** if D1 ends on track, D2 gets a timeboxed comparison of about 6 steps before
-  2027-01-01, measured on the same bench with the same measures as D1, plus flip-flops per core and how many cores
-  fit (L4), so the Converge choice (Yousef's) compares two sets of numbers.
-- **Hypothesis:** a single-cycle RISC-like core with direct pin registers, cycle-exact timing and a
-  wait-for-pin instruction is more flexible than D1 (real branching and arithmetic, e.g. CRC in software)
-  at similar area.
+- **Status:** **active from R019** (timeboxed comparison, decided in the R018 review).
+- **Hypothesis:** a small single-issue core (about 8 registers of 16 bits, add/sub/and/or/xor/shift, compare-and-
+  branch, load immediate, pin read/write/direction registers, wait-for-pin, a delay or cycle counter, and the same
+  host FIFOs) runs UART TX, SPI master and the two held-out protocols from programs of similar size to D1's, at
+  similar local area and depth, and can do data-dependent work D1 leaves to the host (1-Wire CRC-8, parity), because
+  general branching and arithmetic replace D1's special fields (side-set, OUT windows) at the cost of more
+  instructions per bit.
+- **Reuses from D1 (so only the core differs):** `explore/pio/src/host_spi.v`, the FIFOs and register file layout of
+  the top, the test harness patterns (reference model compared clock for clock, loopback, mutation checks), the
+  protocol program tests rewritten for the new ISA, `explore/pio/area_sweep.sh` (copied for D2).
+- **Measures (same as D1, so the two can be compared):** tests per bench model; local cells (cmos2 and MUX-aware) and
+  flip-flops; local depth; instructions and program bits per protocol; whether a protocol needed an ISA change.
+- **Exit criteria (judged in the review after step 6):** comparable if UART TX, SPI master and one held-out protocol
+  (WS2812 or 1-Wire) pass from programs, on a frozen D2 ISA for the held-out one. Report as weaker than D1 if WS2812's
+  timing bands cannot be met at full speed (a software core may need several instructions per edge) or if area or
+  depth exceeds D1's for the same protocols without a flexibility gain to show for it.
+- **Budget:** 6 steps (R019 onward, reviews not counted), to finish before Converge on 2027-01-01.
+- **Inherits:** lessons L1-L13 and the candidates C6-C8 (stall side effects, divider tick, MUX-aware area).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

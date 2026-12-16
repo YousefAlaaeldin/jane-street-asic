@@ -4,15 +4,16 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R012 (2026-12-16).*
+*Last reviewed: R018 (2026-12-16).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
   40 clocks at 1.5 Mbit/s low-speed USB. Fast protocols leave only a few clocks per bit for any decision.
 - 8 inputs, 8 outputs, 8 bidirectional pins (with per-pin output enable), clock, reset. Pins are 3.3V on the board.
 - 8x4 tiles, kept on purpose by Yousef (2026-12-15). Core area 1.208e6 um^2 **[evidence: R003]**; D0's 278 cells use
-  0.34 % of it. Logic is cheap, storage is not: one D1 engine with its program memory and FIFOs is about 57x D0, an
-  estimated 19 % of the core, so about 2 fit before the 40-60 % routing band **[evidence: R007, R010; lesson L4]**.
+  0.34 % of it. One D1 engine with host port, program memory and FIFOs is about 48x (MUX-aware count) to 60x (cmos2)
+  D0, an estimated 16-20 % of the core, so about 2 fit before the 40-60 % routing band **[evidence: R017; L4]**. A
+  register program memory's cost is mostly its read multiplexer, not its flip-flops **[evidence: R017]**.
 - The host is the RP2350 on the demo board. It must load programs and exchange data with the chip through the pins.
 - Registers do not start at 0: everything needs reset.
 - A gds build takes 50 to 80 minutes at D0's size **[evidence: R003-R006]**, so CI feedback arrives one push late.
@@ -65,14 +66,20 @@ Consequences **[belief, from the table]**:
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.
 
-## Program size so far [evidence: R008, R011]
-- UART TX 8N1 at 115200: 13 instructions, because one bit (521 clocks) needs 3 instructions with an 8-bit delay.
-- SPI master, any of the 4 modes: 11 instructions; the mode is only the side-set values.
-- Both fit a 32-instruction memory, but not together in one engine. An opt-in per-engine clock divider (1 = full
-  speed, so WS2812 keeps its 1-clock resolution) would shrink UART to about 7 instructions; untested.
+## Program size on D1 [evidence: R008-R016]
+| Protocol | Instructions | Note |
+|---|---|---|
+| UART TX 8N1, 115200 | 13 (9 with CLKDIV = 130) | the divider removes the 3-instructions-per-bit cost |
+| SPI master, modes 0-3 | 11 | the mode is only the side-set values |
+| I2C master | 23 | START/STOP flags in the host word; WAIT on SCL for stretching |
+| WS2812 (held-out) | 9 | full speed, 1-clock resolution |
+| 1-Wire master (held-out) | 21 | CLKDIV = 60, 1 tick = 1 us |
+Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
 
 ## Open questions [belief, to test]
-- Is an instruction set with "wait for pin" plus loops enough for every slow protocol? (D1 tests this first.)
+- Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
+  tried (three designed, two held-out) **[evidence: R008-R016]**; receive-side protocols (UART RX, SPI slave) and
+  data-dependent decisions are untested.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell?

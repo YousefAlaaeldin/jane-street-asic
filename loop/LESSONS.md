@@ -13,15 +13,14 @@ different values by two flops in the same cycle. *Evidence: R000 (design rule, n
 **L2. Test only through the top-level pins.** Then the same tests run on the RTL and on the gate-level netlist after
 place and route, which is where reset and timing bugs show up. *Evidence: R000. Confidence: high.*
 
-**L4. At 8x4 tiles logic is cheap but storage is not: count flip-flops before multiplying engines.** D0 fills
-0.34 % of a 1.208e6 um^2 core, and Yousef keeps 8x4 on purpose (2026-12-15), so small logic is nearly free. But one
-D1 engine with its 32 x 24-bit program memory, two 4 x 32 FIFOs and the host port is 8729 local cells and 1400
-flip-flops, about 57x D0 and so roughly 19 % of the core by D0's ratio: only about 2 such engines fit before the
-40-60 % routing band. Program memory and FIFOs in flip-flops are most of it (768 of the first engine's 930 flops).
-Size memories on purpose (shared program memory, shallower FIFOs, narrower words, or an SRAM macro), and judge
-directions on flexibility per flip-flop, timing at 60 MHz and gds build time. *Evidence: R003 (D0), R007, R010
-(local cells; one CI calibration point, so the 19 % is an estimate). Confidence: high that storage dominates, medium
-on the exact percentage. R012 rewrote this lesson: its first version said area was a budget to spend freely.*
+**L4. At 8x4 tiles small logic is cheap, but an engine with memories is not: price it before multiplying it.** D0
+fills 0.34 % of a 1.208e6 um^2 core, and Yousef keeps 8x4 on purpose (2026-12-15). One D1 engine with host port, a
+32 x 24 program memory and two 4 x 32 FIFOs is about 48x (MUX-aware count) to 60x (cmos2) D0, an estimated 16-20 % of
+the core, so about 2 fit before the 40-60 % routing band. Most of a register memory's cost is its read multiplexer,
+so sharing one memory between engines saves little (7-11 % of a second engine). Judge directions on flexibility per
+cell, timing at 60 MHz and gds build time. *Evidence: R003 (D0), R007, R010, R017 (local counts; one CI calibration
+point, so the percentages are estimates). Confidence: medium. R012 and R018 rewrote this lesson: first "area is
+free", then "flip-flops dominate"; R017's MUX-aware counts corrected the second.*
 
 **L5. Count a clock-qualified protocol's bits as "clocks begun", and allow framing events inside the first clock.**
 I2C START/STOP happen while SCL is high, during a clock a counter has already taken as bit 1 of the next byte; the
@@ -79,16 +78,20 @@ Confidence: high.*
 must wait for the program to drive the idle level before the bench model listens; the board needs pull-ups or a
 defined reset level for the same reason. *Evidence: R008 (UART), R011 (SPI). Confidence: high.*
 
+**L14. When an instruction can stall, decide where its side effects go before writing the pipeline.** Side-set only
+at completion deadlocked I2C ("release SCL, wait for SCL high"); applying side-set while stalled and keeping stall out
+of the pin-update logic fixed the semantics and removed 3 levels of depth. *Evidence: R013. Confidence: medium.*
+
+**L15. An opt-in clock divider makes slow protocols short and readable without costing fast ones.** With 1 us ticks
+1-Wire needed no nested loops (21 instructions, delays in microseconds) and UART TX shrank from 13 to 9, while WS2812
+runs at full speed with 1-clock resolution. *Evidence: R014, R016. Confidence: medium.*
+
+**L16. Generic cmos2 gate counts overstate multiplexers 2-3x against flip-flops.** A 32 x 24 read port is 2361 cmos2
+cells but 833 with MUX cells; memory-heavy designs look larger than they are. Compare such designs with a MUX-aware
+gate set (`explore/pio/area_sweep.sh`). *Evidence: R017. Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C6 (R013). When an instruction can stall, decide where its side effects go before writing the pipeline.**
-  Side-set only at completion deadlocked I2C ("release SCL, wait for SCL high"); applying side-set while stalled and
-  keeping stall out of the pin-update logic fixed the semantics and removed 3 levels of depth.
-- **C7 (R016). Once a divider sets the tick, a slow protocol's time scale fits one 8-bit delay field.** 1-Wire at
-  1 us ticks needs no nested loops (21 instructions, readable delays); only protocols that need resolution (WS2812)
-  run at full speed.
-- **C8 (R017). Generic cmos2 gate counts overstate multiplexers 2-3x against flip-flops.** A 32 x 24 read port is
-  2361 cmos2 cells but 833 with MUX cells; memory-heavy designs look larger than they are. Compare them with a
-  MUX-aware gate set (`explore/pio/area_sweep.sh`).
-- (R012 merged C1 into L4, C2 + the sharing half of C4 into L10, C3 -> L11, the side-set half of C4 ->
-  L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5, C4 + C7 -> L7, C5 -> L4, C6 -> L8.)
+- None open. (R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+  half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
+  C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

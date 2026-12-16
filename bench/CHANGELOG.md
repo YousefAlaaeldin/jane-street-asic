@@ -35,3 +35,14 @@
   decoding to the wrong colours. Mutation check (not committed): narrowing T0H_MAX to 500 ns, PERIOD_MAX to 1800 ns
   or raising the reset to 80 us each makes the hand-waveform test fail. Work-run addition during B0 (GUARDRAILS rule 5
   exception).
+- 2026-12-16 (R018 review): added the third held-out model, `nec.NecReceiver` (the design transmits NEC infrared on
+  one pin as demodulated marks and spaces, active high by default or active low), and its partner `nec.NecSender`
+  (every timing a parameter). Timing in microseconds scaled by `us` clocks per microsecond. Bands: leader mark
+  8100-9900 us, leader space 4050-4950 us (frame) or 2025-2475 us (repeat), bit mark 450-675 us, 0 space 450-675 us,
+  1 space 1350-2025 us; a space between the 0 and 1 bands is "ambiguous", anything else outside the expected band is
+  an error, and a space that outgrows every band inside a frame is reported as soon as it does. Logs frames as the 4
+  bytes sent (complements are the test's business, so extended NEC works) and repeat codes. Self-tests: two frames
+  and a repeat for both polarities, a hand-built waveform at every band edge, six broken sender timings each caught
+  with the right reason. Mutation check (not committed): narrowing the 1-space minimum to 1400 us, the bit-mark
+  maximum to 650 us or the leader minimum to 8200 us each makes the hand-waveform test fail. Review-run addition
+  (GUARDRAILS rule 5).

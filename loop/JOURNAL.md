@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R018 · 2026-12-16 05:05 · REVIEW · D1 pio (budget used) -> D2 pru
+**Hypothesis:** If I judge D1 against the exit criteria written in R006 and revised in R012, with R013-R017's numbers,
+then the review can close D1's exploration on evidence and define D2 before it starts, because D1's budget is used
+and Explore has 15 days left.
+**Did:** Read R012-R017. `DIRECTIONS.md`: D1 status "explored: exit criteria met, kept as a Converge candidate", with
+an R018 judgement (continue rule met, revise rule not fired, park rule still open for lack of real slack, area,
+what D1 does not cover); D2 active from R019 with hypothesis, reuse list, measures, exit criteria and a 6-step budget.
+`LESSONS.md`: L4 rewritten again with R017's MUX-aware numbers (the R012 "flip-flops dominate" version was wrong:
+the read multiplexer dominates); C6 -> L14 (stall side effects), C7 -> L15 (opt-in divider), C8 -> L16 (cmos2
+overstates multiplexers). `FUNDAMENTALS.md`: area as 16-20 %, the D1 program-size table, the open question on slow
+protocols answered for the five tried. Benchmark (review-only rule): third held-out model, `bench/protocols/nec.py`
+(`NecReceiver`, `NecSender`) with 3 self-tests, logged in `bench/CHANGELOG.md` and `bench/README.md`.
+**Measured:** bench self-tests 22/22 -> 25/25; NEC mutation check (reverted): 1-space minimum 1350 -> 1400 us, bit-mark
+maximum 675 -> 650 us and leader minimum 8100 -> 8200 us each make the hand-waveform test fail (3/3). D1 numbers
+judged: 28/28 tests, 3 designed + 2 held-out protocols from programs, depth 46, top 9177 cmos2 / 4877 MUX-aware cells.
+**Result:** D1's exploration is closed with its exit criteria met; it stays a candidate for Converge, and which
+architecture goes to `src/` remains Yousef's choice. Its one open risk is timing (46 levels of local depth, no real
+slack). D2 starts next as a timeboxed comparison reusing D1's host port and FIFOs, so only the core differs. Held-out
+models: 3 of 8 ready (1-Wire, WS2812, NEC). The NEC model passed its self-tests on the first run, so per L7 the
+limits were mutated and each change was caught.
+**Lesson:** L4 rewritten, L14-L16 promoted; no new candidate.
+**Inbox:** none open.
+**Next:** R019, D2 step 1: a minimal core in `explore/pru/` (copied host port and FIFOs; registers, load immediate,
+pin write and direction, branch on a register, delay or cycle counter), a Python reference model compared clock for
+clock as in D1, and a square-wave test, with local area and depth recorded next to D1's.
+
+---
+
 ## R017 · 2026-12-16 05:00 · WORK · D1 pio (step 10 of 10)
 **Hypothesis:** If I break D1's area into engine logic, program memory (storage and read port), FIFOs and host port,
 and price a second engine with private and with shared program memory, then the memory decision can be made on
