@@ -74,6 +74,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
     recording the freeze commit hash here** (`git diff <hash> -- explore/pio/src` must stay empty for held-out
     passes, GUARDRAILS rule 6; no tag is pushed); (8-9) WS2812 and 1-Wire from programs alone; (10) shared memory /
     second engine decision with flip-flop counts.
+- **ISA freeze (R014, 2026-12-16):** `e1c89ef7e9d66181cf80a27acfb96ff280ef82cb`. A held-out protocol counts for D1
+  only if `git diff e1c89ef -- explore/pio/src` is empty when it passes (GUARDRAILS rule 6), with a new program and a
+  bench model. Any later RTL change to `explore/pio/src` needs a new freeze hash here, and held-out passes are
+  re-earned against it.
 - **Timeline check (R006):** Explore ends 2026-12-31 (15 days). If D1 is on track at its mid-point review, start a
   timeboxed D2 comparison (about 6 steps, same bench, same measures) before Converge, so Yousef chooses between two
   measured options on 2027-01-01 rather than one (GUARDRAILS rule 14: the choice is his).

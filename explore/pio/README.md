@@ -4,6 +4,9 @@ Prototype for direction D1 (see `loop/DIRECTIONS.md`). Same top module and ports
 unchanged. Tests: `bash loop/test.sh explore/pio/test` in WSL. Area: `bash loop/synth.sh explore/pio/src
 tt_um_yousefalaaeldin_protoemu`.
 
+**ISA frozen at `e1c89ef` (R014).** Held-out protocols count only while `git diff e1c89ef -- explore/pio/src` is
+empty (`loop/GUARDRAILS.md` rule 6).
+
 ## Pins
 
 | Pin | Use |
