@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R022 · 2026-12-16 05:20 · WORK · D2 pru (step 4 of 6)
+**Hypothesis:** If I implement the rest of D2's planned ISA (ALU add/sub/and/or/xor/mov, PINW, WAIT, BRA on a pin),
+then every opcode in the header is real and tested, ready for a freeze, at about +1k local cells; depth may grow
+with the two-register adder, the one structure D1 does not have.
+**Did:** `explore/pru/src/pru_core.v`: ALU (op 1), PINW (op 5), BRA conditions 5-6 (pin high / low), WAIT (op 8).
+`test/pruasm.py`: encoders and model. `test/test.py`: `test_alu_ops` (all six operations plus a wrapping SUB, via PUSH
+and the host read, and against the model), `test_pinw_wait_bra_pin` (loopback, model clock for clock). README.
+**Measured:** explore/pru tests 9/9 -> 11/11. Mutation check (L7, reverted): SUB computing ADD -> ALU test fails;
+WAIT polarity inverted, BRA pin inverted, PINW directions ignored -> pin test fails each (4/4). Local: top 7120 cmos2
+/ 3847 MUX-aware cells (D1: 9177 / 4877), core 5871 / 3102 (D1's engine 7340 / 3759), 1257 flip-flops. Depth 48 ->
+66 (D1: 46): register read of r[b], one 16-bit adder shared by ADD, SUB and ADDI, result mux. Re-synthesizing with
+yosys's Kogge-Stone adder map changed neither design's depth (66 and 46); the map probably applies to cells that
+only exist later in synthesis, so that experiment is inconclusive and not pursued (L11). `src/` tests 3/3.
+**Result:** worked for function; the ISA in the header is now fully implemented. The comparison sharpened: D2 is
+about 78-79 % of D1's area (it was 67-69 % before the ALU), and its local depth is 20 levels above D1's because of
+the two-register adder. Whether that matters is the same open question as D1's 46 levels: only the IHP flow can say,
+and a 16-bit adder maps far better onto real cells than onto 2-input generic gates. If real timing fails, the remedy
+is known (register the adder's result one clock later, which would change instruction timing, so it must be
+decided before the freeze is used).
+**Lesson:** none new (an instance of L11).
+**Inbox:** none open (checked this step).
+**Next:** freeze the D2 ISA at this commit (hash in DIRECTIONS and the D2 README), then D2 step 5: WS2812 from a
+program on the frozen D2 ISA (can a one-action-per-instruction core place 24- and 48-clock highs inside a 75-clock
+bit while fetching data?).
+
+---
+
 ## R021 · 2026-12-16 05:18 · WORK · D2 pru (step 3 of 6)
 **Hypothesis:** If I write an SPI master program for D2 (SCK and CS by PIN set/clear, MOSI by SHIFT into C and
 PIN = C, MISO by SHIFT with a pin as the bit in), then all four modes pass `SpiSlave` with no RTL change, but at a

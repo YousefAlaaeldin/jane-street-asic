@@ -15,14 +15,14 @@ Instruction (24 bits): `[23:20]` op, `[19:17]` a, `[16:14]` b, `[13:0]` imm.
 | Op | Name | Effect | Status |
 |---|---|---|---|
 | 0 | `LDI` | r[a] = imm (0-16383) | R019 |
-| 1 | `ALU` | r[a] = r[a] op r[b]: add, sub, and, or, xor, mov | later |
+| 1 | `ALU` | r[a] = r[a] op r[b]: add, sub, and, or, xor, mov | R022 |
 | 2 | `ADDI` | r[a] = r[a] + signed imm | R019 |
 | 3 | `SHIFT` | r[a] shifted by 1 left or right; bit in: 0, C or a pin (synchronised); C = bit out | R020 |
 | 4 | `PIN` | one pin's value or direction: clear, set, = C, = not C | R019, R020 |
-| 5 | `PINW` | all pins or directions = r[a][7:0], or r[a] = pins | later |
-| 6 | `BRA` | branch if: always, r[b] == 0, r[b] != 0, C, not C, pin high, pin low | R020: first five |
+| 5 | `PINW` | all pins or directions = r[a][7:0], or r[a] = pins (synchronised) | R022 |
+| 6 | `BRA` | branch if: always, r[b] == 0, r[b] != 0, C, not C, pin high, pin low | R022: all |
 | 7 | `DJNZ` | r[a] = r[a] - 1, branch if the result is not 0 (r[a] = N loops N times) | R019 |
-| 8 | `WAIT` | stall until a pin has a level | later |
+| 8 | `WAIT` | stall until a pin (synchronised) has a level | R022 |
 | 9 | `PULL` | r[a] = TX FIFO word [15:0]; stalls while empty | R020 |
 | 10 | `PUSH` | RX FIFO = r[a]; stalls while full | R020 |
 | 11 | `DELAY` | 1 + imm clocks | R019 |
@@ -42,6 +42,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R022 | 11/11 | 7120 / 3847 | 5871 / 3102 | 66 | + ALU (add, sub, and, or, xor, mov), PINW, WAIT, BRA on a pin: ISA complete. Depth 66: yosys merges ADD, SUB and ADDI into one 16-bit two-register adder (a ripple chain in generic gates, L11) |
 | R021 | 9/9 | 6144 / 3374 | 4844 / 2611 | 48 | no RTL change: SPI master program |
 | R020 | 7/7 | 6144 / 3374 | 4844 / 2611 | 48 | + SHIFT, PIN = C, BRA on C, PULL/PUSH: FIFOs now in use, so comparable with D1's 9177 / 4877 (top) and 7340 / 3759 (engine): about 67-69 % of D1. Deepest path: register read, 16-bit ripple add, register |
 | R019 | 5/5 | 5157 / 2834 | 4595 / 2512 | 46 | ISA subset; no PULL/PUSH yet, so the synthesizer removes most of the unused FIFO logic: not yet comparable with D1's 9177 / 4877. Deepest path: register read, 16-bit ripple add, register |

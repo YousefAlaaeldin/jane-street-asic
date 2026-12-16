@@ -11,6 +11,9 @@ ALWAYS, ZERO, NONZERO, CARRY, NOCARRY = 0, 1, 2, 3, 4
 IN_ZERO, IN_C, IN_PIN = 0, 1, 2
 CLR, SET, EQ_C, NOT_C = 0, 1, 2, 3
 FIFO_DEPTH = 4
+PIN_HIGH, PIN_LOW = 5, 6
+ADD, SUB, AND, OR, XOR, MOV = range(6)
+W_PINS, W_DIRS, R_PINS = 0, 1, 2
 
 
 def _w(op, a=0, b=0, imm=0):
@@ -35,6 +38,23 @@ def pin_set(pin, value, direction=False):
 
 def shift(rd, left=False, bit_in=IN_ZERO, pin=0):
     return _w(SHIFT, rd, 0, (pin << 3) | (bit_in << 1) | int(left))
+
+
+def alu(rd, rs, op):
+    return _w(ALU, rd, rs, op)
+
+
+def pinw(r, mode):
+    """W_PINS: pins = r[7:0]; W_DIRS: directions = r[7:0]; R_PINS: r = pins (synchronised)."""
+    return _w(PINW, r, 0, mode)
+
+
+def wait(pin, level):
+    return _w(WAIT, 0, 0, (level << 3) | pin)
+
+
+def bra_pin(target, pin, high=True):
+    return _w(BRA, 0, 0, (pin << 9) | ((PIN_HIGH if high else PIN_LOW) << 6) | target)
 
 
 def pull(rd):
@@ -112,6 +132,8 @@ class Core:
         op, a, b, imm = w >> 20, (w >> 17) & 7, (w >> 14) & 7, w & 0x3FFF
         if (op == PULL and not self.fifo) or (op == PUSH and len(self.rx) >= FIFO_DEPTH):
             return  # stall
+        if op == WAIT and ((self.pins_in(t) >> (imm & 7)) & 1) != (imm >> 3) & 1:
+            return  # stall
         if op == DELAY and imm:
             if self.wait is None:
                 self.wait = imm
@@ -123,6 +145,18 @@ class Core:
         nxt = (self.pc + 1) % DEPTH
         if op == LDI and a:
             self.r[a] = imm
+        elif op == ALU and a:
+            x, y, f = self.r[a], self.r[b], imm & 7
+            res = {ADD: x + y, SUB: x - y, AND: x & y, OR: x | y, XOR: x ^ y, MOV: y}.get(f, x)
+            self.r[a] = res & 0xFFFF
+        elif op == PINW:
+            m = imm & 3
+            if m == W_PINS:
+                self.pins_out = self.r[a] & 0xFF
+            elif m == W_DIRS:
+                self.pins_oe = self.r[a] & 0xFF
+            elif m == R_PINS and a:
+                self.r[a] = self.pins_in(t) & 0xFF
         elif op == ADDI and a:
             self.r[a] = (self.r[a] + (imm - (1 << 14) if imm & 0x2000 else imm)) & 0xFFFF
         elif op == SHIFT:
@@ -151,8 +185,9 @@ class Core:
                 self.pins_out = (self.pins_out | bit) if v else (self.pins_out & ~bit)
         elif op == BRA:
             cond, rb = (imm >> 6) & 7, self.r[b]
+            pin = (self.pins_in(t) >> ((imm >> 9) & 7)) & 1
             if {ALWAYS: True, ZERO: rb == 0, NONZERO: rb != 0, CARRY: self.c == 1,
-                    NOCARRY: self.c == 0}.get(cond, False):
+                    NOCARRY: self.c == 0, PIN_HIGH: pin == 1, PIN_LOW: pin == 0}.get(cond, False):
                 nxt = imm & (DEPTH - 1)
         elif op == DJNZ:
             v = (self.r[a] - 1) & 0xFFFF

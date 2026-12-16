@@ -16,6 +16,7 @@ from bench.protocols.spi import SpiMaster
 import pruasm as pa
 from pruasm import ldi, addi, pin_set, bra, djnz, delay, nop, ZERO, NONZERO, CARRY, NOCARRY
 from pruasm import shift, pull, push, IN_ZERO, IN_C, IN_PIN, CLR, SET, EQ_C, NOT_C
+from pruasm import alu, pinw, wait, bra_pin, ADD, SUB, AND, OR, XOR, MOV, W_PINS, W_DIRS, R_PINS
 from bench.protocols.uart import UartSink
 from bench.protocols.spi import SpiSlave
 
@@ -68,13 +69,13 @@ def first_change(trace):
     return i
 
 
-async def run_and_compare(dut, host, program, cycles, fifo=(), pins_in=None):
+async def run_and_compare(dut, host, program, cycles, fifo=(), pins_in=None, core=None):
     await load(host, program, fifo)
     before = pins(dut)
     cap = cocotb.start_soon(capture(dut, cycles + 200))
     await start(host)
     rtl = await cap
-    core = pa.Core(program, fifo=fifo, pins_in=pins_in)
+    core = core or pa.Core(program, fifo=fifo, pins_in=pins_in)
     run_and_compare.core = core
     core.pins_out, core.pins_oe = before
     ref = [before] + core.trace(cycles + 200)
@@ -378,3 +379,88 @@ async def test_spi_master_min_half_and_negative(dut):
         ok = False
         dut._log.info(f"mode mismatch rejected: {e}")
     assert not ok, "a mode 0 program passed against a mode 1 slave"
+
+
+# ---- R022: ALU, PINW, WAIT, BRA on a pin ----
+
+@cocotb.test()
+async def test_alu_ops(dut):
+    """Every ALU operation, checked through PUSH and the host read (and against the model)."""
+    host = await reset(dut)
+    prog = [pin_set(0, SET, direction=True), ldi(1, 0x1234), ldi(2, 0x0F0F)]
+    expect = []
+    for op, fn in ((ADD, lambda x, y: x + y), (SUB, lambda x, y: x - y), (AND, lambda x, y: x & y),
+                   (OR, lambda x, y: x | y), (XOR, lambda x, y: x ^ y), (MOV, lambda x, y: y)):
+        prog += [ldi(3, 0x1234), alu(3, 2, op), push(3)]
+        expect.append(fn(0x1234, 0x0F0F) & 0xFFFF)
+    prog += [ldi(4, 1), alu(4, 1, SUB), push(4), bra(len(prog) + 3)]   # 1 - 0x1234 wraps to 0xEDCD
+    expect.append((1 - 0x1234) & 0xFFFF)
+    await load(host, prog)
+    await start(host)
+    got = []
+    for _ in range(50):
+        if len(got) >= len(expect):
+            break
+        if (await host.transfer([0x00]))[0] & 0x20:
+            got += await read_words(host, 1)
+        else:
+            await ClockCycles(dut.clk, 20)
+    depth, pa.FIFO_DEPTH = pa.FIFO_DEPTH, 100   # nobody drains the model's RX FIFO, so let it grow
+    try:
+        core = pa.Core(prog)
+        core.trace(200)
+    finally:
+        pa.FIFO_DEPTH = depth
+    assert core.rx == expect, [hex(v) for v in core.rx]
+    assert got == expect, [hex(v) for v in got]
+
+
+class LoopbackCore(pa.Core):
+    """Model with the testbench's loopback: input pin `dst` follows output pin `src`, 3 clocks after the instruction
+    that drove it (1 to the pin, 2 in the synchroniser), as measured for D1 in R010."""
+
+    def __init__(self, program, src=0, dst=2):
+        self.hist, self.src, self.dst = [], src, dst
+        super().__init__(program, pins_in=self._lb)
+
+    def _lb(self, t):
+        return (((self.hist[t - 3] >> self.src) & 1) << self.dst) if t >= 3 else 0
+
+    def step(self):
+        super().step()
+        self.hist.append(self.pins_out)
+
+
+@cocotb.test()
+async def test_pinw_wait_bra_pin(dut):
+    """PINW writes all pins and directions and reads the pins; WAIT and BRA test a looped-back pin."""
+    host = await reset(dut)
+
+    async def loopback():
+        while True:
+            await FallingEdge(dut.clk)
+            dut.uio_in.value = (int(dut.uio_out.value) & 1) << 2
+
+    lb = cocotb.start_soon(loopback())
+    prog = [
+        ldi(1, 0x0B), pinw(1, W_DIRS),     # pins 0, 1, 3 driven
+        ldi(1, 0x01), pinw(1, W_PINS),     # 3: pin 0 high (looped back to pin 2)
+        wait(2, 1),                        # 3 clocks later
+        pin_set(1, SET),                   # marker 1
+        bra_pin(8, 2, high=True),          # taken
+        pin_set(3, SET),                   # 7: skipped
+        pinw(5, R_PINS),                   # 8: r5 = pins = 0x04
+        push(5),
+        pin_set(0, CLR),
+        wait(2, 0),
+        bra_pin(14, 2, high=False),        # 12: taken
+        pin_set(3, SET),                   # skipped
+        pin_set(1, CLR),                   # 14: marker off
+        bra(15),                           # 15: park
+    ]
+    core = LoopbackCore(prog)
+    await run_and_compare(dut, host, prog, 80, core=core)
+    lb.kill()
+    assert core.rx == [0x04], core.rx
+    assert await read_words(host, 1) == [0x04]
+    assert pins(dut) == (0x00, 0x0B)
