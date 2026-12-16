@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R038 · 2026-12-16 09:21 · WORK · B2 held-out breadth campaign (step 2 of 8, Manchester receiver on D2)
+**Hypothesis:** If I port D1's Manchester method to D2 (WAIT / BRA-on-pin poll for the mid-bit edge, DELAY to the
+3/4-bit point, SHIFT from the pin), then D1's tests pass with no RTL change in about 15 instructions; I expected a
+lower top rate than D1's 28 clocks per bit.
+**Did:** `explore/pru/test/test.py`: `manchester_rx_program(cpb)` (15 instructions), a model run, `manchester_rx_run`,
+`test_manchester_rx_heldout` (D1's frames and senders) and `test_manchester_rx_heldout_limits_and_negative`. Two
+temporary sweeps (removed). Right-justifying the byte (8 more shifts) would not fit the 3/4-bit window at a byte
+boundary, so the byte is pushed in r1[15:8] and the host shifts; the boundary path got its own DELAY, 3 shorter, so
+its sample lands where the others do. README, tables. No RTL change.
+**Measured:** explore/pru tests 25/25 -> 27/27. The three frames decode exactly at 120 clocks per bit, equal to the
+model; 3 % senders pass. Sweeps (exact / 3 % slow / 3 % fast): every rate from 60 down to 10 clocks per bit passes
+(10 is the shortest the program encodes). Negatives (L7): senders 40 % slow or 30 % fast fail. Mutation (reverted): a
+cpb/16 poll timeout makes the model decode [0, 0]. `git diff 11653de -- explore/pru/src`: 0 lines. `src/` tests 3/3.
+**Result:** worked on the first run: **D2's fifth held-out protocol**; both designs again pass the same held-out set
+(5). The prediction was wrong in an instructive way: D2 reaches 10 clocks per bit (6 Mbit/s) and D1 only 28, but the
+difference is my D1 program, whose byte boundary adds 4 clocks it does not compensate, not the ISAs (both poll in 2
+clocks and both have long delays). Correction to R037's result: 10BASE-T at 6 clocks per bit is close to what
+software reaches here, not far beyond it, so D4's case for a Manchester assist is weaker than assumed.
+**Lesson:** none new (an instance of L11's spirit: measure before believing a limit; the limit was the program).
+**Inbox:** none open (checked this step).
+**Next:** R039 (B2 step 3): give D1's Manchester program a compensated byte boundary (expected: about 10-12 clocks
+per bit) so the table compares ISAs, not programs; or a Manchester transmitter on both designs against `ManchesterSink`.
+
+---
+
 ## R037 · 2026-12-16 09:16 · WORK · B2 held-out breadth campaign (step 1 of 8, Manchester receiver on D1)
 **Hypothesis:** If D1 decodes Manchester by sampling each bit's first half at 3/4 bit after the last mid-bit edge and
 then waiting for the next mid-bit edge (WAIT for a 0's fall; for a 1's rise, a JMP PIN poll with a timeout that also

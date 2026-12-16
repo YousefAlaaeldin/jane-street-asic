@@ -38,6 +38,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Protocol | Instructions (D1) | Test | Notes |
 |---|---|---|---|
+| **Manchester receiver (held-out)**, IEEE 802.3 convention | 15 (D1: 14) | `test_manchester_rx_heldout`, `test_manchester_rx_heldout_limits_and_negative` | written after the freeze, no RTL change; D1's method (sample at 3/4 bit, WAIT or poll with a timeout for the mid-bit edge, re-time on it); the byte is pushed in [15:8] (the host shifts: right-justifying would not fit the window at a byte boundary), and the boundary path has its own shorter DELAY; down to 10 clocks per bit (6 Mbit/s) with senders 3 % off |
 | **PS/2 host (held-out)**: reads a keyboard, sends commands | 32 of 32 (D1: 26) | `test_ps2_heldout`, `test_ps2_heldout_inhibit`, `test_ps2_heldout_negative` | written after the freeze, no RTL change; the same transactions and tests as D1, with CLK held low between them; sends data as is (PIN direction = not C), parity from the host; after releasing CLK it waits 5 clocks so the synchroniser shows the release before the first WAIT for a falling edge (at one instruction per clock that WAIT otherwise passes at once); fills the whole program memory |
 | **NEC IR transmitter (held-out)**, frames and repeat codes, active high | 32 of 32 (D1: 22) | `test_nec_heldout`, `test_nec_heldout_negative` | written after the freeze, no RTL change; no divider, so every wait is a loop of 16385-clock iterations (2 per NEC unit: 546 us, 2.9 % short, inside every band); r3:r2 shift as one 32-bit register (two SHIFTs per bit, carry chained); the stop mark is the bit-mark code with no bits left; host sends a control word, then two 16-bit halves; every run equals its hand-counted clocks and the model's. Fills the whole program memory |
 | **1-Wire master (held-out)**, reset/presence, byte slots | 28 (D1: 21) | `test_onewire_heldout`, `test_onewire_heldout_negative` | written after the freeze, no RTL change; no divider, so delays are in clocks (60 per us); PIN = not C on the direction means the host sends data as is; CRC-8 on the chip would need about 9 more instructions and does not fit |
@@ -51,6 +52,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R038 | 27/27 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: Manchester receiver held-out program |
 | R035 | 25/25 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: PS/2 host held-out program |
 | R033 | 22/22 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: NEC IR held-out program |
 | R031 | 20/20 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: SPI slave program, modes 0-3 (B1) |
