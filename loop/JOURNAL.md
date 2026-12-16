@@ -17,6 +17,39 @@ Template:
 
 ---
 
+## R019 · 2026-12-16 05:10 · WORK · D2 pru (step 1 of 6)
+**Hypothesis:** If I build a minimal one-clock-per-instruction core (registers, LDI, ADDI, single-pin set/clear,
+BRA on a single-register test, DJNZ, DELAY) behind D1's unchanged host port, FIFOs and registers, then it passes
+the same five baseline tests as D1's first step, matches a Python model clock for clock, and costs less core logic
+than D1's engine, because it has no side-set, pin windows or 32-bit shifters; branch conditions are kept to single
+registers so depth stays at or under D1's 46.
+**Did:** First corrected R018's D1 judgement in `DIRECTIONS.md`: WAIT is used only by I2C and JMP PIN by no program
+yet; the revise rule still does not fire, because both are general primitives, and if PS/2 or Manchester later
+passes with JMP PIN the write-up must say it was added with them in view. Then `explore/pru/`: `src/host_spi.v` and
+`src/project.v` copied from D1 (only the engine's module name changes), `src/pru_core.v` (whole 16-opcode encoding
+written first, per L12, with the R019 subset implemented; same 32 x 24-bit memory and registered fetch as D1),
+`test/pruasm.py` (encoder and model `Core`), `test/test.py` (5 tests mirroring R007, helpers copied since D1's files are
+frozen), `test/Makefile`, `test/tb.v`, `area_sweep.sh` (copied from D1), `README.md`. D1's files are untouched.
+**Measured:** explore/pru tests 5/5 (idle, 10/10-clock square wave with a reserved op as no-op, DJNZ 5 pulses plus
+BRA zero / non-zero and a negative ADDI, a 3000-clock high time from one DELAY, stop / reload / restart), every
+program matching the model on every clock. Mutation check (L7, reverted): DELAY one clock short -> 3 tests fail;
+DJNZ testing before the decrement -> loop test fails; ADDI without sign extension -> loop test fails; restart keeping
+the PC -> restart test fails (4/4). Local: top 5157 cmos2 / 2834 MUX-aware cells, 1045 flip-flops; core alone
+4595 / 2512 (D1's engine: 7340 / 3759). Depth 46 (D1: 46). `explore/pio` tests untouched; `src/` tests 3/3.
+**Result:** worked, with two caveats. The area numbers are not yet comparable with D1: D2 has no PULL/PUSH yet, so
+synthesis removes most of the unused FIFO logic from the top; the core-only figures are fairer but still compare a
+subset with a full ISA. Depth already equals D1's: the deepest path is register read -> 16-bit ripple add (ADDI,
+DJNZ) -> register, which in generic gates is about 2 levels per bit (L11 applies). The branch path in front of the
+memory read is not the longest, as intended. The 3000-clock wait is one DELAY here (D1 needed nested loops before its
+divider); the square wave needs 6 instructions here against D1's 4, the first sign of D2's cost: timing and pin
+moves are separate instructions.
+**Lesson:** none new.
+**Inbox:** none open (checked this step).
+**Next:** D2 step 2: SHIFT, PIN = C, PULL and PUSH (FIFO logic then stays in the top, making area comparable), and
+UART TX from a program against `UartSink` with exact bit widths and instruction count next to D1's 13 / 9.
+
+---
+
 ## R018 · 2026-12-16 05:05 · REVIEW · D1 pio (budget used) -> D2 pru
 **Hypothesis:** If I judge D1 against the exit criteria written in R006 and revised in R012, with R013-R017's numbers,
 then the review can close D1's exploration on evidence and define D2 before it starts, because D1's budget is used

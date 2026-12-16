@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R018 on 2026-12-16. The loop rewrites this page every run.*
+*Updated by run R019 on 2026-12-16. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 33 days left |
-| Working on | **D2 pru** next (6-step comparison, from R019). **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
+| Working on | **D2 pru**, step 1 of 6 done (R019): minimal core, 5/5 tests, depth 46 (D1: 46); area not yet comparable (no FIFO use). **D1 pio** explored (R018): exit criteria met, kept as a Converge candidate. ISA frozen at `e1c89ef` (R014). 28/28 tests, 9173 local cells, depth 46 (guard: no step above 46 until real slack exists). Whole design about 16 % (MUX-aware count) to 20 % (cmos2) of the core, estimated from one CI point |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; R006-R011 pushed 6 builds within 25 min, which run at the same time, so their durations are not comparable |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C, held-out 1-Wire, WS2812 and NEC IR; self-tests 25/25 |
@@ -13,15 +13,15 @@
 | CI on `main` | test, docs and gds green for e336186 |
 
 ## Last runs
+- R019 (work, D2): minimal one-clock-per-instruction core behind D1's host port; 5/5 baseline tests, model
+  matched clock for clock, 4/4 mutations caught; deepest path is the 16-bit ripple add.
 - R018 (review): D1 closed with its exit criteria met (open risk: timing); D2 defined; L4 corrected with
   MUX-aware area; third held-out model (NEC IR) added to the benchmark.
-- R017 (work, D1): area breakdown: the program memory's read port, not its flip-flops, dominates; shared memory
-  saves only 7-11 % of a second engine; keep private memories, no second engine before real area numbers.
 - R012 (review): area binds after all (L4 rewritten: storage, not logic); park rule checked honestly and not
   applied (the deep paths can be cut without changing program timing); WAIT + I2C before the ISA freeze.
 
 ## Next up
-1. D2 steps 1-6 in `explore/pru/`: core, then UART TX, SPI master and a held-out protocol, measured like D1.
+1. D2 step 2: SHIFT, PIN = C, PULL/PUSH; UART TX from a program. Steps 3-6: SPI master, a held-out protocol.
 2. Review after D2 step 6 (or R024): compare D1 and D2 for Yousef's Converge choice on 2027-01-01.
 
 ## Needs you

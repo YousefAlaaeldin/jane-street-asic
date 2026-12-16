@@ -1,0 +1,38 @@
+# D2 pru: one small deterministic core with I/O instructions
+
+Prototype for direction D2 (see `loop/DIRECTIONS.md`), a timeboxed comparison with D1 (`explore/pio`). The host port
+(`src/host_spi.v`), the top level's FIFOs, registers, host commands and pin map are copied unchanged from D1, so only
+the core differs. Tests: `bash loop/test.sh explore/pru/test` in WSL. Area: `bash explore/pru/area_sweep.sh`.
+
+## Core
+
+r0-r7 (16 bits, r0 reads as 0), carry C, 8 pins (values and directions). **Every instruction takes exactly 1 clock**,
+branch taken or not; only DELAY, WAIT, PULL and PUSH take longer. Unlike D1 there is no delay field and no side-set:
+timing and pin moves are separate instructions. Program memory: 32 x 24 bits, the same 768 bits as D1.
+
+Instruction (24 bits): `[23:20]` op, `[19:17]` a, `[16:14]` b, `[13:0]` imm.
+
+| Op | Name | Effect | Status |
+|---|---|---|---|
+| 0 | `LDI` | r[a] = imm (0-16383) | R019 |
+| 1 | `ALU` | r[a] = r[a] op r[b]: add, sub, and, or, xor, mov | later |
+| 2 | `ADDI` | r[a] = r[a] + signed imm | R019 |
+| 3 | `SHIFT` | r[a] shifted by 1 left or right; bit in: 0, C or a pin; C = bit out | later |
+| 4 | `PIN` | one pin's value or direction: clear, set, = C, = not C | R019: clear, set |
+| 5 | `PINW` | all pins or directions = r[a][7:0], or r[a] = pins | later |
+| 6 | `BRA` | branch if: always, r[b] == 0, r[b] != 0, C, not C, pin high, pin low | R019: first three |
+| 7 | `DJNZ` | r[a] = r[a] - 1, branch if the result is not 0 (r[a] = N loops N times) | R019 |
+| 8 | `WAIT` | stall until a pin has a level | later |
+| 9 | `PULL` | r[a] = TX FIFO word [15:0]; stalls while empty | later |
+| 10 | `PUSH` | RX FIFO = r[a]; stalls while full | later |
+| 11 | `DELAY` | 1 + imm clocks | R019 |
+| 12-15 | reserved | no-op | |
+
+Branch conditions are single-register tests, so the logic in front of the program-memory read stays short.
+The executable specification is `test/pruasm.py` (`Core`).
+
+## Measurements
+
+| Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
+|---|---|---|---|---|---|
+| R019 | 5/5 | 5157 / 2834 | 4595 / 2512 | 46 | ISA subset; no PULL/PUSH yet, so the synthesizer removes most of the unused FIFO logic: not yet comparable with D1's 9177 / 4877. Deepest path: register read, 16-bit ripple add, register |

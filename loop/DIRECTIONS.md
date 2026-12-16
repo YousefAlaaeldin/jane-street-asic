@@ -84,8 +84,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
     in modes 0-3 (11), I2C master with stretching, repeated START and NACK (23). Held-out protocols on the frozen ISA
     with an empty RTL diff: WS2812 (9 instructions) and 1-Wire master (21). 28/28 tests, every hardware feature
     mutation-checked, negative tests for every protocol.
-  - *Revise rule:* did not fire. No instruction exists for one protocol alone (the additions after R008, side-set,
-    WAIT, JMP PIN and the divider, are each used by two or more protocols); the largest program (I2C, 23) fits in 32.
+  - *Revise rule:* did not fire, because every addition is a general primitive from FUNDAMENTALS, not because each
+    is already used twice: side-set is used by SPI and I2C, the divider by UART and 1-Wire, but WAIT only by I2C and
+    JMP PIN by no program yet (corrected in R019; R018 overstated this). JMP PIN was added in R014 after reading the
+    held-out list (PS/2, Manchester); if one of those later passes with it, the write-up must say so. The largest
+    program (I2C, 23) fits in 32.
   - *Park rule:* still open, not fired. Local depth stayed at the guard (46) through R013-R017, but no real slack
     figure exists. Promoting D1 without one is the main risk; the STATUS question to Yousef stands.
   - *Area:* about 16 % (MUX-aware) to 20 % (cmos2) of the core for one engine with host port and FIFOs, by one CI
