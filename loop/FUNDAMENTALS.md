@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R087 (2026-12-17).*
+*Last reviewed: R090 (2026-12-18).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -208,7 +208,9 @@ The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scor
 4. **Headroom:** D1's largest program is 30 of 32 (CAN), most are 9-26. D2 has five programs at 32 of 32 or over
    (NEC, PS/2, CAN, MDIO, and I2S's start fix at about 33), each fitted only by a structural fix (L18), so any later
    fix (a release, a timeout, a CRC) does not fit. If D2 were chosen, a 64-word memory looks necessary: about 3.3k
-   cells on D1's measure (R017), which would roughly close the area gap.
+   cells on D1's measure (R017), which would roughly close the area gap. D1's own limit showed in R088-R089: a full
+   CAN receiver (destuff, resync and ACK) needs a third counter and about 40-45 words, so D1 too would need an
+   assist and 64 words for that class.
 5. **Speed and margins:** D1's side-set and delay field make edges faster and programs about 0.6x D2's; D2's later
    sample points give more read margin at its fastest (SWD 2 clocks, JTAG 5, against D1's 0-1). Streams: D1's 32-bit
    OUT takes one host word per I2S frame, D2's 16-bit PULL two, so D2 streams about 2.2x slower (host-bound).
@@ -220,8 +222,9 @@ The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scor
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
   tried (three designed, two held-out) **[evidence: R008-R016]**, and for receiving: UART RX on both designs and
   SPI slave on D1 **[evidence: R027-R029]**. A three-way data-dependent decision (SWD's OK / WAIT / FAULT, acted on
-within one bit time) fits D1's chip-handled program, not D2's 32 words **[evidence: R047, R049]**. Still untested:
-receivers that recover a clock from data with bit stuffing (USB low speed), and anything faster than 6 clocks per bit.
+within one bit time) fits D1's chip-handled program, not D2's 32 words **[evidence: R047, R049]**. A receiver that
+recovers the clock from data with bit stuffing fits D1 only by giving up a job (CAN, R088-R089: two of destuff,
+resync, ACK). Still untested: USB low speed (NRZI as well), and anything faster than 6 clocks per bit.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;
@@ -230,10 +233,13 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
   the bit code, so one counter suffices for the run) **[evidence: R067]**; on D2 in exactly 32 (R068: the last bit
   is read back from the bus before the next is driven, so no register holds it) **[evidence: R068]**. Both keep the
   state the line already shows out of storage. A receiver that destuffs fits D1 (R071, 31 words, listen-only),
-  but with hard sync only: 0.5 % rate tolerance against CAN's 1.58 %, because no counter is left for a resync
-  timeout **[evidence: R071]**. A receiver that resynchronises fits D1 in 20 words if destuffing moves to the host:
-+-4.5 % relative offset, past the 3.2 % two CAN nodes may differ by (2 df) **[evidence: R088]**. Still untested:
-recovering the clock and ACKing on time in one program.
+  but with hard sync only: a 0.5 % relative rate offset, where two CAN nodes may differ by about 3.2 % (2 df, df at
+  most 1.58 %), because no counter is left for a resync timeout **[evidence: R071]**. A receiver that resynchronises
+  on every falling edge fits D1 in 20 words if destuffing moves to the host: 4.5 % relative offset, near the 5 % a
+  mid-bit sample allows over CAN's 10-bit edge gap **[evidence: R088]**. Answer for D1: any two of destuffing (with
+  the frame end), resynchronisation and the ACK slot, never all three: they need three counters and D1 has two
+  (an ACK variant without resync counts about 37 words on paper); a full node needs a third counter and a 64-word
+  memory **[evidence: R088 (measured), R089 (paper)]**. D2 is untested (B6, R091-R092).
 - Can a program keep a stream with no idle state gap-free (I2S, model R076)? Every protocol so far tolerates a
   pause between words or frames; I2S does not, so a PULL that stalls for host data, or a word boundary path longer
   than a bit path, is an error. Arithmetic (L26): 16-bit stereo is one 32-bit host word per frame on D1 (32 bit

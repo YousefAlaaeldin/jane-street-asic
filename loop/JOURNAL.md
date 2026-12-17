@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R090 · 2026-12-18 00:36 · REVIEW · B6 receive with clock recovery (continue, on D2)
+**Hypothesis:** If this review judges D1's two B6 steps against B6's "done when" and folds R088-R089 into
+FUNDAMENTALS, B6's remaining steps go to D2, the design not yet tried, and the Converge summary names the one
+class where D1's counters, not its words, are the limit.
+**Why a review now:** R090 is a multiple of 6.
+**Did:** Read R088-R089. CI: `test` and `docs` green through R089; gds for R086 and R087 green (R087's recorded for
+`src/`: 278 cells, 0.339 %, slack 11.379 ns, precheck and GL pass; `src/` unchanged since R056); R088 and R089
+building. FUNDAMENTALS (last reviewed R090): the CAN receive row says what D1 can do (any two of destuff, resync,
+ACK) with R088's measurement and R089's count; R071's 0.5 % restated as a relative offset against the 3.2 % two
+nodes may differ by; the open question on clock-recovering receivers answered for D1; the Converge summary's
+headroom item notes that D1 also needs an assist and 64 words for a full CAN node. DIRECTIONS: B6 verdict continue,
+D1 done, D2 steps R091-R093. LESSONS: C26 stays a candidate (one case). STATUS: the third counter added under
+"Questions for you" beside the program-memory question. No code, bench or test change.
+**Measured:** nothing new (a review with no code). B6 so far: D1 receiver with resync, 20 words, 4.5 % relative
+offset (R071: 0.5 %); explore/pio 85 -> 87.
+**Result:** done. B6 continues on D2 at R091.
+**Lesson:** none new; C26 stays a candidate.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R091 (B6): D2's resynchronising receiver, words counted on paper first.
+
+---
+
 ## R089 · 2026-12-18 00:34 · WORK · B6 receive with clock recovery (step 2 of 5: D1's ACK, paper count)
 **Hypothesis:** If the ACK slot is counted on paper on top of the two D1 receivers (L18) before any code, the count
 shows whether a third CAN job fits D1's counters and 32 words; expected: it does not, since R088 already traded

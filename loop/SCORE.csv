@@ -101,3 +101,4 @@ R086,2026-12-17,8cb0615,B5,explore/pru,61,61,4,11,7120,,,,,,,"PS/2 vs keyboard p
 R087,2026-12-17,cce654b,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds of R082 (src unchanged since R056); R066-R082 gds all green
 R088,2026-12-18,8cb0615,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds of R085 (src unchanged since R056); R083-R085 gds green
 R088,2026-12-18,9c2ab6f,B6,explore/pio,87,87,5,11,9173,1437,,,,,,"CAN RX with resync on every falling edge, 20 words, host destuffs: +-4.5% rel offset pass, +-5% fail; git diff e1c89ef empty"
+R090,2026-12-18,9c2ab6f,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds of R087 (src unchanged since R056); R086-R087 gds green

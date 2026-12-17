@@ -519,6 +519,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   next to the memory; an 8-bit one would do for CAN's 1-108 bits). **Verdict under the exit rule:** D1's receiver
   does not fit after 2 steps (R088, R089); B6 moves to D2 after the R090 review. Not built: the ACK variant without
   resync (it would show only that the host-fed chunk scheme works, at 0.5 %).
+- **R090 review: continue, on D2.** Against "done when": D1 is done (receiver measured for tolerance, R088; the ACK
+  written up as not fitting with the assist that would make it fit, R089). The hypothesis was half right: D1 did
+  resynchronise (4.5 %, beyond the 1.5 % guessed, by dropping destuffing rather than the CRC check), but not with
+  the ACK in 32 words. Next, D2 (8 registers and an ALU, so counters are not its limit; words are, L18):
+  R091 the resynchronising receiver (R088's host-destuff scheme first, swept with R088's frames and offsets,
+  its words counted on paper before code); R092 whether destuffing or the ACK fits beside it, or a paper count if
+  not; R093 spare (or the review's write-up of B6 for the Converge question). Budget unchanged (R093 the last).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
