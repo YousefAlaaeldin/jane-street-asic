@@ -294,7 +294,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   bench's `design_puller`, output-delay options for the 1-Wire, PS/2 and I2C models.
 
 ## B4 held-out breadth, second round: new held-out models on both frozen designs
-- **Status:** active from R066 (decided in the R065 review). R066 is a review (multiple of 6) and adds the first model.
+- **Status:** **done (R081 review): 11 of 11 steps (R067-R071, R073-R075, R077, R079, R080).** Active from R066
+  (decided in the R065 review). R066 is a review (multiple of 6) and adds the first model.
   *R066: the CAN 2.0A transmit model is written (`bench/protocols/can.py`, 6 self-tests, 4 mutation checks). Steps
   used: 0 of 8 (models come from reviews). Next: R067 CAN on D1 (paper count first), R068 CAN on D2.*
 - **Progress:** step 1 (R067): CAN 2.0A transmit on D1, 30 instructions, chip-handled with bit stuffing on the chip
@@ -394,6 +395,37 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 8 steps (2 work steps per model plus one spare each for a follow-up; models come from reviews).
 - **Exit / park rule:** a model that fits neither design within 2 steps is written up with its overflow on paper
   (what would make it fit) and B4 moves to the next model.
+
+- **Outcome (R081 review):** done; "done when" met (3 new models, each tried on both designs). Held-out D1 8 -> 11,
+  all chip-handled; D2 8 -> 11 (9 chip-handled + 2 host-assisted); zero RTL change on either. The hypothesis held on
+  D1 (every model fit within 32: 30, 26, 17) and was beaten on D2 (stuffing, expected to overflow, fit at 32 of 32;
+  MDIO 32 of 32; I2S 25), but D2 met its ceiling again in a robustness fix (I2S start, about 33). Primitives newly
+  tested: bit stuffing (CAN), a managed turnaround with a 32-bit preamble (MDIO), a stream with no idle state (I2S).
+  Lessons: L27, L28 (promoted R072); L18, L21, L25, L26 gained evidence; C25 (R078) open. Not done: a full CAN node
+  (counters on D1, words on D2: FUNDAMENTALS); output-delay options for open-drain devices (moved into B5).
+
+## B5 spec corners: run the open-drain programs against devices at the edges of their specs
+- **Status:** active from R082 (decided in the R081 review).
+- **Why now, and why this:** Explore ends 2026-12-31 and the Converge choice is Yousef's, so the loop works on what
+  pays off for either design. Every protocol program so far was judged against devices at nominal timing (plus the
+  SWD, JTAG, SPI and MDIO targets' output delay, B3/B4). The open-drain held-out programs (1-Wire, PS/2) and D1's
+  I2C master are where real parts vary most, and the bench already models their spec ranges: `OneWireSlave` takes a
+  presence delay of 15-60 us, a presence pulse of 60-240 us and a read-0 hold of 1-15 us; `Ps2Device` a clock half
+  period of 30-50 us; `I2cSlave` clock stretching. So the first steps need no bench change (rule 5).
+- **Hypothesis:** both designs' 1-Wire and PS/2 programs, and D1's I2C master, pass at every corner of those ranges
+  with no program change, because their samples sit inside the specs' guaranteed windows; where one fails, the
+  failure is a fixable sample point in the program (L24's kind), not an instruction-set limit.
+- **Steps:** R082 1-Wire at the corners on both designs (8 corners of 3 parameters, or the 4 that bound the sample
+  point); R083 PS/2 at 30 and 50 us half periods on both designs, plus a device that answers at the latest moment
+  the spec allows; R084 is a review (a multiple of 6): the I2C slave's data hold time (an option it does not have yet;
+  bench addition) and the results so far; R085 I2C at the corners on D1; R086 spare.
+- **Inherits:** the bench models and their parameter checks, L7 (each corner test is seen to fail by a corner just
+  outside it, where the model allows one), L24 (margins are measured, not argued), L25.
+- **Done when:** the three protocols are run at their spec corners on every design that has a program for them, or
+  2026-12-31.
+- **Budget:** 5 steps (R082, R083, R085, R086, plus R084's bench addition).
+- **Exit / park rule:** a corner that fails is fixed in the program if that fits in 32 words and one step; otherwise
+  it is written up with its cause, and B5 moves on.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

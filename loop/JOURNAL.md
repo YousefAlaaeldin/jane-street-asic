@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R081 · 2026-12-17 21:18 · REVIEW · B4 closed; B5 spec corners chosen
+**Hypothesis:** If this review scores B4 (its budget used up at R080) against its exit criteria, closes it, and picks
+the next direction from what pays off for either design, the remaining Explore days go to work that counts whichever
+design Yousef promotes; and a one-page summary of the D1/D2 evidence makes his Converge choice (due 2027-01-01)
+quicker.
+**Why a review now:** B4's budget (11 steps after R076's extension) was used up by R080 (PROTOCOL section 3).
+**Did:** Read R077-R080. CI: `test` and `docs` green through R079 (R080's running); gds rebuilds the unchanged `src/`.
+DIRECTIONS: **B4 done** (outcome written: held-out D1 8 -> 11, D2 8 -> 11, zero RTL change); **B5 spec corners**
+written before starting (hypothesis, steps, budget 5, done when, exit rule, what it inherits). It needs no bench
+change to start: `OneWireSlave` and `Ps2Device` already take their spec ranges as parameters. FUNDAMENTALS: last
+reviewed R081; a "For the Converge choice" section in PROTOCOL.md's scoring order. LESSONS: L26 gains R077 and R079
+(the host-to-engine word width sets a stream's rate); C25 stays a candidate (one case). STATUS rewritten. No code,
+bench or test change.
+**Measured:** nothing new (a review with no code). Counts checked against SCORE.csv and the READMEs: held-out D1 11
+(all chip-handled), D2 11 (9 + 2); designed D1 5, D2 4.
+**Result:** done. B4 met its "done when"; B5 starts at R082.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R082 (B5): 1-Wire on both designs at the slave's spec corners.
+
+---
+
 ## R080 · 2026-12-17 21:05 · WORK · B4 held-out breadth (step 11 of 11, the spare: I2S from an empty FIFO)
 **Hypothesis:** If the I2S programs are started before the host writes any data (the from-reset rule of L25, applied
 to a stream), both fail: each runs its lead bit clocks before its first PULL, so the receiver locks and then sees the

@@ -188,7 +188,10 @@ pins of both designs (one shared port RTL): words in one WRITE_FIFO frame arrive
 the port's limit of clk/8). With the bench's host model, one word per frame costs 332 clocks and a status poll per
 word 408; those two include the bench host's 12-clock gap between frames, so they are host numbers, not chip
 numbers. A stream with no flow control also needs a head start: the first streamed word lands about 320 clocks
-after its frame begins. *Evidence: R043 (arithmetic), R063 (measured). Confidence: high for the 256; the other two
+after its frame begins. A stream with no idle state shows it on the wire: I2S runs gap-free down to 10 clocks per
+bit clock on D1 (one 32-bit word per stereo frame) and 22 on D2 (two 16-bit PULLs per frame), so the width of the
+host-to-engine word sets a stream's rate as much as the port does. *Evidence: R043 (arithmetic), R063 (measured),
+R077, R079 (I2S on both designs, measured over 40 frames). Confidence: high for the 256; the other two
 depend on the host.*
 
 **L27. Keep out of storage any state the line already shows; when counters run out, a copy of the code can hold a

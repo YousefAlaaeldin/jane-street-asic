@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R076 (2026-12-17).*
+*Last reviewed: R081 (2026-12-17).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -189,6 +189,27 @@ timeout (CAN allows 1.58 %; hard sync alone gave 0.5 %, measured), the frame len
 before it, each a counter or an XOR beyond D1's two counters. On D1 the limit is counters, on D2 it is words
 **[evidence: R070 (estimate), R071 (measured)]**. That is the case D4's assists (edge-tracking clock recovery,
 destuffing, CRC) or a larger program memory would have to answer.
+
+## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
+The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scoring order of PROTOCOL.md:
+1. **Held-out protocols (flexibility):** 11 on each, zero RTL change since each freeze. D1: all 11 chip-handled.
+   D2: 9 chip-handled, SWD and JTAG only as bit engines with the host making the protocol decisions (4-6 host round
+   trips per transaction against 1-2), because the chip-handled split does not fit 32 words.
+2. **Designed protocols:** D1 5 (UART TX and RX, SPI master and slave modes 0-3, I2C master); D2 4 (no I2C master
+   written).
+3. **Hardware:** both meet 60 MHz on the real IHP flow (D1 +4.40 ns, D2 +2.79 ns). D2 is smaller: 8835 cells (13.1 %)
+   against D1's 10995 (16.0 %), and about 78 % locally. Neither is near the routing band; the 8x4 tile budget holds
+   either with room for a second engine (L4).
+4. **Headroom:** D1's largest program is 30 of 32 (CAN), most are 9-26. D2 has five programs at 32 of 32 or over
+   (NEC, PS/2, CAN, MDIO, and I2S's start fix at about 33), each fitted only by a structural fix (L18), so any later
+   fix (a release, a timeout, a CRC) does not fit. If D2 were chosen, a 64-word memory looks necessary: about 3.3k
+   cells on D1's measure (R017), which would roughly close the area gap.
+5. **Speed and margins:** D1's side-set and delay field make edges faster and programs about 0.6x D2's; D2's later
+   sample points give more read margin at its fastest (SWD 2 clocks, JTAG 5, against D1's 0-1). Streams: D1's 32-bit
+   OUT takes one host word per I2S frame, D2's 16-bit PULL two, so D2 streams about 2.2x slower (host-bound).
+6. **Clarity:** D2's ISA (registers, ALU, one instruction per clock) reads like a small CPU; D1's (side-set, delay,
+   shift windows) is PIO-like and denser. The ALU's advantage stayed theoretical: no program needed it where D1 had
+   no equivalent (L18).
 
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
