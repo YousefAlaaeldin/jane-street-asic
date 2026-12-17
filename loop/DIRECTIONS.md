@@ -534,6 +534,21 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   word handling needs a balancing pair. D2 has registers to spare (r4, r5, r7 free) but only 2 words: R092 counts
   destuffing (a run register and its tests) or the ACK beside this on paper first; it will not fit 32 words if it
   needs more than 2.
+- **R092 (step 4 of 5, paper count, L18): neither destuffing nor the ACK fits beside D2's resync.** Counted against
+  R091's 30-word listing; D2 has the registers (r4, r5, r7 free) but 2 words.
+  | Addition | What it needs | Words |
+  |---|---|---|
+  | Destuffing and frame end | r4 run and r5 last bit, updated on the three paths that store a bit (0, edge, timeout): about 3 each plus 1 to keep each path's length; a stuff-pending flag (r7) tested before SMP stores, a skip path that checks and does not store; 6 recessive ends the frame (push the partial word and r2) | about 20: **50** |
+  | ACK slot | r5 counts wire bits to the ACK on the three paths (DJNZ, 1 each, plus 1 each to keep lengths); the count from the host by a PULL at a fixed bit (the host knows it only once it has the data and its CRC: the CRC's stuff bits depend on it); drive TX dominant for one bit and resume the timing | about 13: **43** |
+  | Both (a full node) | | about **63** |
+  Even R070's listen-only destuffing receiver without resync was 32-36 on paper. So D2 needs the 64-word memory for
+  either addition and fills it for a full node (63 of 64, before any fix); D1 needs a third counter and about 40-45
+  words. The ACK also asks the host for a count it can know only about 15 to 20 bits before the slot (the CRC field),
+  through 16-bit RX words that arrive every 16 bits: not at real CAN rates on either design, so a full node wants the
+  count on the chip (destuffed bits from the DLC), which is the destuffing row again. **B6 "done when" is met**: both
+  designs have a receiver measured for tolerance (D1 R088, D2 R091: both 4.5 %), and the ACK and destuffing beside
+  resync written up with what would make them fit (D1: a third counter + 64 words; D2: 64 words). R093 is the review
+  that closes B6.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

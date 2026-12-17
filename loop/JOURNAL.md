@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R092 · 2026-12-18 00:51 · WORK · B6 receive with clock recovery (step 4 of 5: D2 destuffing or ACK, paper count)
+**Hypothesis:** If destuffing and the ACK are counted on paper against R091's 30-word listing (L18), neither fits
+the 2 words left, so the step writes up how many words each needs instead of a failed build, closing B6's "done
+when" for D2.
+**Did:** Paper count only, in DIRECTIONS (B6, R092): what each addition needs on D2 (registers are free: r4, r5,
+r7; words are not), as a table with word totals; what the ACK asks of the host (a count it can know only once the CRC
+field is known, about 15-20 bits before the slot, through 16-bit RX words); the verdict. STATUS (the question on a
+full CAN receiver now covers both designs). No code or test change.
+**Measured (paper):** destuffing and frame end beside resync about 50 words; the ACK about 43; a full node about 63
+(R070's listen-only destuffer without resync was 32-36). So D2 needs the 64-word memory for either addition and
+fills it for a full node; D1 needs a third counter and about 40-45 words (R089).
+**Result:** as expected. B6's "done when" is met: both designs resynchronise (4.5 %, measured), and the ACK and
+destuffing beside resync are written up with what would make them fit. R093 reviews and closes B6.
+**Lesson:** none new (L18; "D1's limit is counters, D2's is words" holds for the receiver too).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R093 review: close B6, choose the last Explore-phase work.
+
+---
+
 ## R091 · 2026-12-18 00:37 · WORK · B6 receive with clock recovery (step 3 of 5: D2 resync)
 **Hypothesis:** If D2 runs R088's scheme (store every wire bit, re-centre on each falling edge, the host destuffs),
 it reaches D1's 4.5 % with registers to spare but more words (about 29, counted on paper first), because D2 has no
