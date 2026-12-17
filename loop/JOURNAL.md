@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R063 · 2026-12-17 09:08 · WORK · B3 margins and start-up campaign (step 5 of 6, host-port rate, C16)
+**Hypothesis:** C16 (R043) says, from arithmetic only, that the host port delivers at best one 32-bit word per 256
+clocks (SCK = clk/8, 32 bits x 8 clocks), so it, not the engine, bounds every sustained transmit rate. If a program
+that only marks each word it pulls runs with the host streaming words, the marks should be exactly 256 clocks apart,
+and one word per frame should cost a 5-byte frame plus the gap between frames.
+**Did:** First attempt (D1, not kept): a 32-byte Manchester frame streamed in one WRITE_FIFO frame with 1 word
+preloaded, at several rates in both word formats: every case failed, also where the host should keep up (the first
+streamed word lands about 320 clocks after the frame begins, after the preloaded word has run out; and with no flow
+control a 4-word FIFO absorbs only a few words of rate mismatch). That tests the harness, not the port, so it was
+replaced by a direct measurement on the pins: `word_pulse_program` (6 instructions: pin low, drive, then per word
+PULL, pin high, pin low) and `test_host_port_word_rate` on both designs (12 words: one frame; one word per frame;
+one word per frame after a status poll), asserting the spacings exactly. FUNDAMENTALS (primitive 10 now measured),
+LESSONS (C16 measured), DIRECTIONS, STATUS, READMEs.
+**Measured:** both designs, identical (one host port RTL): 256 clocks per word in one frame (11 of 11 spacings), 332
+one word per frame (5 x 64 + a 12-clock frame gap of the bench host), 408 with a status poll per word (+ 64 + 12).
+explore/pio 63/63 -> 64/64, explore/pru 42/42 -> 43/43. `git diff e1c89ef -- explore/pio/src`, `git diff 11653de --
+explore/pru/src`: empty.
+**Result:** worked; C16's number is now a measurement. Consequences in numbers: an endless stream needs bit times per
+word x clocks per bit >= 256 (D1's host-encoded Manchester 16 bit times per word: 16 clocks per bit sustained; one
+byte per word: 32); with one word per frame (332) or polling (408) it is 1.3x or 1.6x worse, so a host should batch
+words and poll rarely. D2 takes 16 bits per pull, so its words carry half as many bit times at best.
+**Lesson:** C16 measured (for the next review to promote). Process note: a pass/fail sweep of a whole protocol mixed
+three effects (start-up latency, overrun, underrun); measuring the one quantity directly on a pin settled it in one
+run.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R064 (B3, last step): open-drain discipline: on both designs, check through the existing I2C, 1-Wire and
+PS/2 harnesses that a program never drives an open-drain pin high (the bench's `design_puller` does not model it).
+
+---
+
 ## R062 · 2026-12-17 08:59 · WORK · B3 margins and start-up campaign (step 4 of 6, SPI slave MISO)
 **Hypothesis:** R059's model survey showed both SPI slave programs driving MISO from the first clock whatever CS_N is.
 If the programs wait for CS_N before setting MISO's direction, MISO stays free until first selected with no size or

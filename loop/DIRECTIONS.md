@@ -276,6 +276,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   frames is written down as a limit, not done: neither program watches CS_N while following SCK (D1's WAIT and JMP
   PIN see one pin each), so it needs the host to mark each frame's last byte; on paper D1 CPHA 1 11 -> 15 words, CPHA
   0 14 -> about 20 with the next byte's first bit 2 clocks later (minimum half period about 9 instead of 7).
+- **Progress:** step 5 (R063): C16 measured on the pins of both designs (`test_host_port_word_rate`, a 6-instruction
+  program pulsing a pin per word pulled): 256 clocks per word in one WRITE_FIFO frame, 332 one word per frame, 408
+  with a status poll per word; identical on both (one port). A first attempt that streamed Manchester with no flow
+  control failed at every rate (first word late, then FIFO over- or underrun): written down, not kept.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -2045,3 +2045,54 @@ async def test_spi_slave_miso_released_until_selected(dut):
         in_bit(dut, "uio_in", 2)(0)
         await ClockCycles(dut.clk, 20)
         assert (int(dut.uio_oe.value) >> 3) & 1, f"mode {mode}: MISO not driven after CS_N fell"
+
+
+# ---- R063 (B3): the host port's sustained word rate (C16), on the pins. The host port is the same RTL as D1's
+# (`host_spi.v`); measured here too, through D2's PULL. A 6-instruction program pulses pin 0 once per word.
+
+def word_pulse_program():
+    """Pin 0 low (value before driver, L25), then per word: PULL, pin high, pin low."""
+    return [pin_set(0, CLR), pin_set(0, SET, direction=True), pull(1), pin_set(0, SET), pin_set(0, CLR), bra(2)]
+
+
+async def word_intervals(dut, write_words, words, polled=False):
+    """Clocks between successive word pulses while the host sends `words`: in one WRITE_FIFO frame
+    (write_words = len(words)) or one word per frame, optionally polling the status byte before each write."""
+    host = await reset(dut)
+    await load(host, word_pulse_program())
+    await start(host)
+    rises = []
+
+    async def watch():
+        prev, t = 0, 0
+        while True:
+            await FallingEdge(dut.clk)
+            v = int(dut.uio_out.value) & 1
+            if v and not prev:
+                rises.append(t)
+            prev, t = v, t + 1
+
+    w = cocotb.start_soon(watch())
+    for k in range(0, len(words), write_words):
+        if polled:
+            assert not (await host.transfer([0x00]))[0] & 0x01, "TX FIFO full: the engine should never fall behind"
+        await host.transfer(pa.write_fifo(*words[k:k + write_words]))
+    await ClockCycles(dut.clk, 100)
+    w.cancel()
+    assert len(rises) == len(words), (len(rises), len(words))
+    return [b - a for a, b in zip(rises, rises[1:])]
+
+
+@cocotb.test()
+async def test_host_port_word_rate(dut):
+    """The same spacings as D1 (one port): 256 clocks per word in one WRITE_FIFO frame, 332 with one word per frame,
+    408 with a status poll per word. D2 takes 16 bits per word, so its sustained transmit rate is bounded by 16 bits
+    per 256 clocks at best, half of D1's 32 when D1's format packs a whole word."""
+    words = [0x01020304 * (i + 1) & 0xFFFFFFFF for i in range(12)]
+    one_frame = await word_intervals(dut, len(words), words)
+    per_word = await word_intervals(dut, 1, words)
+    polled = await word_intervals(dut, 1, words, polled=True)
+    dut._log.info(f"word spacing: one frame {one_frame}; one word per frame {per_word}; polled {polled}")
+    assert one_frame == [256] * 11, one_frame
+    assert per_word == [332] * 11, per_word
+    assert polled == [408] * 11, polled

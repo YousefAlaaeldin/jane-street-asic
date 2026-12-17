@@ -2842,3 +2842,56 @@ async def test_spi_slave_miso_released_until_selected(dut):
         in_bit(dut, "uio_in", 2)(0)
         await ClockCycles(dut.clk, 20)
         assert (int(dut.uio_oe.value) >> 3) & 1, f"mode {mode}: MISO not driven after CS_N fell"
+
+
+# ---- R063 (B3): the host port's sustained word rate (C16), measured on the pins. The host port is the same RTL on
+# both designs (`host_spi.v`). A 6-instruction program pulses pin 0 once per word it pulls, so with the engine far
+# faster than the host the pulse spacing is the rate at which the host port delivers words.
+
+def word_pulse_program():
+    """Pin 0 low (value before driver, L25), then per word: PULL, pin high, pin low."""
+    return [set_(PINS, 0), set_(PINDIRS, 1), pull(), set_(PINS, 1), set_(PINS, 0), jmp(2)]
+
+
+async def word_intervals(dut, write_words, words, polled=False):
+    """Clocks between successive word pulses while the host sends `words`: in one WRITE_FIFO frame
+    (write_words = len(words)) or one word per frame, optionally polling the status byte before each write."""
+    host = await reset(dut)
+    await load(host, word_pulse_program(), base=0, count=1)
+    await start(host)
+    rises = []
+
+    async def watch():
+        prev, t = 0, 0
+        while True:
+            await FallingEdge(dut.clk)
+            v = int(dut.uio_out.value) & 1
+            if v and not prev:
+                rises.append(t)
+            prev, t = v, t + 1
+
+    w = cocotb.start_soon(watch())
+    for k in range(0, len(words), write_words):
+        if polled:
+            assert not (await status(host)) & 0x01, "TX FIFO full: the engine should never fall behind here"
+        await host.transfer(pa.write_fifo(*words[k:k + write_words]))
+    await ClockCycles(dut.clk, 100)
+    w.cancel()
+    assert len(rises) == len(words), (len(rises), len(words))
+    return [b - a for a, b in zip(rises, rises[1:])]
+
+
+@cocotb.test()
+async def test_host_port_word_rate(dut):
+    """At the host SCK the tests use (clk/8, the port's limit), words streamed in one WRITE_FIFO frame arrive exactly
+    one per 256 clocks (32 bits x 8): the port's ceiling, C16. One word per frame costs 5 bytes plus the frame gap
+    (332 clocks with the bench host); polling the status byte before each write adds a 1-byte frame (408). These spacings, not the engines, bound every
+    sustained transmit rate: bit times per word x clocks per bit must be at least the spacing."""
+    words = [0x01020304 * (i + 1) & 0xFFFFFFFF for i in range(12)]
+    one_frame = await word_intervals(dut, len(words), words)
+    per_word = await word_intervals(dut, 1, words)
+    polled = await word_intervals(dut, 1, words, polled=True)
+    dut._log.info(f"word spacing: one frame {one_frame}; one word per frame {per_word}; polled {polled}")
+    assert one_frame == [256] * 11, one_frame
+    assert per_word == [332] * 11, per_word   # 5 bytes x 64 + the bench host's 12-clock frame gap
+    assert polled == [408] * 11, polled       # + a 1-byte status frame (64 + 12)

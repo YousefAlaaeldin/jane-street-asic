@@ -177,9 +177,10 @@ A harness that waits for a start condition must also check what the pins did bef
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C16 (R043).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per 256 clocks at
-  best (SCK <= clk/8), so a program's word format sets its sustained rate (8 bit times per word with one byte per
-  word, 16 with host-encoded Manchester); pack words densely. Arithmetic only, not measured.
+- **C16 (R043; measured R063).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per
+  256 clocks at best (measured exactly on the pins of both designs: one WRITE_FIFO frame; 332 with one word per
+  frame, 408 with a status poll per word), so a program's word format sets its sustained rate (bit times per word x
+  clocks per bit >= 256); pack words densely. Measured now, so the next review can promote it.
 - Earlier candidates: none open. (R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

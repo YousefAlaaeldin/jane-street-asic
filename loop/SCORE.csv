@@ -69,3 +69,5 @@ R061,2026-12-17,c540b7a,B3,explore/pio,62,62,5,8,9173,1437,,,,,,"SPI master marg
 R061,2026-12-17,c540b7a,B3,explore/pru,41,41,4,8,7120,,,,,,,"SPI master margin: 3 clocks at min half 5 (4 fails), all modes; git diff 11653de empty"
 R062,2026-12-17,78d352e,B3,explore/pio,63,63,5,8,9173,1437,,,,,,"SPI slave: MISO undriven until first CS_N low (reorder, same size/speed); new test fails on old programs; git diff e1c89ef empty"
 R062,2026-12-17,78d352e,B3,explore/pru,42,42,4,8,7120,,,,,,,SPI slave: MISO undriven until first CS_N low (reorder); git diff 11653de empty
+R063,2026-12-17,39fa5c8,B3,explore/pio,64,64,5,8,9173,1437,,,,,,"host-port word rate on pins: 256 clk/word one frame, 332 per frame, 408 polled (C16 measured); git diff e1c89ef empty"
+R063,2026-12-17,39fa5c8,B3,explore/pru,43,43,4,8,7120,,,,,,,"host-port word rate: same as D1 (256/332/408, one port); git diff 11653de empty"

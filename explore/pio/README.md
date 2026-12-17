@@ -81,6 +81,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R063 | 64/64 | 9173 / 1437 | 46 | no RTL change since the freeze: host-port word rate on the pins (256 clocks per word streamed, 332 per frame, 408 polled) |
 | R062 | 63/63 | 9173 / 1437 | 46 | no RTL change since the freeze: SPI slave leaves MISO undriven until first selected (reordered, same size) |
 | R061 | 62/62 | 9173 / 1437 | 46 | no RTL change since the freeze: SPI master margin with the slave late (half - 3 clocks; none at the minimum 3) |
 | R059 | 61/61 | 9173 / 1437 | 46 | no RTL change since the freeze: start-up check of every idle-level program on the RTL from reset (C22); UART TX (both) and SPI master fixed by reordering (value before direction), same sizes |

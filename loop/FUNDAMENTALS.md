@@ -106,7 +106,11 @@ Consequences **[belief, from the table]**:
     For sustained streams the host port binds first: at SCK <= clk/8 it delivers one 32-bit word per 256 clocks at
     best, which is 16 bit times of host-encoded Manchester (sustained only down to 16 clocks per bit) and 8 bit times
     with one byte per word (32); faster rates are bursts of the 4-word FIFO. A line-coding assist therefore matters
-    less than host bandwidth or a deeper FIFO **[belief, from the port's arithmetic; not measured]**. NRZI and bit
+    less than host bandwidth or a deeper FIFO. Measured on the pins of both designs (R063, one shared host port):
+    words streamed in one WRITE_FIFO frame arrive exactly 256 clocks apart; one word per frame 332; a status poll
+    before each write 408 **[evidence: R063]**. A stream with no flow control also needs the host to start early
+    enough: the first streamed word lands about 320 clocks after the frame begins, so the program must be preloaded
+    with at least 2 words, and a 4-word FIFO absorbs a rate mismatch of only a few words (R063's first attempt). NRZI and bit
     stuffing (USB) are untested. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
     shift.
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several

@@ -56,6 +56,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R063 | 43/43 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: host-port word rate on the pins, the same as D1 (one port) |
 | R062 | 42/42 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: SPI slave leaves MISO undriven until first selected (reordered, same size) |
 | R061 | 41/41 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: SPI master margin with the slave late (3 clocks at the minimum half period 5) |
 | R059 | 40/40 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: start-up check of every idle-level program on the RTL from reset (C22); UART TX and SPI master fixed by reordering, same sizes |
