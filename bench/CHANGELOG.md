@@ -87,3 +87,18 @@
   partner model in the loopback); a host without a line reset gets no reply. Mutation checks (not committed): ACK
   bits sent MSB first fail 4 tests; without the contention check the no-turnaround host is still caught, by the hold
   check. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-17 (R048 review): added the seventh held-out model, `jtag.py`: IEEE 1149.1 JTAG with the design as the
+  host (a JTAG probe). `JtagTarget` is one TAP: the 16-state controller on TMS at TCK rises, a 4-bit IR (Capture-IR
+  loads 0b0001; Test-Logic-Reset selects IDCODE), data registers IDCODE (32, read-only), BYPASS (1, captures 0; also
+  every unknown code) and USER (32, read/write), TDI shifted LSB first on rises and TDO changed on falls (driven only
+  in the Shift states, otherwise 1), a register of length L delaying TDI by L bits. It logs Test-Logic-Reset entries,
+  Update-IR values and Update-DR (instruction, bits shifted, value), and every state passed. Host errors are wire
+  checks (L6, L8): TMS/TDI not held from the clock before a TCK rise (setup) or for `hold` clocks after it, and TCK
+  phases shorter than `min_half`. Not modelled: TRST, boundary scan, several TAPs in a chain. Self-tests (4): IDCODE
+  after reset, the IR capture pattern, BYPASS delaying by one bit, USER read/write with a scan through Pause-DR, a
+  reset from Run-Test/Idle; a hand-checked wire (the exact state path of a reset and an IR scan, 16 rises 8 clocks
+  apart, TDO 1 0 0 0 and changing only after TCK falls); broken hosts caught with the right reason (hold, with
+  hold = 2 as for SWD; setup; short TCK phases) and a host that leaves TMS = 0 on the last bit seen in the log as the
+  wrong instruction. Mutation checks (not committed): no shift on the Shift -> Exit1 edge fails 3 of 4 tests; TDO
+  changed on rises instead of falls fails the wire test only; without the setup check the setup host passes.
+  Review-run addition (GUARDRAILS rule 5).

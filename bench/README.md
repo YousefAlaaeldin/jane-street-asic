@@ -29,7 +29,7 @@ Directions must not add hardware aimed at one of these by name; they should come
 | NEC infrared | pulse-distance coding with long gaps | `nec.NecReceiver` (partner: `nec.NecSender`), done |
 | DMX512 | UART at 250 kbaud plus a long break and mark-after-break | to do |
 | SWD (host: the design is a debug probe) | one bidirectional pin with turnarounds, a three-way ACK (OK, WAIT and retry, sticky FAULT), 33-bit data phases with parity | `swd.SwdTarget` on `swd.SwdLine` (partner: `swd.SwdHost`), done (R042) |
-| JTAG (host) | 4-wire state machine driving TMS/TDI, sampling TDO | to do |
+| JTAG (host: the design is a JTAG probe) | 4-wire, a 16-state TAP driven by TMS, TMS = 1 on a scan's last bit, TDO read before the next rise, registers of different lengths (IR 4, DR 1 or 32) | `jtag.JtagTarget` (partner: `jtag.JtagHost`), done (R048) |
 | Manchester-coded serial (IEEE 802.3 convention) | clock recovery from an edge in every bit | `manchester.ManchesterSink` (design transmits) and `manchester.ManchesterSource` (design receives), done |
 
 Stretch (may need assists, see D4): low-speed USB, 10BASE-T, CAN.

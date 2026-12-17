@@ -48,3 +48,4 @@ R045,2026-12-17,3451f46,D2,explore/pru,,,,,,1241,8835,13.068,2.79,pass,,first re
 R046,2026-12-17,3451f46,D1,explore/pio,,,,,,1436,10995,15.982,4.398,pass,,first real IHP build of frozen D1 via gds_explore run 49819884046 attempt 2 (no GL test); 8346 synth cells; hold 0.056 ns; meets 60 MHz; RTL identical to freeze e1c89ef
 R046,2026-12-17,51018a8,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for 51018a8 (src unchanged since e336186): same numbers
 R047,2026-12-17,b447a32,B2,explore/pio,47,47,5,6,9173,1437,,,,,,"SWD host held-out: 29 instr on frozen D1, down to 6 clk per SWCLK cycle; model first (h=3,4,7) then RTL passed at once; git diff e1c89ef -- explore/pio/src empty"
+R048,2026-12-17,4263c2c,B2,bench/selftest,41,41,,,,,,,,,,"JTAG held-out model (JtagTarget, JtagHost) + 4 self-tests; 3 mutations caught"

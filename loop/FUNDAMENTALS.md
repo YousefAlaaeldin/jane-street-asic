@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R042 (2026-12-16).*
+*Last reviewed: R048 (2026-12-17).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -12,12 +12,15 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 - 8 inputs, 8 outputs, 8 bidirectional pins (with per-pin output enable), clock, reset. Pins are 3.3V on the board.
 - 8x4 tiles, kept on purpose by Yousef (2026-12-15). Core area 1.208e6 um^2 **[evidence: R003]**; D0's 278 cells use
   0.34 % of it. One D1 engine with host port, program memory and FIFOs is about 48x (MUX-aware count) to 60x (cmos2)
-  D0, an estimated 16-20 % of the core, so about 2 fit before the 40-60 % routing band **[evidence: R017; L4]**. A
-  register program memory's cost is mostly its read multiplexer, not its flip-flops **[evidence: R017]**.
+  D0, an estimated 16-20 % of the core, so about 2 fit before the 40-60 % routing band **[evidence: R017; L4]**. Real
+  IHP builds: D1 whole 10995 cells, 16.0 %, D2 8835, 13.1 % **[evidence: R045, R046]**. A register program memory's
+  cost is mostly its read multiplexer, not its flip-flops **[evidence: R017]**.
+- Both explore designs meet 60 MHz on the real flow: D1 +4.40 ns, D2 +2.79 ns setup slack **[evidence: R045, R046]**,
+  so timing does not separate them; local logic depth ranks paths but is good to about +-1.5 ns (L11).
 - The host is the RP2350 on the demo board. It must load programs and exchange data with the chip through the pins.
 - Registers do not start at 0: everything needs reset.
 - A gds build takes 50 to 80 minutes at D0's size **[evidence: R003-R006]**, so CI feedback arrives one push late.
-  CI builds only `src/`, so an `explore/` design has no real slack figure until it is built by the IHP flow.
+  CI builds `src/` on every push; an `explore/` design gets real numbers from `gds_explore` (rule 10b), about 1-2 h.
 
 ## Timing the benchmark demands, in 60 MHz clocks [evidence: bench models R001-R005]
 
@@ -30,7 +33,8 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out) | bit 240 (250 kbaud) | +-2 % | break >= 88 us = 5,280 |
-| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises) | WAIT retries, unbounded |
+| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle **[evidence: R047]** | WAIT retries, unbounded |
+| JTAG host (held-out, model R048) | TCK chosen by the host (model minimum: 2 clocks per phase); a scan's last bit carries TMS = 1 | TMS/TDI stable from the clock before TCK rises until `hold` after; TDO changes after TCK falls, read before the next rise (synchroniser: 3 clocks) | Run-Test/Idle, unbounded |
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)
@@ -56,6 +60,10 @@ Consequences **[belief, from the table]**:
    in GRB), any width (8, 9 with parity, 24 for WS2812, 64 for a 1-Wire ROM).
 6. **Count and branch**: loops over bits and bytes, decisions on sampled values (ACK/NACK, arbitration). Framing
    events can fall inside a clock already counted as the next bit (L5), so a program's bit counter must allow them.
+   A branch on a pin (JMP PIN) is enough for a three-way answer when only one outcome is time-critical: D1's SWD host
+   tests the first ACK bit, pushes the whole ACK, and leaves WAIT and FAULT to the host **[evidence: R047; L22]**.
+   A scan's last bit must carry a second signal (JTAG TMS = 1) in the same cycle: a loop with a separate last
+   iteration, or side-set on that pin **[belief; JTAG model R048]**.
 7. **Move data to and from the host**: FIFOs or a mailbox, plus flow control.
 8. **Timing precision**: deterministic instruction timing, so a program's output edges land on known cycles.
 9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester). For

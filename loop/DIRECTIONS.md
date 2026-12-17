@@ -181,6 +181,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   likely to press D2's 32-word ceiling; DMX512 is mostly UART TX plus a long break, JTAG mostly SPI plus a TMS pin.
 - **Progress:** step 7 (R047): SWD host on D1, 29 instructions, passes on the frozen ISA (held-out D1 5 -> 6). Steps
   R044-R046 were spent on CI and the real builds, so the plan shifts: the R048 review, then SWD on D2.
+- **R048 review:** continue. 7 of 13 steps used; held-out D1 6, D2 5; every model so far passes on D1, and D2 has
+  failed none it was tried on, but it sits at 28-32 of 32 words on four of them. Not stalled: R043 and R047 each
+  added a lesson (now L22) and R047 a protocol. JTAG model written (benchmark addition in a review run, rule 5),
+  because it is the remaining model that tests something new: a 16-state TAP driven by TMS, with TMS = 1 required on
+  a scan's last bit, in the same cycle (DMX512 is UART TX plus a timed break, which both designs already do).
+  Plan for the 6 steps left: R049 SWD on D2 (paper count first; if it overflows 32 words, record by how much and what
+  would fit, L18), R050 JTAG on D1, R051 JTAG on D2, R052-R053 DMX512 on both once the R054 review adds the model,
+  1 spare. Explore ends 2026-12-31; B2 ends then whatever is left.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

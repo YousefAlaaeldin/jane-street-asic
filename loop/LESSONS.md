@@ -16,10 +16,12 @@ place and route, which is where reset and timing bugs show up. *Evidence: R000. 
 **L4. At 8x4 tiles small logic is cheap, but an engine with memories is not: price it before multiplying it.** D0
 fills 0.34 % of a 1.208e6 um^2 core, and Yousef keeps 8x4 on purpose (2026-12-15). One D1 engine with host port, a
 32 x 24 program memory and two 4 x 32 FIFOs is about 48x (MUX-aware count) to 60x (cmos2) D0, an estimated 16-20 % of
-the core, so about 2 fit before the 40-60 % routing band. Most of a register memory's cost is its read multiplexer,
+the core, so about 2 fit before the 40-60 % routing band. Real builds (R045, R046) confirm the scale: D1 whole is 10995
+cells, 16.0 % of the core, D2 8835, 13.1 %, both meeting 60 MHz; by D1's engine share of its local count (80 %),
+three D1 engines with one host port would be about 42 %. Most of a register memory's cost is its read multiplexer,
 so sharing one memory between engines saves little (7-11 % of a second engine). Judge directions on flexibility per
-cell, timing at 60 MHz and gds build time. *Evidence: R003 (D0), R007, R010, R017 (local counts; one CI calibration
-point, so the percentages are estimates). Confidence: medium. R012 and R018 rewrote this lesson: first "area is
+cell, timing at 60 MHz and gds build time. *Evidence: R003 (D0), R007, R010, R017 (local counts), R045, R046 (real
+builds of D1 and D2). Confidence: medium-high. R012 and R018 rewrote this lesson: first "area is
 free", then "flip-flops dominate"; R017's MUX-aware counts corrected the second.*
 
 **L5. Count a clock-qualified protocol's bits as "clocks begun", and allow framing events inside the first clock.**
@@ -61,9 +63,13 @@ shifters) into one deep path, so rewriting the expressions did not help (R010: 5
 paths free of wide variable shifters, or shift a fixed amount per instruction. *Evidence: R008, R009, R010.
 Confidence: medium.*
 
-**L11. A local generic-gate depth finds the big path but cannot judge the last 10-20 levels.** The ltp report led
-straight to the registered-fetch fix (54 -> 37, R009); what remained depended on resource sharing and adder mapping.
-Get real slack from the IHP flow before deciding on the last levels. *Evidence: R009, R010. Confidence: medium.*
+**L11. A local generic-gate depth finds the big path and ranks designs, but its nanosecond figure is good to about
++-1.5 ns.** The ltp report led straight to the registered-fetch fix (54 -> 37, R009). Against real IHP builds
+(11 / 46 / 66 levels -> 5.2 / 12.2 / 13.8 ns for D0 / D1 / D2) a fit is about 3.8 ns + 0.16 ns per level with residuals
+up to 1 ns; extrapolating per level from one small design predicted 22 ns for D1 and 31 ns for D2 (2x too slow), and
+the two-point fit missed D1 by 1.5 ns. Use depth to compare and to find paths; for a go/no-go with less than about
+3 ns of predicted margin, build it (`gds_explore`). Placed-and-routed cells were 1.20x (D1) and 1.24x (D2) the local
+cmos2 count. *Evidence: R009, R010, R045, R046. Confidence: medium (three designs).*
 
 ## Design (continued)
 
@@ -99,7 +105,8 @@ Program size is flexibility here, since a program that does not fit is a protoco
 a transmit-side effect: receiving moves few pins, so it narrows (UART RX 10 vs 12, and 3 of D2's 12 only
 right-justify its 16-bit register). Exception (R041): a transmitter whose pin level is a function of the data bit
 (Manchester: not-bit, then bit) is shorter on D2 (22 vs 29), because D2 can set a pin from the carry or its inverse
-without branching (candidate C15); D1's best Manchester program is not yet known, so the size of the exception is open.
+without branching; D1's best program with one byte per word is 29 (R040). With host-encoded half bits D1 needs 8
+(R043), so the exception holds only under one host/chip split (L22).
 *Evidence: R011, R015, R020, R021, R023, R027, R028, R040, R041. Confidence: medium (two architectures, six protocols;
 one counterexample).*
 
@@ -133,32 +140,26 @@ the line idles) waits forever on a program that never idles; the model shows suc
 *Evidence: R040 (a transmitter that sent zeros forever; the RTL run was stopped after 10 minutes), R041 (checked on the
 model first: frames and run lengths right, the RTL passed at once). Confidence: medium.*
 
+**L22. Fix the host/engine split before comparing programs or ISAs: who encodes, who computes parity or CRC, and
+which decisions wait for the host move program size more than the ISA does.** Manchester transmit on D1 is 29
+instructions when the chip encodes and 8 when the host sends half bits (R040, R043), against D2's 22; PS/2 and 1-Wire
+fit because parity and CRC stay on the host (R016, R034); D1's SWD host fits in 29 of 32 because only the
+time-critical decision (a read answered OK must be clocked in at once) is the engine's, while a write's data is sent
+by the host after it has read the ACK, so nothing queued must be discarded after WAIT or FAULT (R047). Compare D1 and
+D2 under the same split, and record the split with every program size. *Evidence: R016, R034, R040, R041, R043, R047.
+Confidence: medium.*
+
+**L23. A red gds on `main` is not always the design: classify the failed log before touching `src/`**
+(`python loop/ci_failure.py <run-id>`). All four gds failures so far were infrastructure (two IHP PDK download
+timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild of an unchanged `src/`.
+*Evidence: R022, R026, R044. Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C15 (R041, R043).** A pin mode that copies a flag or its inverse (D2's PIN = C / not C) makes complementary line
-  codes branch-free when the chip does the coding: with one byte per word D2's Manchester transmitter is 22
-  instructions, D1's 29. But when the host does the coding, D1's OUT with a delay is a timed serialiser for any line
-  code: 8 instructions, down to 8 clocks per bit (R043). Who encodes (host or chip) moved the program size more than
-  either ISA did.
 - **C16 (R043).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per 256 clocks at
   best (SCK <= clk/8), so a program's word format sets its sustained rate (8 bit times per word with one byte per
   word, 16 with host-encoded Manchester); pack words densely. Arithmetic only, not measured.
-- **C17 (R044).** A red gds on `main` is not always the design: check the failed log first
-  (`python loop/ci_failure.py <run-id>`). Every gds failure so far was infrastructure: two IHP PDK download timeouts
-  in 2 minutes (R043 and Yousef's notes commit, `src/` unchanged) and two GitHub Pages deploy timeouts (R022, R026).
-  The fix for those is a rebuild of an unchanged `src/`, not an edit.
-- **C18 (R045).** Local generic-gate depth over-predicts real IHP delay when extrapolated from one small design: D0
-  (11 levels) used 5.2 ns, D2 (66 levels) 13.8 ns, not the 31 ns a per-level scaling predicts. Two-point fit: about
-  3.5 ns fixed + 0.16 ns per level. Prediction to test: D1 (46 levels) about 10.7 ns, slack about +5.9 ns.
-  *R046 test: missed by 1.5 ns.* D1's real path is about 12.2 ns (slack +4.40 ns). Three-point least squares
-  (11/46/66 levels -> 5.2/12.2/13.8 ns): about 3.8 ns + 0.16 ns per level, residuals up to 1 ns. So depth ranks the
-  designs correctly (D0 < D1 < D2) but its ns figure is good to about +-1.5 ns only; trust it for a go/no-go only
-  when the predicted margin exceeds about 3 ns, otherwise use a real build (gds_explore). Place-and-route cells were
-  1.20x (D1) and 1.24x (D2) the local cmos2 estimate.
-- **C19 (R047).** At a protocol's decision point, let the engine decide only what is time-critical on the wire (an
-  SWD read answered OK must be clocked in at once) and leave the rest to the host after it reads a status word (a
-  write's data is sent only after OK), so nothing queued must be discarded after WAIT or FAULT. D1's SWD host fit in
-  29 words this way. Test on D2's SWD program.
-- Earlier candidates: none open. (R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
+- Earlier candidates: none open. (R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
+  stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)

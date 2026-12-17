@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R047 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R048 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -8,22 +8,22 @@
 | Working on | **B2 held-out breadth campaign** (steps 1-7 of 13 done: Manchester receiver and transmitter on D1 and D2; SWD host on D1 (29 instructions, R047)): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9d90ba4, unchanged since e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; this session's builds took 65-74 min, but up to 10 ran at once (every push rebuilds the unchanged `src/`), so durations are not comparable |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042); self-tests 37/37 |
-| Flexibility score | **D1: 6 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester, SWD host); **D2: 5** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester); zero RTL change since each freeze; 6 of 8 held-out models written; SWD on D2 is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042), JTAG host (R048); self-tests 41/41 |
+| Flexibility score | **D1: 6 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester, SWD host); **D2: 5** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester); zero RTL change since each freeze; 7 of 8 held-out models written (DMX512 left); SWD on D2 is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
 | CI on `main` | green: R045 (51018a8) passed gds, precheck 10/10, GL 3/3, same numbers as 9d90ba4 |
 
 ## Last runs
+- R048 (review): B2 continues (7 of 13 steps; plan: SWD on D2, JTAG on both, DMX512 after R054). JTAG target model written (self-tests 41/41, 3 mutations caught). Lessons: C15 + C19 -> L22 (fix the host/engine split before comparing ISAs), C17 -> L23, C18 into L11; L4 gets the real areas. FUNDAMENTALS reviewed.
 - R047 (work, B2): SWD host on D1's frozen ISA in 29 instructions (line reset, DP/AP reads and writes, WAIT retried by the host, sticky FAULT cleared by ABORT), down to 6 clocks per SWCLK cycle; model first, then RTL passed at once; 47/47. D1 held-out 5 -> 6.
 - R046 (inbox): first real build of D1 meets 60 MHz with +4.40 ns slack (10995 cells, 16.0 %); D1's park rule does not fire and the depth guard is lifted. Both designs now have real timing; D2 is 80 % of D1's placed cells. C18's prediction missed by 1.5 ns: depth ranks designs but is good to about +-1.5 ns.
 - R045 (inbox): first real build of D2 meets 60 MHz with +2.79 ns slack (8835 cells, 13.1 %); local depth over-predicted delay about 2x (fit: 3.5 ns + 0.16 ns per level, candidate C18). D1's build still running. R044's rebuild green.
 - R044 (fix, CI): gds red twice from a PDK download timeout (not the design); new `loop/ci_failure.py`, candidate C17; this push is the rebuild. `explore/pru` real build passed (metrics next step).
 - R043 (work, B2): D1 Manchester transmitter as an 8-instruction serialiser of host-encoded half bits, down to 8 clocks per bit (7.5 Mbit/s); 45/45. R041's 22 vs 29 holds only with one byte per word.
-- R042 (review): B2 continues, budget 8 -> 13 steps; SWD target model written (self-tests 37/37, two mutations caught); C14 -> L21; L17 gets R041's counterexample; FUNDAMENTALS primitive 10: the Manchester transmitter (18 clocks per bit) is the binding side for 10BASE-T.
 
 
 ## Next up
-1. R048 (review, due: id multiple of 6): judge B2 after 7 steps, C18, next model (JTAG or DMX512).
-2. SWD host on D2 (paper plan first: 29 on D1, and D2 has been 1.1-2.4x longer, so it may overflow 32 words).
+1. R049: SWD host on D2 (paper count first: 29 on D1, D2 has been 1.1-2.4x longer, so it may overflow 32 words).
+2. R050-R051: JTAG host on D1, then D2. R054 review: DMX512 model.
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
@@ -57,7 +57,7 @@
 - B0 is done, so the GUARDRAILS rule 5 exception (benchmark additions in work runs) has ended. Six held-out models
   (PS/2, NEC IR, DMX512, SWD, JTAG, Manchester) are still to write, and held-out protocols are the top score item.
   Extend the exception for held-out models only, or keep review-only (the loop then adds one model per review)?
-  (Update R042: PS/2, Manchester and SWD are now written in reviews; DMX512 and JTAG remain, one per review.)
+  (Update R048: PS/2, Manchester, SWD and JTAG are now written in reviews; only DMX512 remains, planned for R054.)
 - **Program memory for the Converge design (a strategy note, your call).** After B1 both designs pass the same
   4 held-out protocols, but D2 filled all 32 instructions twice (NEC IR, PS/2) and D1's largest program is 26. Each
   extra 24-bit instruction word costs about 103 cmos2 cells on D1 (R017), so 64 words would cost about 3.3k cells

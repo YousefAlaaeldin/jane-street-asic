@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R048 · 2026-12-17 04:31 · REVIEW · B2 held-out breadth campaign (after step 7)
+**Hypothesis:** If the review folds R043-R047 into the shared knowledge (real timing, the host/engine split, the CI
+lesson) and adds the held-out model that tests the most new primitives, the remaining B2 steps measure something new
+on both designs before Converge.
+**Did:** Read R043-R047. `LESSONS.md`: C15 + C19 -> **L22** (fix the host/engine split before comparing programs or
+ISAs); C17 -> **L23** (classify a red gds log first); C18 merged into **L11** (depth ranks designs, ns good to about
++-1.5 ns; three real points); **L4** gets the real areas (D1 16.0 %, D2 13.1 %; three D1 engines about 42 %); L17's
+exception rephrased under L22; C16 stays a candidate (unmeasured). `FUNDAMENTALS.md`: real area and timing in the
+constraints, gds_explore, SWD row measured (6 clocks per cycle on D1), JTAG timing row, primitive 6 (branch on one
+time-critical outcome; a last bit with a second signal). `DIRECTIONS.md`: B2 review verdict and plan. Benchmark
+(review run, rule 5): `bench/protocols/jtag.py` (`JtagTarget`, `JtagHost`), 4 self-tests, README and CHANGELOG.
+**Measured:** bench self-tests 37/37 -> 41/41. One self-test failed on its first run: my hand index for the shifting
+rises was one early (the host's own read was right), fixed in the test. Mutations (not committed): no shift on the
+Shift -> Exit1 edge fails 3 of 4 JTAG tests; TDO changed on rises fails only the wire test; no setup check lets the
+setup host pass. `src/` 3/3 unchanged; CI for R046/R047 still building.
+**Result:** B2 continues: 7 of 13 steps, D1 6 held-out protocols, D2 5; not stalled (R047 added a protocol and,
+with R043, lesson L22). Why JTAG before DMX512: JTAG tests a state machine driven by a second output whose value on
+the last bit of a loop differs (TMS = 1 with the last TDI bit), registers of 1, 4 and 32 bits, and TDO read through
+the synchroniser after falling edges; DMX512 is UART TX plus a timed break, which both designs already do. Paper
+estimate for JTAG on D1: TCK and TMS on side-set, TDI by OUT, TDO by IN; one host word per scan with its length and
+the TMS path, about 15-20 instructions. Time check: 14 days of Explore left, 6 B2 steps planned. The Converge choice
+(D1 or D2) stays Yousef's; with real timing in, D1 leads on held-out count (6 vs 5), program headroom and speed, D2
+on area (80 % of D1's placed cells).
+**Lesson:** L22, L23 (promoted); L11, L4 rewritten with real builds.
+**Inbox:** none open.
+**Next:** R049: SWD host on D2's frozen ISA (paper count first; record an overflow as a result, L18).
+
+---
+
 ## R047 · 2026-12-17 04:26 · WORK · B2 held-out breadth campaign (step 7 of 13, SWD host on D1)
 **Hypothesis:** If the host builds each request byte and its parity, and D1 only clocks bits, releases SWDIO for the
 turnarounds and decides on the first ACK bit with JMP PIN, then an SWD host fits D1's frozen 32 words (paper estimate

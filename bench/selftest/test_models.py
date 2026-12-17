@@ -19,6 +19,7 @@ from bench.protocols.nec import NecReceiver, NecSender
 from bench.protocols.ps2 import Ps2Device, Ps2Host, odd_parity
 from bench.protocols.manchester import ManchesterSink, ManchesterSource
 from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, parity as swd_parity
+from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 
 
 async def start(dut):
@@ -1155,3 +1156,122 @@ async def test_swd_rejects_bad_hosts(dut):
     host, tgt, line = await swd_setup(dut)
     got, err = await swd_session(tgt, host.transfer(0, 1, 0x0))
     assert err is None and got == (7, None) and tgt.log == [], (got, err, tgt.log)
+
+
+# ---- JTAG (R048 review: held-out model) ----
+
+JTAG_ID = 0x4BA00477
+
+
+async def jtag_setup(dut, hold=1, min_half=2, half=4, **host_kw):
+    """Host on drive[2:0] (TCK, TMS, TDI) seen by the target on sense[2:0]; TDO from the target on drive[3]."""
+    host = JtagHost(dut.clk, in_bit(dut, "drive", 0), in_bit(dut, "drive", 1), in_bit(dut, "drive", 2),
+                    out_bit(dut, "sense", 3), half=half, **host_kw)
+    await ClockCycles(dut.clk, 3)
+    tgt = JtagTarget(dut.clk, out_bit(dut, "sense", 0), out_bit(dut, "sense", 1), out_bit(dut, "sense", 2),
+                     in_bit(dut, "drive", 3), idcode=JTAG_ID, hold=hold, min_half=min_half)
+    await ClockCycles(dut.clk, 2)
+    return host, tgt
+
+
+@cocotb.test()
+async def test_jtag_idcode_and_bypass(dut):
+    """After Test-Logic-Reset IDCODE is selected: a 32-bit DR scan reads it; an IR scan shows the capture pattern
+    0b0001 on TDO; through BYPASS (1 bit, captures 0) a 4-bit DR scan comes back delayed by one bit."""
+    await start(dut)
+    host, tgt = await jtag_setup(dut)
+
+    async def script():
+        await host.reset()
+        return [await host.shift_dr(0, 32), await host.shift_ir(BYPASS_IR), await host.shift_dr(0b1011, 4)]
+
+    got, err = await swd_session(tgt, script())
+    assert err is None, err
+    assert got == [JTAG_ID, 0b0001, 0b0110], [hex(g) for g in got]
+    assert tgt.log == [("dr", IDCODE_IR, 32, 0), ("ir", BYPASS_IR), ("dr", BYPASS_IR, 4, 1)], tgt.log
+
+
+@cocotb.test()
+async def test_jtag_user_register_and_pause(dut):
+    """USER is a 32-bit read/write register: a scan returns the old value and stores the new one, also when the scan
+    passes through Pause-DR halfway; five TMS = 1 cycles reset the TAP from Run-Test/Idle and select IDCODE again."""
+    await start(dut)
+    host, tgt = await jtag_setup(dut)
+
+    async def script():
+        await host.reset()
+        await host.shift_ir(USER_IR)
+        out = [await host.shift_dr(0xCAFEF00D, 32), await host.shift_dr(0x12345678, 32, pause_at=16)]
+        await host.reset()
+        out.append(await host.shift_dr(0, 32))
+        return out
+
+    got, err = await swd_session(tgt, script())
+    assert err is None, err
+    assert got == [0, 0xCAFEF00D, JTAG_ID], [hex(g) for g in got]
+    assert tgt.user == 0x12345678
+    assert tgt.log == [("ir", USER_IR), ("dr", USER_IR, 32, 0xCAFEF00D), ("dr", USER_IR, 32, 0x12345678), ("tlr",),
+                       ("dr", IDCODE_IR, 32, 0)], tgt.log
+    assert "PauseDR" in tgt.states and "Ex2DR" in tgt.states
+
+
+@cocotb.test()
+async def test_jtag_wire_timing(dut):
+    """Hand-checked wire: Test-Logic-Reset then an IR scan of USER passes exactly TLR x5, RTI, SelDR, SelIR, CapIR,
+    ShIR x4, Ex1IR, UpdIR, RTI (16 TCK rises, 8 clocks apart); TDO shows 1 0 0 0 before the 4 shifting rises and
+    changes only in the clock after TCK falls."""
+    await start(dut)
+    host, tgt = await jtag_setup(dut)
+    rec = []
+    tck, tdo = out_bit(dut, "sense", 0), out_bit(dut, "sense", 3)
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            rec.append((tck(), tdo()))
+
+    r = cocotb.start_soon(record())
+
+    async def script():
+        await host.reset()
+        return await host.shift_ir(USER_IR)
+
+    got, err = await swd_session(tgt, script())
+    r.cancel()
+    assert err is None and got == 0b0001, (err, got)
+    assert tgt.states == ["TLR"] * 5 + ["RTI", "SelDR", "SelIR", "CapIR", "ShIR", "ShIR", "ShIR", "ShIR", "Ex1IR",
+                                        "UpdIR", "RTI"], tgt.states
+    rises = [i for i in range(1, len(rec)) if rec[i][0] and not rec[i - 1][0]]
+    assert len(rises) == 16 and all(b - a == 8 for a, b in zip(rises, rises[1:])), rises
+    assert [rec[i - 1][1] for i in rises[10:14]] == [1, 0, 0, 0], [rec[i - 1][1] for i in rises]
+    falls = {i for i in range(1, len(rec)) if not rec[i][0] and rec[i - 1][0]}
+    changes = [i for i in range(1, len(rec)) if rec[i][1] != rec[i - 1][1]]
+    assert changes and all(i - 1 in falls for i in changes), (changes, sorted(falls))
+
+
+@cocotb.test()
+async def test_jtag_rejects_bad_hosts(dut):
+    """Each broken host is caught with the right reason (L7): TDI inverted 1 clock after TCK rises (hold; hold = 2
+    because a 1-clock check races the partner model in the loopback, as for SWD), TDI changed together with TCK's rise
+    (setup), TCK phases of 2 clocks against a 3-clock minimum. A host that sends an IR scan's last bit with TMS = 0
+    shifts 5 bits, and the target's log shows the wrong instruction (0b0101, not USER)."""
+    await start(dut)
+    cases = [(dict(glitch_cycle=10, hold=2), "hold"), (dict(setup_cycle=11), "setup"),
+             (dict(half=2, min_half=3), "minimum")]
+    for kw, reason in cases:
+        host, tgt = await jtag_setup(dut, **kw)
+
+        async def script():
+            await host.reset()
+            await host.shift_ir(USER_IR)
+
+        _, err = await swd_session(tgt, script())
+        assert err is not None and reason in err, f"{kw}: expected '{reason}', got {err}"
+    host, tgt = await jtag_setup(dut, no_exit_tms=True)
+
+    async def script():
+        await host.reset()
+        await host.shift_ir(USER_IR)
+
+    _, err = await swd_session(tgt, script())
+    assert err is None and tgt.log == [("ir", 0b0101)], (err, tgt.log)
