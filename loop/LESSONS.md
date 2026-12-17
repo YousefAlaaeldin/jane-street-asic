@@ -116,7 +116,12 @@ theoretical. Measure instructions left over next to instructions used when compa
 filled all 32 instructions twice (NEC IR, PS/2 host; D1 22 and 26), so its memory, not its ISA, is its ceiling.
 Count a program's size on paper before writing it; when it overflows, the fixes that work are structural (one counter
 over a two-register shift, shared wait loops, reusing a code path with a counter at 0), not instruction-level.
-*Evidence: R025, R033, R035 (with L17's program sizes). Confidence: medium.*
+Two later programs show both halves: CAN transmit (R068, paper estimate over 32) and MDIO (R074, sketched at
+32-34) each came out at exactly 32 of 32 after those fixes (a bus read back instead of a register; one shared
+loop over a two-register shift with a phase counter at its exit). So D2's paper counts run 1-2 words high, but an
+exact fit leaves no room for the fixes that come later (a release, a timeout, a CRC): four D2 programs are now at
+32 of 32 (NEC, PS/2, CAN, MDIO), D1's largest is 30.
+*Evidence: R025, R033, R035 (with L17's program sizes), R068, R074. Confidence: medium-high.*
 
 **L19. A device that follows someone else's clock through a synchroniser samples late, and its speed limit is the
 reply path.** D1's SPI slave samples MOSI 2-3 clocks after each edge, so a mode 0 program even works against a mode
@@ -173,7 +178,8 @@ by a from-reset check of every program (R059) in UART TX on both designs (D1's d
 130-clock tick), the SPI master's CS on both, and D2's SCK rising inside that CS pulse in modes 2-3; all passed their
 tests, because each harness waits for the idle level before its model listens (L13), so the harness hid the bug.
 A harness that waits for a start condition must also check what the pins did before it.
-*Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change). Confidence: high.*
+*Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change), R075 (the 4 B4 programs,
+written with the rule, pass; each case seen to fail under a mutation). Confidence: high.*
 
 **L26. The host port, not the engine, bounds every sustained transmit rate: one 32-bit word per 256 clocks at best,
 so a stream needs (bit times per word) x (clocks per bit) >= 256; pack words densely and batch them.** Measured on the
@@ -199,7 +205,7 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R072 promoted C24 -> L27 and C23 -> L28.)
+- None open. (R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

@@ -85,3 +85,4 @@ R073,2026-12-17,e2c9d85,B4,explore/pio,75,75,5,10,9173,1437,,,,,,"MDIO station h
 R074,2026-12-17,0d46a67,B4,explore/pru,52,52,4,10,7120,,,,,,,"MDIO station held-out (32 of 32 instr, chip-handled, 2.5 MHz MDC; PHY margin 20 clk); git diff 11653de empty"
 R075,2026-12-17,876fc05,B4,explore/pio,76,76,5,10,9173,1437,,,,,,start-up check (L25) of CAN and MDIO programs; git diff e1c89ef empty
 R075,2026-12-17,876fc05,B4,explore/pru,53,53,4,10,7120,,,,,,,start-up check (L25) of CAN and MDIO programs; git diff 11653de empty
+R076,2026-12-17,04cbbe7,B4,bench/selftest,61,61,,,,,,,,,,"I2S controller model (i2s.py): 3 self-tests, 4 mutation checks"

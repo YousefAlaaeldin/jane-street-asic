@@ -164,3 +164,18 @@
   release for a read); out_delay 3 still reads right, 24 (a whole MDC period) reads wrong. Mutation checks (not
   committed): data LSB first fails 3 of 4; no preamble check and no contention check each fail the broken-station
   test; TA's 0 one bit early fails 3 of 4. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-17 (R076 review): added the eleventh held-out model, `i2s.py`: I2S (Philips format) with the design as the
+  controller (B4's third model). `I2sReceiver` samples WS and SD on SCK rises, locks on the first WS change to 0
+  (left), and logs (left, right) frames of `bits`-bit words in `bits`-bit slots (16). Wire errors (L8): SD or WS
+  changing in the clock before a rise (setup) or within `hold` clocks after it, SCK phases shorter than `min_half`
+  (2), a bit clock period (rise to rise) off the one it locked to by more than `jitter` (0: "the stream stalled or the
+  clock is uneven"), and WS changing after other than `bits` bit clocks. Not modelled: wider slots, left- and
+  right-justified formats, a master clock. Self-tests (3): 20 frames (extremes, sign bits, random) decoded back to
+  back at 10 clocks per bit clock; a hand-checked wire recorded at every rise independently of both models (one
+  frame of non-palindromic words: WS one bit clock before each MSB, every rise 10 clocks apart); broken senders caught
+  with the right reason (a 4-clock stall before the 4th frame, SD and WS changing as SCK rises, a 17-bit-clock slot,
+  2-clock phases against a minimum of 3, a 1-clock stall) while a 1-clock stall passes with `jitter` 1, and a
+  left-justified sender decodes wrong with no wire error. Mutation checks (not committed): no one-bit delay fails
+  3 of 3; no period check and no setup check each fail the broken-sender test; LSB first fails 2 of 3, and failed only
+  1 until the hand-checked frame stopped using bit palindromes (0x8001, 0x4002 -> 0x8003, 0x4006). Review-run
+  addition (GUARDRAILS rule 5).

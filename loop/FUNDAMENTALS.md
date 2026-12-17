@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R054 (2026-12-17).*
+*Last reviewed: R076 (2026-12-17).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -34,6 +34,8 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out, model R054) | bit 240 (250 kbaud, 8N2 slots of 11 bits) | +-2 % on every edge of a slot | break >= 88 us = 5,280, mark after break >= 8 us = 480 |
 | SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin for the target's output delay; D2 6 with 2 clocks of margin **[evidence: R047, R053, R058]** | WAIT retries, unbounded |
+| MDIO station (held-out, model R072) | MDC chosen by the station, phases >= 160 ns = 10 clocks (2.5 MHz max: 24 clocks per cycle) | MDIO stable from the clock before an MDC rise until `hold` after; the PHY's read bits change after a rise and are read before the next: a PHY may be 21 (D1) / 20 (D2) clocks late at 2.5 MHz **[evidence: R073, R074]** | none (frames on demand) |
+| I2S controller (held-out, model R076) | bit clock chosen by the design (16-bit stereo at 48 kHz: about 39 clocks per bit clock; 32 bit clocks per frame) | every bit clock period equal to the first (the stream has no idle state: a stall is a glitch); WS one bit clock before each MSB | none: continuous |
 | JTAG host (held-out, model R048) | TCK chosen by the host (model minimum: 2 clocks per phase); a scan's last bit carries TMS = 1 | TMS/TDI stable from the clock before TCK rises until `hold` after; TDO changes after TCK falls, read before the next rise (synchroniser: 3 clocks) | Run-Test/Idle, unbounded |
 
 Every fastest rate above was measured against bench targets with no output delay; reads at the synchroniser
@@ -168,6 +170,9 @@ The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT mak
 faster; D2's simpler core is about a fifth smaller but deeper (its adder) and spends instructions on every pin move.
 After B1 (R027-R035) both pass the same 4 held-out protocols, but D2 needed all 32 instructions for two of them (NEC
 IR, PS/2), so its program memory is a hard ceiling now; D1's largest program is 26 **[evidence: R033, R035]**.
+By R074 four D2 programs fill all 32 words (NEC, PS/2, CAN transmit, MDIO), each only after a structural fix (L18),
+and D1's largest is 30 (CAN); every program written since R066 passes on both designs chip-handled, but D2 does it
+with no word to spare **[evidence: R067, R068, R073, R074]**.
 After B2 (R037-R056) both designs pass all 8 held-out models with no RTL change since each freeze, but not in the
 same way: D1 handles all 8 on the chip (largest program 29, SWD); D2 handles 6 and passes SWD and JTAG only as a
 generic bit engine with the host making the protocol decisions (4-6 host round trips per transaction against 1-2),
@@ -198,6 +203,12 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
   state the line already shows out of storage. A receiver that destuffs fits D1 (R071, 31 words, listen-only),
   but with hard sync only: 0.5 % rate tolerance against CAN's 1.58 %, because no counter is left for a resync
   timeout **[evidence: R071]**. Still untested: a receiver that also recovers the clock and ACKs on time.
+- Can a program keep a stream with no idle state gap-free (I2S, model R076)? Every protocol so far tolerates a
+  pause between words or frames; I2S does not, so a PULL that stalls for host data, or a word boundary path longer
+  than a bit path, is an error. Arithmetic (L26): 16-bit stereo is one 32-bit host word per frame on D1 (32 bit
+  clocks), two on D2 (PULL takes 16 bits), so the host port bounds the bit clock at 8 clocks per bit clock on D1
+  and 16 on D2 (about 234 and 117 kHz sample rates); 48 kHz (about 39) is far from either. **[belief, to test in
+  B4]**
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

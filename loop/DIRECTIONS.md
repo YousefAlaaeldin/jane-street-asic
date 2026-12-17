@@ -343,6 +343,18 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   written after it: CAN TX recessive and MDC low from the first driven clock on both designs, both passing; each
   case seen to fail under a mutation (driver before value on CAN, MDC driven high). **Budget used up (8 of 8):**
   R076 is a review.
+- **R076 review: extend, by 3 steps, for the third model.** Against the exit criteria: 2 of 3 models pass on both
+  designs (CAN transmit, MDIO), all chip-handled, zero RTL change; budget 8 of 8 used; no model failed to fit (the
+  park rule did not fire). The hypothesis held for D1 and was beaten on D2 twice (both models fit at 32 of 32, L18).
+  Extending is chosen because the third model tests a primitive nothing has tested (a stream with no idle state),
+  a held-out pass counts for either Converge choice, and 14 days of Explore remain. **Model written in this
+  review:** I2S (`bench/protocols/i2s.py`, 3 self-tests, 4 mutation checks). **Steps:** R077 I2S on D1 (paper count
+  first); R078 is a review (multiple of 6: the `design_puller` open-drain check, output-delay options for 1-Wire,
+  PS/2 and I2C, program memory evidence); R079 I2S on D2; R080 spare. **Done when:** I2S tried on both designs, or
+  2026-12-31. **Exit rule:** unchanged (a model that fits neither design in 2 steps is written up with its
+  overflow). Hypothesis for I2S: both designs stream 16-bit stereo with every bit clock period exact at 48 kHz-ish
+  rates chip-handled; the host port (L26) stops D2 at about twice D1's slowest gap-free bit clock (two 16-bit
+  words per frame against one).
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

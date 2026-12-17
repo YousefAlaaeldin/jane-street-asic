@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R076 · 2026-12-17 20:33 · REVIEW · B4 held-out breadth (budget used up; third model: I2S)
+**Hypothesis:** If this review scores B4 against its exit criteria and, if it extends, writes the I2S model with
+self-tests that each fail under a matching mutation, B4's next work steps can run I2S on both designs, and the first
+protocol with no idle state tests whether a 32-word program keeps a stream gap-free.
+**Why a review now:** B4's budget (8 steps) was used up by R075 (PROTOCOL section 3). R078 stays a review too (a
+multiple of 6), so its items are split off: the `design_puller` open-drain check and output-delay options go there.
+**Did:** Read R073-R075. CI: `test` and `docs` green for R074 and R075; gds rebuilds the unchanged `src/` (nothing new
+to record). Corrected R075's claim, which said each case was seen to fail but had mutated only D2's: ran the same two
+mutations on D1 now (CAN driver before value: dominant from clock 197; MDC side-set 1: high at clock 198), both
+caught; not committed. `LESSONS.md`: L18 gains R068 and R074 (paper counts 1-2 words high, exact fits leave no
+headroom; confidence medium-high), L25 gains R075; no candidates. `FUNDAMENTALS.md`: last reviewed R076; MDIO and I2S
+timing rows; four D2 programs at 32 of 32; the gap-free stream question with the host-port arithmetic.
+`DIRECTIONS.md`: B4 verdict **extend by 3 steps** (R077 I2S on D1, R078 review, R079 I2S on D2, R080 spare), reasons
+there. New `bench/protocols/i2s.py` (`I2sReceiver`, `I2sSender`), 3 self-tests, bench README row,
+`bench/CHANGELOG.md` (rule 5, review run). STATUS rewritten.
+**Measured:** bench self-tests 58/58 -> 61/61; `src/` 3/3. Mutations (not committed): no one-bit delay fails 3/3; no
+period check and no setup check each fail the broken-sender test; LSB first failed only 1/3 at first, because the
+hand-checked frame (0x8001, 0x4002) is made of bit palindromes; with (0x8003, 0x4006) it fails 2/3. One self-test
+case fault on the way: a 1-clock SCK phase tripped the hold check before the phase minimum (a true wire error, the
+wrong case), now 2-clock phases against a minimum of 3.
+**Result:** worked. B4 continues with its third model.
+**Lesson:** none new. Candidate-worthy but small: a hand-checked word that is a bit palindrome cannot catch a bit
+order error (recorded here; it is a test-writing habit, not a design lesson).
+**Inbox:** none open.
+**Next:** R077 (B4): I2S controller on D1, paper count first.
+
+---
+
 ## R075 · 2026-12-17 20:22 · WORK · B4 held-out breadth (step 8 of 8, the spare: start-up check of the B4 programs)
 **Hypothesis:** If R059's from-reset start-up check (L25) is run on the four B4 programs (CAN transmit and MDIO on
 both designs), which were written after it and are in no `STARTUP_CASES` list, it confirms CAN TX is recessive and

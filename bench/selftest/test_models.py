@@ -22,6 +22,7 @@ from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, pa
 from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
+from bench.protocols.i2s import I2sReceiver, I2sSender
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
 
@@ -1773,3 +1774,97 @@ async def test_mdio_output_delay(dut):
     line, phy, sta, task = await mdio_setup(dut, out_delay=24)
     assert await sta.frame("read", 1, 3) != 0x1622
     await mdio_done(phy, task, dut)
+
+
+# ---- I2S (R076 review): held-out model, the design as the controller (SCK, WS, SD on drive[3:5] -> sense[3:5]) ----
+
+async def i2s_setup(dut, half=5, **kw):
+    await start(dut)
+    rcv = I2sReceiver(dut.clk, out_bit(dut, "sense", 3), out_bit(dut, "sense", 4), out_bit(dut, "sense", 5), **kw)
+    snd = I2sSender(dut.clk, in_bit(dut, "drive", 3), in_bit(dut, "drive", 4), in_bit(dut, "drive", 5), half=half)
+    await ClockCycles(dut.clk, 4)
+
+    async def guarded():
+        try:
+            await rcv.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+    return rcv, snd, cocotb.start_soon(guarded())
+
+
+async def i2s_done(rcv, task, dut):
+    await ClockCycles(dut.clk, 20)
+    rcv.stop()
+    return await task
+
+
+I2S_FRAMES = [(0x0000, 0xFFFF), (0x8000, 0x0001), (0x7FFF, 0x8001), (0x1234, 0xFEDC)] + \
+    [(random.Random(5).randrange(1 << 16), random.Random(6 + i).randrange(1 << 16)) for i in range(16)]
+
+
+@cocotb.test()
+async def test_i2s_loopback(dut):
+    """20 stereo frames (extremes, sign bits, random) at 10 clocks per bit clock decode exactly, back to back, and the
+    receiver locks at a period of 10."""
+    rcv, snd, task = await i2s_setup(dut)
+    await snd.send(I2S_FRAMES)
+    assert await i2s_done(rcv, task, dut) is None
+    assert rcv.frames == I2S_FRAMES, rcv.frames
+    assert rcv.period == 10
+
+
+@cocotb.test()
+async def test_i2s_wire_timing(dut):
+    """Hand-checked wire, recorded at every SCK rise independently of both models: one frame (0x8003, 0x4006; not bit palindromes, so LSB first would show) after
+    2 lead bit clocks is WS 1, then 0 one bit clock before the left MSB, 1 at the left LSB (one bit clock before the
+    right MSB), 0 at the right LSB; SD 0 0, 1000000000000011, 0100000000000110, 0 0; every rise 10 clocks after the
+    last."""
+    rcv, snd, task = await i2s_setup(dut)
+    sck, ws, sd = out_bit(dut, "sense", 3), out_bit(dut, "sense", 4), out_bit(dut, "sense", 5)
+    seen, rises, stop = [], [], [False]
+
+    async def rec():
+        prev, t = sck(), 0
+        while not stop[0]:
+            await FallingEdge(dut.clk)
+            t += 1
+            c = sck()
+            if c and not prev:
+                seen.append((ws(), sd()))
+                rises.append(t)
+            prev = c
+
+    r = cocotb.start_soon(rec())
+    await snd.send([(0x8003, 0x4006)])
+    stop[0] = True
+    await r
+    assert await i2s_done(rcv, task, dut) is None
+    want_ws = [1] + [0] * 16 + [1] * 16 + [0] * 3
+    want_sd = [0, 0] + [1] + [0] * 13 + [1, 1] + [0, 1] + [0] * 11 + [1, 1, 0] + [0, 0]
+    assert seen == list(zip(want_ws, want_sd)), seen
+    assert {b - a for a, b in zip(rises, rises[1:])} == {10}, rises
+    assert rcv.frames == [(0x8003, 0x4006)], rcv.frames
+
+
+@cocotb.test()
+async def test_i2s_rejects_bad_senders(dut):
+    """Each broken sender is caught with the right reason (L7): a stream that stalls 4 clocks before its 4th frame,
+    SD and WS changing in the clock SCK rises, a 17-bit-clock slot (WS late), SCK phases of 2 clocks against a minimum of 3; a
+    left-justified sender (WS with the MSB) raises nothing on the wire but decodes wrong; and `jitter` bites: a 1-clock
+    stall passes with jitter 1 and fails with 0."""
+    cases = [(dict(), dict(stall=(3, 4)), "stream stalled"), (dict(), dict(change_on_rise=True), "setup"),
+             (dict(), dict(slot=17), "WS did not change after 16"), (dict(half=2, min_half=3), dict(), "minimum 3"),
+             (dict(), dict(stall=(3, 1)), "stream stalled")]
+    for setup_kw, send_kw, reason in cases:
+        rcv, snd, task = await i2s_setup(dut, **setup_kw)
+        await snd.send(I2S_FRAMES[:6], **send_kw)
+        err = await i2s_done(rcv, task, dut)
+        assert err and reason in err, f"{send_kw or setup_kw}: expected '{reason}', got {err}"
+    rcv, snd, task = await i2s_setup(dut, jitter=1)
+    await snd.send(I2S_FRAMES[:6], stall=(3, 1))
+    assert await i2s_done(rcv, task, dut) is None and rcv.frames == I2S_FRAMES[:6]
+    rcv, snd, task = await i2s_setup(dut)
+    await snd.send(I2S_FRAMES[:6], msb_delay=0)
+    assert await i2s_done(rcv, task, dut) is None
+    assert rcv.frames and rcv.frames != I2S_FRAMES[:6][:len(rcv.frames)], rcv.frames
