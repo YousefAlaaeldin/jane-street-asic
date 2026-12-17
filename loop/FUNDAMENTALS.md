@@ -174,6 +174,13 @@ because the chip-handled split does not fit 32 words (about 33-36 and 49 on pape
 programs are 0.57-0.65x D2's; the gap is widest for fast pin-moving transmitters (WS2812 9 vs 22) and narrowest for
 slow fixed-timing ones (DMX512 17 vs 20, UART TX 13 vs 14) **[evidence: R047-R056]**.
 
+Where the 32-word programs stop (R070, R071): a CAN transmitter fits both designs (30 and 32 words) and a
+listen-only CAN receiver that destuffs fits D1 (31), but a full CAN node does not fit D1 at all: it needs a resync
+timeout (CAN allows 1.58 %; hard sync alone gave 0.5 %, measured), the frame length to place the ACK, and a CRC check
+before it, each a counter or an XOR beyond D1's two counters. On D1 the limit is counters, on D2 it is words
+**[evidence: R070 (estimate), R071 (measured)]**. That is the case D4's assists (edge-tracking clock recovery,
+destuffing, CRC) or a larger program memory would have to answer.
+
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
   tried (three designed, two held-out) **[evidence: R008-R016]**, and for receiving: UART RX on both designs and

@@ -321,6 +321,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   Y are both used: word packing and the run), senders within 0.5 % pass a 98-bit frame (8 bytes) and 0.7 % fails: measured,
   where R070 guessed 0.3 %. So on D1 the counters, not the words, are the limit: resync, the ACK's position and the
   CRC check are what is missing, each needing a counter or an XOR.
+- **R072 review:** continue. 5 of 8 steps used (R067-R071); held-out D1 8 -> 9, D2 8 -> 9 (CAN transmit, both
+  chip-handled with stuffing on the chip). The hypothesis held for D1 and was beaten on D2 (stuffing was expected to
+  overflow its 32 words; it fit exactly). **CAN receive is not added as a benchmark role:** a listen-only receiver
+  is not a CAN node (no ACK, 0.5 % tolerance against 1.58 %), and a full node does not fit D1 (R070, R071), so a
+  receive role would measure the instruction sets' limit rather than flexibility; it stays a measurement and
+  evidence for D4 (FUNDAMENTALS). One protocol counts once, as Manchester does with both roles. **Next model written
+  in this review:** MDIO (`bench/protocols/mdio.py`), clause 22 station. Plan: R073 MDIO on D1, R074 on D2, 1 spare
+  (8 of 8). I2S (the third model) would need a budget extension at R078; decided there against the time left (the
+  Explore phase ends 2026-12-31).
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

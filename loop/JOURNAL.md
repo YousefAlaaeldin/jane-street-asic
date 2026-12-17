@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R072 · 2026-12-17 18:24 · REVIEW · B4 held-out breadth (second model: MDIO)
+**Hypothesis:** If this review writes the MDIO model with self-tests that each fail under a matching mutation, and
+settles what R070-R071 mean for the benchmark, B4's next two work steps can run MDIO on both designs, and the CAN
+receive question is closed on evidence rather than left open.
+**Why a review now:** R072 is a multiple of 6.
+**Did:** Read R066-R071. CI: `test` and `docs` green for R066-R070, R071's running at the time; gds runs all
+rebuild the unchanged `src/` (nothing new to record). `LESSONS.md`: C24 -> **L27** (keep line-visible state out of
+storage; evidence R067, R068, R071), C23 -> **L28** (harness "done" from the program's own word; drain the RX FIFO).
+`FUNDAMENTALS.md`: where 32-word programs stop (a full CAN node: counters on D1, words on D2; D4's case).
+`DIRECTIONS.md`: B4 continues; **CAN receive is not made a benchmark role** (a listen-only receiver is not a CAN node,
+a full node does not fit D1; one protocol counts once, as Manchester); plan R073-R074 MDIO, 1 spare; I2S needs a budget
+extension decided at R078. New `bench/protocols/mdio.py` (`MdioPhy`, `MdioStation`; the line is `swd.SwdLine`), 4
+self-tests, bench README row, `bench/CHANGELOG.md` (rule 5, review run). STATUS rewritten.
+**Measured:** bench self-tests 54/54 -> 58/58. Mutations (not committed): data LSB first fails 3/4; no preamble check
+and no contention check each fail the broken-station test; TA's 0 one bit early fails 3/4. One self-test fault on the
+way, in the test, not the model: the first wire recorder sampled the line in the MDC rise's own clock, where the PHY
+may already have changed it; it now samples the clock before, as the station does. (A first try of the last
+mutation was malformed, an indentation error, and was redone.)
+**Result:** worked. B4 has its second model one review after the first, so the rule-5 pacing question in STATUS still
+stands but costs nothing yet.
+**Lesson:** L27, L28 promoted; none new.
+**Inbox:** none open.
+**Next:** R073 (B4): MDIO station on D1, paper count first.
+
+---
+
 ## R071 · 2026-12-17 18:13 · WORK · B4 held-out breadth (step 5 of 8: CAN listen-only receiver on D1, a measurement)
 **Hypothesis:** If D1 receives CAN with the transmitter's structure (the last bit in the program counter, Y the
 run, X packing the ISR) and ends a frame on 6 recessive bits instead of a length, a listen-only receiver that

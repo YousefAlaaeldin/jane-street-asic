@@ -21,6 +21,7 @@ from bench.protocols.manchester import ManchesterSink, ManchesterSource
 from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, parity as swd_parity
 from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
+from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
 
@@ -1665,3 +1666,110 @@ async def test_can_rejects_bad_senders(dut):
 
     rcv, acked = await can_record(dut, go, ack=False)
     assert not acked and rcv.frames() == [(0x123, 0, 1, [0x42])] and rcv.acked == [False]
+
+
+
+# ---------------------------------------------------------------- MDIO (clause 22)
+
+async def mdio_setup(dut, half=12, **kw):
+    """MDC on drive[2] -> sense[2]; MDIO is a model line (station = host side, PHY = target side)."""
+    await start(dut)
+    line = MdioLine(dut.clk)
+    phy = MdioPhy(dut.clk, out_bit(dut, "sense", 2), line, **kw)
+    sta = MdioStation(dut.clk, in_bit(dut, "drive", 2), line, half=half)
+    task = cocotb.start_soon(phy.run())
+    await ClockCycles(dut.clk, 4)
+    return line, phy, sta, task
+
+
+async def mdio_done(phy, task, dut):
+    await ClockCycles(dut.clk, 30)
+    phy.stop()
+    await task
+
+
+@cocotb.test()
+async def test_mdio_read_write(dut):
+    """Writes reach the PHY's registers and read back; the PHY ID registers are read-only; an unknown register reads 0;
+    a frame to another PHY address is ignored (its read sees the pull-up: 0xFFFF) and not logged."""
+    line, phy, sta, task = await mdio_setup(dut)
+    await sta.frame("write", 1, 4, 0x01E1)
+    await sta.frame("write", 1, 2, 0xBEEF)                 # read-only: ignored
+    assert await sta.frame("read", 1, 4) == 0x01E1
+    assert await sta.frame("read", 1, 2) == 0x0022
+    assert await sta.frame("read", 1, 3) == 0x1622
+    assert await sta.frame("read", 1, 20) == 0x0000
+    assert await sta.frame("read", 7, 0) == 0xFFFF         # nobody at address 7
+    assert sta.ta1 == 1 and sta.ta2 == 1                    # no PHY: TA stays at the pull-up
+    await mdio_done(phy, task, dut)
+    assert phy.log == [("write", 4, 0x01E1), ("write", 2, 0xBEEF), ("read", 4, 0x01E1), ("read", 2, 0x0022),
+                       ("read", 3, 0x1622), ("read", 20, 0)], phy.log
+
+
+@cocotb.test()
+async def test_mdio_wire_timing(dut):
+    """Hand-checked wire, recorded at every MDC rise independently of both models: a read of register 2 at PHY 1 is
+    32 ones, ST 0 1, OP 1 0, PHYAD 0 0 0 0 1, REGAD 0 0 0 1 0, TA Z (1) then 0, data 0x0022 MSB first, then idle 1;
+    MDC is 12 clocks high and 12 low; the PHY drives only from just after the first TA rise to just after the last
+    data rise."""
+    line, phy, sta, task = await mdio_setup(dut)
+    get_mdc = out_bit(dut, "sense", 2)
+    seen, phy_drive, prev = [], [], 0
+    stop = [False]
+
+    async def rec():   # the level in the clock before each rise (the PHY may change it in the rise's own clock)
+        nonlocal prev
+        last = (line.level(), line.target_oe())
+        while not stop[0]:
+            await FallingEdge(dut.clk)
+            c = get_mdc()
+            if c and not prev:
+                seen.append(last[0])
+                phy_drive.append(last[1])
+            prev, last = c, (line.level(), line.target_oe())
+
+    r = cocotb.start_soon(rec())
+    assert await sta.frame("read", 1, 2) == 0x0022
+    stop[0] = True
+    await r
+    await mdio_done(phy, task, dut)
+    want = [1] * 32 + [0, 1, 1, 0] + [0, 0, 0, 0, 1] + [0, 0, 0, 1, 0] + [1, 0] + [(0x0022 >> (15 - k)) & 1
+                                                                                  for k in range(16)] + [1]
+    assert seen == want, (seen, want)
+    assert phy_drive == [0] * 47 + [1] * 17 + [0], phy_drive  # driven at TA bit 2 and the 16 data rises only
+
+
+@cocotb.test()
+async def test_mdio_rejects_bad_stations(dut):
+    """Each broken station is caught with the right reason (L7): a preamble of 31 ones, a write TA of 0 0, MDC half
+    periods of 8 clocks (minimum 10), and a station that keeps driving MDIO through a read's TA and data."""
+    cases = [(dict(), dict(preamble=31), "write", "preamble of 31"), (dict(), dict(ta=(0, 0)), "write", "write TA"),
+             (dict(half=8), dict(), "write", "minimum 10"), (dict(), dict(release=False), "read", "contention")]
+    for setup_kw, frame_kw, op, reason in cases:
+        line, phy, sta, task = await mdio_setup(dut, **setup_kw)
+
+        async def guarded():
+            try:
+                await task
+                return None
+            except AssertionError as e:
+                return str(e)
+
+        g = cocotb.start_soon(guarded())
+        await sta.frame(op, 1, 4, 0x1234, **frame_kw)
+        await ClockCycles(dut.clk, 30)
+        phy.stop()
+        err = await g
+        assert err and reason in err, f"{frame_kw or setup_kw}: expected '{reason}', got {err}"
+
+
+@cocotb.test()
+async def test_mdio_output_delay(dut):
+    """With the PHY's outputs 3 clocks late (`out_delay`), a station sampling just before each rise still reads right;
+    with a delay of a whole MDC period (24) it reads every bit one rise late (L7: the option bites)."""
+    line, phy, sta, task = await mdio_setup(dut, out_delay=3)
+    assert await sta.frame("read", 1, 3) == 0x1622
+    await mdio_done(phy, task, dut)
+    line, phy, sta, task = await mdio_setup(dut, out_delay=24)
+    assert await sta.frame("read", 1, 3) != 0x1622
+    await mdio_done(phy, task, dut)

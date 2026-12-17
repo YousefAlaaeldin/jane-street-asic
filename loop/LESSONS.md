@@ -184,18 +184,23 @@ numbers. A stream with no flow control also needs a head start: the first stream
 after its frame begins. *Evidence: R043 (arithmetic), R063 (measured). Confidence: high for the 256; the other two
 depend on the host.*
 
+**L27. Keep out of storage any state the line already shows; when counters run out, a copy of the code can hold a
+bit of state.** CAN bit stuffing fit both 32-word designs only by not storing the last bit: D1 keeps it in the program
+counter (two copies of the bit code, so Y alone counts the run), D2 reads it back from the bus before driving the next
+bit (RX still shows it), and D1's listen-only receiver keeps it in the program counter too. Read back what the pin
+carries (a last level, a release) at the cost of the synchroniser's latency, and spend words, not counters, on a
+binary state. *Evidence: R067, R068, R071. Confidence: medium-high.*
+
+**L28. A harness takes "done" from the program's own result word, never from the TX FIFO emptying, and drains the RX
+FIFO while it waits.** "TX FIFO empty" comes when the last word is pulled, which can be dozens of bits before the
+transfer ends; and a program that pushes a word per transfer stalls at PUSH once the 4-deep RX FIFO is full, so a
+harness that reads only at the end hangs (the first CAN session hung for 14 minutes). *Evidence: R067 (the hang),
+R068 and R071 (written this way from the start, no hang). Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C23. A harness must take "done" from the program's own result word, not from the TX FIFO emptying, and must
-  drain the RX FIFO while it waits.** "TX FIFO empty" comes when the last word is pulled, up to about 50 CAN bits
-  before the frame ends; and a program that pushes one word per frame stalls at PUSH once 4 are unread, so a harness
-  that reads only at the end hangs. Both hit the first CAN session (R067). *Evidence: R067. Confidence: medium.*
-- **C24. Keep out of storage any state the line already shows.** Both designs fit CAN bit stuffing only by not
-  storing the last bit: D1 holds it in the program counter (two copies of the bit code), D2 reads it back from the
-  bus before driving the next bit. Per-bit state that the pin itself carries (the last level, a release) can be read
-  back instead of kept in a register, at the cost of the synchroniser's latency. *Evidence: R067, R068. Confidence:
-  medium.*
-- Older ones: none open. (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
+- None open. (R072 promoted C24 -> L27 and C23 -> L28.)
+- Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
   stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing

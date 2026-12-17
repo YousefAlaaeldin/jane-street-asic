@@ -149,3 +149,18 @@
   the ACK one bit late fails 4 of 6; a wrong polynomial in the model only fails the two-ways test (and the stuff-after-
   CRC test), as a shared CRC would pass the loopback; no grid check fails the rate test. Review-run addition
   (GUARDRAILS rule 5).
+- 2026-12-17 (R072 review): added the tenth held-out model, `mdio.py`: MDIO (IEEE 802.3 clause 22) with the design as
+  the station (B4's second model). `MdioPhy` is one PHY at `phyad` on `MdioLine` (= `swd.SwdLine`: push-pull from
+  either side, pull-up when neither drives; the station is the host side): 32 registers (2 and 3, the PHY ID,
+  read-only), reads answered by driving TA's second bit 0 and 16 data bits MSB first, each changed just after an MDC
+  rise, then released; frames to another address ignored. Wire errors (L8): a preamble of fewer than 32 ones, a bad
+  ST or OP, a write TA that is not 1 0, MDIO changing in the clock before an MDC rise (setup) or within `hold` clocks
+  after it while the station drives, MDC phases shorter than `min_half` (10 clocks = 160 ns at 60 MHz), contention
+  (the station not releasing for a read). `out_delay` as for SWD and JTAG (R057). Not modelled: preamble
+  suppression, clause 45, several PHYs. Self-tests (4): writes and reads incl. read-only ID registers, an unknown
+  register, and an absent address (0xFFFF, TA at the pull-up); a hand-checked wire recorded at every MDC rise
+  independently of both models (64 bits of a read of register 2, and the PHY driving at exactly TA bit 2 and the 16
+  data rises); broken stations caught with the right reason (31-bit preamble, write TA 0 0, 8-clock MDC phases, no
+  release for a read); out_delay 3 still reads right, 24 (a whole MDC period) reads wrong. Mutation checks (not
+  committed): data LSB first fails 3 of 4; no preamble check and no contention check each fail the broken-station
+  test; TA's 0 one bit early fails 3 of 4. Review-run addition (GUARDRAILS rule 5).
