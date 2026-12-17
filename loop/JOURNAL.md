@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R088 · 2026-12-18 00:09 · WORK · B6 receive with clock recovery (step 1 of 5: D1 resync)
+**Hypothesis:** If D1's CAN receiver spends a counter on a timed search for recessive-to-dominant edges and
+re-centres the sample on each, it takes a rate offset near the 5 % a mid-bit sample allows over CAN's 10-bit edge gap
+(R071's hard sync: 0.5 %), because the drift then never runs longer than one edge gap. R071 already uses all three of
+D1's counters (PC last bit, Y run, X bits per word), so the paper count (L18) said one job must go.
+**Did:** Paper count first: an edge search needs a timeout; per-run unrolling of the recessive state (to keep the run
+in the PC) costs about 9-12 words a copy, so it does not fit. Chose to give up destuffing and the end-of-frame check
+(the host destuffs, as it already checks the CRC) and spend Y on the search. Developed on `pioasm.Engine` first (L21),
+which found two faults before any RTL run: deciding by JMP PIN 3 ticks after the sample and polling from tick 6 left a
+dead window, and a poll that stopped before the end of the bit let a slow sender's phase drift, over a long idle, to
+where no later edge was seen (the receiver locked at the bit's start and failed at +2 % on 7 frames back to back).
+Fixed by deciding 1 tick after the sample and making the recessive state one continuous poll: a timeout stores a 1
+by `IN Y` (Y is 0xFFFF after it) and polls on, so only 8 ticks of each 60-tick bit are unwatched.
+`explore/pio/test/test.py`: `canrx_resync_program` (20 instructions, CLKDIV 8), `canrx_resync_decode` (host destuff,
+frame length from the DLC), `can_edge_gaps`, `CANRS_GAP10` (a frame with six 10-bit gaps between falling edges, found
+by a search; the test asserts it), tests `test_canrx_resync_frames` and `test_canrx_resync_rate_tolerance`;
+`canrx_session` takes optional program, cfg and tail (defaults are R071's, so its tests are unchanged). Checked
+CAN's tolerance at the source (Bosch, "The Configuration of the CAN Bit Timing"): 1.58 % is the per-node df, and the
+conditions carry 2 df (two nodes drift apart), so the bench's sweep (exact receiver, off-rate sender) measures 2 df:
+about 3.2 % is needed. README (program row, measurement row), FUNDAMENTALS (two CAN rows, with the unit note),
+DIRECTIONS (B6 progress), STATUS. gds of R085 recorded for `src/`.
+**Measured:** 20 of 32 instructions. RTL equals the model on every point: exact SOF..CRC for R071's 7 frames plus the
+gap-10 frame back to back; relative offset +-3.2 % and +-4.5 % pass on the gap-10 frame and 8 x 0x55; +-5 % fails
+on the gap-10 frame (the limit seen to bite, L7). explore/pio 85/85 -> 87/87; `src/` 3/3; `git diff e1c89ef --
+explore/pio/src` empty. gds of R085 (8cb0615): 278 cells, 0.339 %, setup slack 11.379 ns, precheck and GL pass.
+**Result:** worked as a trade. D1 can recover the clock (past CAN's 3.2 %, near the 5 % ceiling) or destuff and find
+the frame end on the chip (R071), not both in one program: the edge search and the run need a counter each, and D1
+has two plus the PC. **Correction:** R071, FUNDAMENTALS and STATUS compared 0.5 % with 1.58 %; the fair comparison
+is with about 3.2 %. Slip of mine: I ran one read-only `git diff` from WSL inside the test command (GUARDRAILS rule
+10 says git from Windows); I re-ran it from Git Bash (same result) and will keep git out of WSL commands.
+**Lesson:** candidate C26: a polled search that does not cover the whole bit lets a slowly drifting phase settle
+where it never sees an edge; make the recessive wait one continuous poll (R088, one case).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R089 (B6): D1's ACK slot, a paper count first: which counter places it with Y on the search.
+
+---
+
 ## R087 · 2026-12-17 23:03 · REVIEW · B5 closed; B6 receive with clock recovery chosen
 **Hypothesis:** If this review closes B5 (its budget used at R086) against its "done when" and picks the next
 direction from FUNDAMENTALS' open questions, the remaining Explore days go to the one receive class no program has

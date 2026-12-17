@@ -187,7 +187,12 @@ Where the 32-word programs stop (R070, R071): a CAN transmitter fits both design
 listen-only CAN receiver that destuffs fits D1 (31), but a full CAN node does not fit D1 at all: it needs a resync
 timeout (CAN allows 1.58 %; hard sync alone gave 0.5 %, measured), the frame length to place the ACK, and a CRC check
 before it, each a counter or an XOR beyond D1's two counters. On D1 the limit is counters, on D2 it is words
-**[evidence: R070 (estimate), R071 (measured)]**. That is the case D4's assists (edge-tracking clock recovery,
+**[evidence: R070 (estimate), R071 (measured)]**. R088 traded one job for another: with Y spent on an edge search
+instead of the run, D1 resynchronises on every falling edge in 20 words and takes a +-4.5 % rate offset (the most a
+50 % sample point allows over CAN's 10-bit edge gap is 5 %), but the host then destuffs and the chip no longer knows
+where a frame ends **[evidence: R088]**. *Unit note (R088):* CAN's 1.58 % is a per-node tolerance df, and two nodes
+may differ by 2 df, about 3.2 %; the bench's sweeps (perfect receiver, off-rate sender) measure that relative offset,
+so R071's +-0.5 % is about df 0.25 %, and the comparisons with 1.58 % written before R088 understate the gap by 2. That is the case D4's assists (edge-tracking clock recovery,
 destuffing, CRC) or a larger program memory would have to answer.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
@@ -226,7 +231,9 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
   is read back from the bus before the next is driven, so no register holds it) **[evidence: R068]**. Both keep the
   state the line already shows out of storage. A receiver that destuffs fits D1 (R071, 31 words, listen-only),
   but with hard sync only: 0.5 % rate tolerance against CAN's 1.58 %, because no counter is left for a resync
-  timeout **[evidence: R071]**. Still untested: a receiver that also recovers the clock and ACKs on time.
+  timeout **[evidence: R071]**. A receiver that resynchronises fits D1 in 20 words if destuffing moves to the host:
++-4.5 % relative offset, past the 3.2 % two CAN nodes may differ by (2 df) **[evidence: R088]**. Still untested:
+recovering the clock and ACKing on time in one program.
 - Can a program keep a stream with no idle state gap-free (I2S, model R076)? Every protocol so far tolerates a
   pause between words or frames; I2S does not, so a PULL that stalls for host data, or a word boundary path longer
   than a bit path, is an error. Arithmetic (L26): 16-bit stereo is one 32-bit host word per frame on D1 (32 bit

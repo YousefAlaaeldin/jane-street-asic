@@ -214,6 +214,12 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
   against a device pulling low. Evaluate every party's check unconditionally, then combine; and give each check a
   self-test of the exact case it exists for, not only the easy one. *Evidence: R078 (one case). Confidence: low.*
+- **C26 (R088). A timed search for an edge must watch the whole bit, or a drifting phase settles where it sees no
+  edge.** D1's CAN receiver first polled from tick 6 to 53 of each 60-tick recessive bit; against a slow sender the
+  sample phase drifted over a long idle until edges fell in the unwatched end of the bit, and from then on it never
+  resynchronised (lost at +2 % on 7 frames back to back, while each frame alone passed). One continuous poll, storing
+  a 1 on each timeout and polling on, cured it (+-4.5 %). Test resync with long idle gaps and many frames, not one
+  frame. *Evidence: R088 (one case, found on the model). Confidence: low.*
 - (R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench

@@ -484,6 +484,17 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 6 steps (R088, R089, R091, R092, R093, plus R090's review).
 - **Exit / park rule:** a design whose receiver does not fit after 2 steps is written up (words needed, what is
   missing, the assist and its cost), and B6 moves to the other design.
+- **Progress:** R088 (step 1 of 5): D1 resynchronises, as a trade. R071's receiver keeps PC = last bit, Y = run,
+  X = bits per word; resync needs a fourth job (an edge-search timeout). `canrx_resync_program` (20 words, CLKDIV 8)
+  spends Y on it and gives up destuffing and the end-of-frame check (the host destuffs and reads the frame length
+  from the DLC; the chip streams every wire bit, idle 1s included). Measured on RTL and the model: exact on 8 frames;
+  relative rate offset +-3.2 % and +-4.5 % pass on a frame with six 10-bit edge gaps (the most stuffing allows) and on
+  8 x 0x55, +-5 % fails (L7; 10 bits x 5 % = half a bit, the ceiling for a mid-bit sample). Unit correction: CAN's
+  1.58 % is per node; two nodes may differ by 2 df = 3.2 %, which is what these sweeps measure (Bosch bit timing note),
+  so R071's 0.5 % was about a sixth of the need, not a third. Open for R089: the ACK slot needs the frame's bit position,
+  and with Y spent and X packing words D1 has no counter for it; R089 counts on paper first (L18) whether X can place
+  the ACK (for example the host sends the wire-bit count once it has the DLC, X counts down, words pushed on a fixed
+  pattern), and builds it only if the count fits.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
