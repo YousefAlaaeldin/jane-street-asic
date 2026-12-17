@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R087 · 2026-12-17 23:03 · REVIEW · B5 closed; B6 receive with clock recovery chosen
+**Hypothesis:** If this review closes B5 (its budget used at R086) against its "done when" and picks the next
+direction from FUNDAMENTALS' open questions, the remaining Explore days go to the one receive class no program has
+done yet, and its answer (assist or no assist) is a Converge-time decision that matters whichever design is chosen.
+**Why a review now:** B5's budget (5 steps) was used up by R086 (PROTOCOL section 3).
+**Did:** Read R082-R086. CI: `test` and `docs` green through R085; gds: every finished run through R082 green,
+R082's recorded for `src/` (278 cells, 0.339 %, slack 11.379 ns, precheck and GL pass; `src/` unchanged since
+R056); R083-R086 still building. DIRECTIONS: **B5 done** (outcome, and what R085 did not check: the master's
+START/STOP setup and hold and bus free time); **B6** written before starting (hypothesis, steps, inherits, done
+when, budget 6, exit rule): a CAN receiver with edge resync and ACK on both designs, against `CanSender` off-rate,
+no bench change. Fixed two slips of mine: DIRECTIONS said B5 used "4 of 5" while its own budget line makes R086 the
+fifth (5 of 5); FUNDAMENTALS said a PS/2 host must wait "unboundedly" for the first clock, but the spec bounds it
+(10 ms poll, 15 ms from the first CLK-low edge). FUNDAMENTALS' I2C row now says what R085 checked and what it did
+not. STATUS rewritten. No code, bench or test change.
+**Measured:** nothing new (a review with no code). B5 in numbers: 6 new corner tests (1-Wire, PS/2 rate, PS/2 late
+answer on both designs; I2C on D1), every corner passing with no program change; explore/pio 82 -> 85, explore/pru
+59 -> 61; self-tests 62 -> 64.
+**Result:** done. B6 starts at R088.
+**Lesson:** none new. C25 stays a candidate (one case).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R088 (B6): D1's CAN receiver with resynchronisation, rate tolerance swept.
+
+---
+
 ## R086 · 2026-12-17 22:38 · WORK · B5 spec corners (step 4 of 5: the late PS/2 keyboard)
 **Hypothesis:** If both designs' PS/2 programs run the whole held-out session against a keyboard that polls for a
 request-to-send only every 10 ms (R084's `answer_us=10_000`, the spec's longest interval), both pass with no

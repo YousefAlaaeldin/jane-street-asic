@@ -405,7 +405,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (counters on D1, words on D2: FUNDAMENTALS); output-delay options for open-drain devices (moved into B5).
 
 ## B5 spec corners: run the open-drain programs against devices at the edges of their specs
-- **Status:** active from R082 (decided in the R081 review).
+- **Status:** **done (R087 review): 5 of 5 steps (R082, R083, R085, R086, and R084's bench addition).** Active from R082
+  (decided in the R081 review).
 - **Why now, and why this:** Explore ends 2026-12-31 and the Converge choice is Yousef's, so the loop works on what
   pays off for either design. Every protocol program so far was judged against devices at nominal timing (plus the
   SWD, JTAG, SPI and MDIO targets' output delay, B3/B4). The open-drain held-out programs (1-Wire, PS/2) and D1's
@@ -452,7 +453,37 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   Step 4 (R086): the PS/2 programs on both designs, unchanged, pass the whole held-out session against a keyboard
   that polls for a request-to-send only every 10 ms (`answer_us=10_000`); the session is 30.0 ms longer (three
   commands), and the bench checks the program holds DATA low with CLK released throughout. B5's planned steps are
-  all done (budget: 4 of 5 used, R084's bench addition counted); every corner passed with no program change.
+  all done (budget: 5 of 5, R084's bench addition counted); every corner passed with no program change.
+- **Outcome (R087 review):** done when met: 1-Wire (both designs), PS/2 (both) and I2C (D1, the only design with
+  an I2C program) were run at their spec corners. Every corner passed with no program change. Measured margins:
+  1-Wire reads 5 us inside the spec's 15; I2C's SCL low exceeds the slowest slave's data valid time by 2.55 us
+  (standard) and 0.85 us (fast); PS/2 is indifferent to clock rate and device latency (edge-following, no
+  timeouts). The hypothesis held, and no instruction-set limit was found. Bench gained two options (R084). Not
+  checked: the I2C master's own START/STOP setup and hold times and bus free time (only t_LOW, t_HIGH and the
+  slave's data valid time).
+
+## B6 receive with clock recovery: a CAN receiver that resynchronises and ACKs, on both frozen designs
+- **Status:** active from R088 (decided in the R087 review).
+- **Why now, and why this:** Explore ends 2026-12-31 and the Converge choice is Yousef's, so the loop works on what
+  pays off for either design. FUNDAMENTALS' open questions name one class no program has done: a receiver that
+  recovers the clock from data with bit stuffing. R071's D1 listen-only CAN receiver destuffs with hard sync only
+  (0.5 % rate tolerance against CAN's 1.58 %), and does not ACK. Whether a full receiver fits a program decides
+  whether the Converge design needs a line-coding assist (D4), a Converge-time decision either way. No bench change
+  is needed: `can.CanSender` takes a fractional `cpb` (an off-rate sender) and reads the ACK slot.
+- **Hypothesis:** D1 can resynchronise on recessive-to-dominant edges and drive the ACK slot within 32 words, by
+  dropping something R071's program keeps (for example the host-side CRC check stays on the host), and so reach
+  about 1.5 % rate tolerance. D2 probably cannot within 32 words (L18). Where one does not fit, the written-up gap
+  names the assist that would close it (an edge-resync counter, or a destuff counter), with a cell estimate.
+- **Steps:** R088 D1: resync added to R071's receiver, tolerance swept (+/-0.5, 1.0, 1.5 %); R089 D1: the ACK slot
+  driven, judged by CanSender; R090 review (a multiple of 6); R091-R092 D2: the same, or a paper count if it cannot
+  fit; R093 spare.
+- **Inherits:** R071's receiver and its tests, `can.CanSender`, `can.wire_bits`, L18 (structural fixes before
+  giving up on 32 words), L21 (run the program on a model first), L24 (margins measured), L7.
+- **Done when:** both designs have either a receiver measured for tolerance and ACK, or a written-up reason it does
+  not fit with the assist that would make it fit; or 2026-12-31.
+- **Budget:** 6 steps (R088, R089, R091, R092, R093, plus R090's review).
+- **Exit / park rule:** a design whose receiver does not fit after 2 steps is written up (words needed, what is
+  missing, the assist and its cost), and B6 moves to the other design.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
