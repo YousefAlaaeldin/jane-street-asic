@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R046 · 2026-12-17 04:15 · INBOX · real IHP build of the frozen D1 (closes the gds_explore item)
+**Hypothesis:** If the frozen D1 (46 local levels) is read from its finished real build, its slack settles D1's
+park rule and tests C18; C18 predicted a path of about 10.7 ns, slack about +5.9 ns.
+**Did:** Read gds_explore run 49819884046 (attempt 2, `explore/pio` at 3451f46) and `main`'s R045 gds run
+49909368590 with `loop/ci_metrics.py`; checked `git diff e1c89ef 3451f46 -- explore/pio/src` is empty (frozen RTL).
+Recorded both with `loop/record.py`. DIRECTIONS (D1 real build, park rule settled, R012 depth guard lifted),
+LESSONS (C18 tested), STATUS (table row, CI row, question), INBOX item moved to Addressed. No RTL change.
+**Measured:** D1 real: setup slack **+4.40 ns** (path about 12.2 ns at 16.6 ns), hold +0.056 ns, 10995 cells after
+P&R (8346 synth; local cmos2 9177, so 1.20x; D2 was 1.24x), 1436 flip-flops, 15.98 % of the 8x4 core, precheck
+10/10, no violations; no GL test (not requested). `main` (51018a8): 278 cells, slack 11.379 ns, precheck 10/10,
+GL 3/3, unchanged. `src/` tests 3/3 locally.
+**Result:** D1 meets 60 MHz with more margin than D2 (+4.40 vs +2.79 ns), so D1's park rule does not fire and no
+pipelining is needed. D2 is 80 % of D1's placed cells (local estimate 78 %). C18's prediction missed by 1.5 ns
+(slower than predicted): a three-point fit gives about 3.8 ns + 0.16 ns per level with residuals up to 1 ns, so
+depth ranks designs but cannot settle margins under about 3 ns. Both explore designs now have real timing, so timing
+is no longer a reason to pick either for Converge.
+**Lesson:** C18 revised (depth ranks, ns figure good to about +-1.5 ns; use a real build when the margin is under
+about 3 ns).
+**Inbox:** the gds_explore item: closed (both designs read). The `gds.yaml` path filter stays Yousef's.
+**Next:** B2 step 7: SWD host on D1's frozen ISA against `SwdTarget` (plan on paper first, model check before RTL).
+
+---
+
 ## R045 · 2026-12-17 01:30 · INBOX · real IHP builds of the explore designs (D2 read, D1 pending)
 **Hypothesis:** If the frozen D2 is built with the real IHP flow, its setup slack at 60 MHz settles whether its
 66-level local depth (which D0's single calibration point extrapolates to about 31 ns) is a real timing problem; I

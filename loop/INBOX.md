@@ -9,6 +9,10 @@ directly from your PC).
 
 ## Open
 
+(none)
+
+## Addressed
+
 - 2026-12-16, answering the STATUS question about real timing for explore designs: option (a) is done. There is now a
   manual workflow, `.github/workflows/gds_explore.yaml`, that builds any `explore/<name>` design with the real IHP
   flow (gds + precheck, optional gate-level test of that design's own tests, no Pages). You may trigger it yourself;
@@ -18,9 +22,8 @@ directly from your PC).
   *R045, partial (kept open until D1 is read): D2's build is recorded: it meets 60 MHz with +2.79 ns slack, 8835
   cells, 13.1 %, precheck pass, so D2 needs no timing change. D1's build (run 49819884046, attempt 2) is still
   running; the next step records it and settles D1's park rule.*
-
-
-## Addressed
+  *R046: done. D1 meets 60 MHz with +4.40 ns slack (10995 cells, 16.0 %, precheck 10/10), so its park rule does not
+  fire; real timing for both designs is in the STATUS table and DIRECTIONS. The `gds.yaml` path filter stays your call.*
 
 - 2026-12-15, answering the STATUS question about tile count: keep 8x4 as a deliberate budget. Every winner gets a
   full 8x4 slot anyway, so shrinking saves nothing. Spend the area on flexibility (more engines, bigger program

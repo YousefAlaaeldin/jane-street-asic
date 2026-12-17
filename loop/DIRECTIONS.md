@@ -79,6 +79,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   only if `git diff e1c89ef -- explore/pio/src` is empty when it passes (GUARDRAILS rule 6), with a new program and a
   bench model. Any later RTL change to `explore/pio/src` needs a new freeze hash here, and held-out passes are
   re-earned against it.
+- **Real build (R046, gds_explore run 49819884046 attempt 2, commit 3451f46, RTL identical to the freeze
+  `e1c89ef`):** meets 60 MHz, setup slack +4.40 ns (worst corner, critical path about 12.2 ns), hold +0.056 ns,
+  10995 cells after place and route (8346 synthesised, 1436 flip-flops), 16.0 % of the 8x4 core, precheck 10/10.
+  *Park rule settled: it does not fire.* No pipelining is needed, so the R012 guard (no step may raise local depth
+  above 46) is lifted; any later D1 RTL change still needs a new real build before it is trusted at 60 MHz.
 - **Review R018 (budget used):**
   - *Continue rule:* met. Designed protocols from programs: UART TX (13 instructions, 9 with the divider), SPI master
     in modes 0-3 (11), I2C master with stretching, repeated START and NACK (23). Held-out protocols on the frozen ISA
