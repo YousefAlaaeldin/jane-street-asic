@@ -22,6 +22,7 @@ from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.nec import NecReceiver
 from bench.protocols.ps2 import Ps2Device, odd_parity
 from bench.protocols.manchester import ManchesterSource, ManchesterSink, manchester_bits
+from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -2170,3 +2171,186 @@ async def test_swd_heldout_fast_and_negative(dut):
         tgt.stop()
         line.stop()
         assert err and reason in err, f"expected '{reason}', got {err}"
+
+
+# ---- R050 (B2): held-out JTAG host (ISA frozen at e1c89ef; no RTL change) ----
+
+def jtag_program(h: int, no_exit_tms: bool = False, hold_bug: bool = False):
+    """JTAG host on pins 0 (TCK) and 1 (TMS), both on side-set (side value bit 0 = TCK, bit 1 = TMS), 2 (TDI, by OUT)
+    and 3 (TDO, by IN). The chip walks the TAP: the host sends one command per scan and the program makes every TMS
+    path, including TMS = 1 on the scan's last bit. TX words:
+      scan:  bit 0 = 1, bit 1 = 1 for an IR scan (0: DR), bits [6:2] = n - 2 (2 <= n <= 32); then one word with the n
+             TDI bits, LSB first. From Run-Test/Idle: Select-DR (and Select-IR), Capture, Shift (n - 1 bits with TMS 0,
+             the last with TMS 1), Update, Run-Test/Idle; one RX word with the n TDO bits in its top n bits.
+      reset: bit 0 = 0: 5 TCK cycles with TMS 1 (Test-Logic-Reset from anywhere), then Run-Test/Idle.
+    Between commands TCK stays low with TMS 0, so the TAP waits in Run-Test/Idle. Every TCK phase is h clocks; TDI
+    changes when TCK falls and TDO is read 3 clocks later (the target changes it after the fall; the synchroniser
+    needs 3). 27 instructions; h >= 4. Negative variants: no_exit_tms sends the last bit with TMS 0; hold_bug changes
+    TDI one clock after TCK rises (2 instructions longer)."""
+    assert h >= 4
+    lt = 0b00 if no_exit_tms else 0b10    # side value for the last bit's low phase
+    if hold_bug:
+        loop = [nop(delay=2), in_(SRC_PINS, 1, delay=h - 4), nop(side=0b01), out(PINS, 1, delay=h - 2, side=0b01),
+                jmp(13, Y_DEC, side=0b00)]
+    else:
+        loop = [out(PINS, 1, delay=2),                         # 13 L: TDI, as TCK falls
+                in_(SRC_PINS, 1, delay=h - 4),                  # TDO, 3 clocks after the fall
+                jmp(13, Y_DEC, delay=h - 1, side=0b01)]         # rise: the target shifts
+    k = len(loop) - 3
+    rst, t1l = 25 + k, 21 + k
+    prog = [
+        set_(PINDIRS, 0b111),                                   # 0: drive TCK, TMS, TDI
+        pull(),                                                 # 1 IDLE: TCK low, TMS 0 (Run-Test/Idle)
+        out(X, 1),                                              # X = 1: scan, 0: reset
+        jmp(rst, X_ZERO),
+        out(X, 1, side=0b10),                                   # 4: X = 1: IR scan; TMS 1
+        out(Y, 5, delay=h - 2, side=0b10),                      # Y = n - 2
+        jmp(9, X_ZERO, delay=h - 1, side=0b11),                 # 6: rise: Run-Test/Idle -> Select-DR
+        nop(delay=h - 1, side=0b10),
+        nop(delay=h - 1, side=0b11),                            # 8: rise: Select-DR -> Select-IR
+        pull(delay=h - 1),                                      # 9 DR: the TDI word; TMS 0
+        nop(delay=h - 1, side=0b01),                            # rise: -> Capture
+        nop(delay=h - 1),
+        nop(delay=h - 1, side=0b01),                            # 12: rise: -> Shift
+        *loop,
+        out(PINS, 1, delay=2, side=lt),                         # last bit, TMS 1
+        in_(SRC_PINS, 1, delay=h - 4, side=lt),
+        nop(delay=h - 1, side=lt | 1),                          # rise: Shift -> Exit1 (shifts the last bit)
+        push(side=0b10),                                        # 19: RX word: TDO bits in the top n
+        set_(Y, 0, side=0b10),                                  # one more TMS 1 cycle: Exit1 -> Update
+        nop(delay=h - 1, side=0b10),                            # 21 T1L
+        jmp(t1l, Y_DEC, delay=h - 1, side=0b11),                # rise with TMS 1
+        nop(delay=h - 1),
+        jmp(1, delay=h - 1, side=0b01),                         # 24: rise with TMS 0: -> Run-Test/Idle
+        set_(Y, 4, side=0b10),                                  # 25 RST: 5 cycles of TMS 1
+        jmp(t1l, side=0b10),
+    ]
+    assert len(prog) == 27 + k and prog[t1l] == nop(delay=h - 1, side=0b10) and prog[rst] == set_(Y, 4, side=0b10)
+    return prog
+
+
+JTAG_CFG = dict(base=0, count=3, out_base=2, out_count=1, shift_right=True, in_base=3, in_right=True, side_base=0,
+                side_count=2, jmp_pin=0)
+
+
+def jtag_scan_word(ir: bool, n: int) -> int:
+    assert 2 <= n <= 32
+    return 1 | (int(ir) << 1) | ((n - 2) << 2)
+
+
+JTAG_RESET_WORD = 0
+
+
+async def jtag_setup(dut, program):
+    host = await reset(dut)
+    tgt = JtagTarget(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
+                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477)
+    await load(host, program, **JTAG_CFG)
+
+    async def guarded():  # an exception left in a cocotb task would fail the test before we could look at it
+        try:
+            await tgt.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    counter = {"rises": 0}
+
+    async def count():
+        prev = 0
+        while True:
+            await FallingEdge(dut.clk)
+            c = int(dut.uio_out.value) & 1
+            counter["rises"] += c and not prev
+            prev = c
+
+    served = cocotb.start_soon(guarded())
+    cocotb.start_soon(count())
+    await start(host)
+    return host, tgt, served, counter
+
+
+class JtagProbe:
+    """Host side: queues commands, reads each scan's TDO word; counts the TCK rises each command should take
+    (reset 6, DR scan n + 5, IR scan n + 6)."""
+
+    def __init__(self, dut, host, served):
+        self.dut, self.host, self.served = dut, host, served
+        self.rises = 0
+
+    async def reset(self):
+        await self.host.transfer(pa.write_fifo(JTAG_RESET_WORD))
+        self.rises += 6
+
+    async def scan(self, ir, value, n):
+        await self.host.transfer(pa.write_fifo(jtag_scan_word(ir, n), value))
+        self.rises += n + (6 if ir else 5)
+        for _ in range(400):
+            if self.served.done():
+                raise AssertionError(self.served.result() or "target stopped")
+            if (await status(self.host)) & 0x20:
+                return (await read_words(self.host, 1))[0] >> (32 - n)
+            await ClockCycles(self.dut.clk, 100)
+        raise AssertionError("timeout waiting for a scan's TDO word")
+
+
+async def jtag_session(dut, h, program=None):
+    host, tgt, served, counter = await jtag_setup(dut, program or jtag_program(h))
+    p = JtagProbe(dut, host, served)
+    await p.reset()
+    got = [await p.scan(False, 0, 32),                 # IDCODE after reset
+           await p.scan(True, USER_IR, 4),             # IR capture pattern 0b0001
+           await p.scan(False, 0xCAFEF00D, 32),        # USER: old value out, new in
+           await p.scan(False, 0x12345678, 32),
+           await p.scan(True, BYPASS_IR, 4),
+           await p.scan(False, 0b1011, 4)]             # BYPASS: delayed by one bit
+    await p.reset()
+    got.append(await p.scan(False, 0, 32))
+    for _ in range(100):
+        if counter["rises"] >= p.rises:
+            break
+        await ClockCycles(dut.clk, 100)
+    await ClockCycles(dut.clk, 20 * h)
+    if served.done():
+        raise AssertionError(served.result() or "target stopped")
+    tgt.stop()
+    return p, tgt, counter, got
+
+
+def jtag_check(p, tgt, counter, got):
+    assert got == [0x4BA00477, 0b0001, 0, 0xCAFEF00D, 0b0001, 0b0110, 0x4BA00477], [hex(g) for g in got]
+    assert tgt.log == [("dr", IDCODE_IR, 32, 0), ("ir", USER_IR), ("dr", USER_IR, 32, 0xCAFEF00D),
+                       ("dr", USER_IR, 32, 0x12345678), ("ir", BYPASS_IR), ("dr", BYPASS_IR, 4, 1), ("tlr",),
+                       ("dr", IDCODE_IR, 32, 0)], tgt.log
+    assert tgt.user == 0x12345678 and tgt.state == 1, (hex(tgt.user), tgt.state)  # 1 = Run-Test/Idle
+    assert counter["rises"] == p.rises, f"TCK rose {counter['rises']} times, expected {p.rises}"
+
+
+@cocotb.test()
+async def test_jtag_heldout(dut):
+    """Held-out protocol JTAG host from a program alone (h = 5: 10 clocks per TCK cycle, 6 MHz), judged by the bench
+    TAP: reset, IDCODE, an IR scan (capture pattern 0b0001), USER written twice (old value out each time), BYPASS
+    delaying TDI by one bit, a second reset from Run-Test/Idle and IDCODE again; the TAP's log of every update, its
+    final state (Run-Test/Idle) and the TCK rises equal to the hand count (6 per reset, n + 5 per DR scan, n + 6 per
+    IR scan)."""
+    jtag_check(*(await jtag_session(dut, 5)))
+
+
+@cocotb.test()
+async def test_jtag_heldout_fast_and_negative(dut):
+    """The same at h = 4 (8 clocks per TCK cycle, 7.5 MHz, the fastest this program allows). Checks seen to fail
+    (L7): a program that changes TDI one clock after TCK rises is caught by the TAP's hold check, and one that sends
+    a scan's last bit with TMS 0 leaves the TAP in the wrong states, seen in its log."""
+    jtag_check(*(await jtag_session(dut, 4)))
+    try:
+        await jtag_session(dut, 5, jtag_program(5, hold_bug=True))
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err and "hold" in err, f"expected 'hold', got {err}"
+    try:
+        jtag_check(*(await jtag_session(dut, 5, jtag_program(5, no_exit_tms=True))))
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err, "a program without TMS 1 on the last bit passed"

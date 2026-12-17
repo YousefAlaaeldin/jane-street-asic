@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R050 · 2026-12-17 04:50 · WORK · B2 held-out breadth campaign (step 9 of 13, JTAG host on D1)
+**Hypothesis:** If TCK and TMS are both side-set pins, D1 can walk the TAP itself (every TMS path is a side value in
+the instruction that also times the phase), so a JTAG host with one command word and one TDI word per scan fits in
+about 25-27 of 32 words and runs at 8 clocks per TCK cycle (TDO read 3 clocks after TCK falls).
+**Did:** `explore/pio/test/test.py`: `jtag_program(h)` (27 instructions), `JTAG_CFG`, `jtag_scan_word`,
+`JtagProbe` (hand count of TCK rises: 6 per reset, n + 5 per DR scan, n + 6 per IR scan), `jtag_setup`,
+`jtag_session`, `jtag_check`, `test_jtag_heldout` (h = 5) and `test_jtag_heldout_fast_and_negative` (h = 4; mutants
+hold_bug and no_exit_tms). Model first (L21): a scratchpad co-simulation of `pa.Engine` against `JtagTarget`'s TAP
+logic and wire checks. README, FUNDAMENTALS (program table, primitive 6 evidence, D1 vs D2 rows), DIRECTIONS,
+STATUS. No RTL change.
+**Measured:** model: passes at h = 4, 5, 9 (189 TCK rises = hand count); both mutants caught (hold; the no-TMS-exit
+program's scans return 0xF / 0xFFFFFFFF and its log differs). RTL: both new tests passed on the first run (this time
+the RTL probe's read was written once per scan, C20); explore/pio 47/47 -> 49/49. `git diff e1c89ef --
+explore/pio/src`: 0 lines. 27 of 32 words; fastest TCK 8 clocks per cycle (7.5 MHz).
+**Result:** worked. D1 held-out 6 -> 7. The split: the chip walks the TAP and puts TMS 1 on the last bit (a copy of
+the 3-instruction loop body with TMS 1 in its side-set), the host sends one command and one TDI word per scan and
+gets one TDO word: 1 round trip per scan. Paper count for D2 (next step): walking the TAP itself is about 49 words
+(every TMS step is 3 one-clock instructions, 16-bit data words need re-arming), so D2 will need the bit-engine split
+again (host sends (TMS, TDI) pairs, about 14 words); D1 under that split would be about 7.
+**Lesson:** none new (L12 again: side-set on two pins made the TMS paths free; L22 for the split).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R051: JTAG host on D2 as a bit engine of (TMS, TDI) pairs, TDO read in the high phase.
+
+---
+
 ## R049 · 2026-12-17 04:40 · WORK · B2 held-out breadth campaign (step 8 of 13, SWD host on D2)
 **Hypothesis:** If D2 uses D1's split (R047: the chip clocks in an OK read's data phase itself), the program overflows
 32 words, because PULL and PUSH move 16 bits and every SWCLK edge is its own instruction; the structural fix (L18,

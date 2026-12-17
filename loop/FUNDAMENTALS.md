@@ -63,7 +63,8 @@ Consequences **[belief, from the table]**:
    A branch on a pin (JMP PIN) is enough for a three-way answer when only one outcome is time-critical: D1's SWD host
    tests the first ACK bit, pushes the whole ACK, and leaves WAIT and FAULT to the host **[evidence: R047; L22]**.
    A scan's last bit must carry a second signal (JTAG TMS = 1) in the same cycle: a loop with a separate last
-   iteration, or side-set on that pin **[belief; JTAG model R048]**.
+   iteration, or side-set on that pin. D1 does both: a copy of the 3-instruction loop body with TMS 1 in its side-set
+   **[evidence: R050]**.
 7. **Move data to and from the host**: FIFOs or a mailbox, plus flow control.
 8. **Timing precision**: deterministic instruction timing, so a program's output edges land on known cycles.
 9. **Clock recovery**: find bit centres in an incoming stream without a clock (UART RX, USB, Manchester). For
@@ -110,6 +111,7 @@ Consequences **[belief, from the table]**:
 | Manchester transmitter (held-out, R040) | 29 | exact half bits on every path; down to 18 clocks per bit |
 | Manchester transmitter, host-encoded half bits (R043) | 8 | a timed serialiser (OUT 1 bit per half bit); down to 8 clocks per bit |
 | Manchester receiver (held-out, R037, R039) | 14 / 15 | re-times on every mid-bit edge; 28 clocks per bit, or 10 with the byte boundary compensated |
+| JTAG host (held-out, R050) | 27 | the chip walks the TAP (TMS on side-set, TMS 1 on the last bit by a copy of the loop body); one host word pair per scan; 8 clocks per TCK cycle |
 | SWD host (held-out, R047) | 29 | JMP PIN on the first ACK bit; host builds requests and parities, sends write data after seeing OK; 6 clocks per SWCLK cycle |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
@@ -133,7 +135,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | SWD host (held-out, B2) | 29 (R047): ACK pushed, JMP PIN on its first bit; write data sent by the host after OK; 6 clocks per SWCLK cycle | 20 (R049) as a generic bit engine with every decision on the host (D1's split: about 33-36 on paper, over 32); 6 clocks per SWCLK cycle; 4-5 host round trips per transaction. D1 under the same split: about 13 on paper |
-| Held-out protocols passed | 6 | 6 |
+| JTAG host (held-out, B2) | 27 (R050): the chip walks the TAP; 8 clocks per TCK cycle | not written yet |
+| Held-out protocols passed | 7 | 6 |
 | Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges

@@ -191,6 +191,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   1 spare. Explore ends 2026-12-31; B2 ends then whatever is left.
 - **Progress:** step 8 (R049): SWD host on D2 passes on the frozen ISA (held-out D2 5 -> 6) as a 20-word bit engine
   with the host deciding after every ACK; D1's split did not fit on paper (about 33-36 words).
+- **Progress:** step 9 (R050): JTAG host on D1, 27 instructions, the chip walking the TAP (held-out D1 6 -> 7).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -50,3 +50,4 @@ R046,2026-12-17,51018a8,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for 510
 R047,2026-12-17,b447a32,B2,explore/pio,47,47,5,6,9173,1437,,,,,,"SWD host held-out: 29 instr on frozen D1, down to 6 clk per SWCLK cycle; model first (h=3,4,7) then RTL passed at once; git diff e1c89ef -- explore/pio/src empty"
 R048,2026-12-17,4263c2c,B2,bench/selftest,41,41,,,,,,,,,,"JTAG held-out model (JtagTarget, JtagHost) + 4 self-tests; 3 mutations caught"
 R049,2026-12-17,fb2b31a,B2,explore/pru,31,31,4,6,7120,,,,,,,"SWD host held-out on frozen D2: 20-word bit engine, host decides after every ACK (D1 split 33-36 on paper); 6 clk per SWCLK cycle; git diff 11653de -- explore/pru/src empty"
+R050,2026-12-17,84c7beb,B2,explore/pio,49,49,5,7,9173,1437,,,,,,"JTAG host held-out: 27 instr on frozen D1, chip walks the TAP, 8 clk per TCK cycle; model first (h=4,5,9), RTL passed at once; git diff e1c89ef -- explore/pio/src empty"
