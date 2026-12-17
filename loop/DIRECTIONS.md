@@ -444,6 +444,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   >= 4.7 us via CLKDIV, and fast mode) against a slave at the longest data valid time, with stretching; **R086** the
   late PS/2 device (a 10 ms poll) on both designs. Both programs wait on edges with no timeout, so both are expected
   to pass; R085's risk is the sample point inside SCL high and whether one 5-bit delay field reaches 4.7 us.
+  Step 3 (R085): D1's I2C master, unchanged, passes the whole write + repeated-START read at standard mode (CLKDIV
+  60, half 5: SCL low 6.0 us, high 7.0 us) and fast mode (CLKDIV 15, half 6: 1.75 / 2.0 us) against a slave at the
+  longest data valid time (207 / 54 clocks), with and without 10 us stretching; t_LOW and t_HIGH met. The limit is
+  the shortest SCL low: a slave one clock slower than it is rejected (seen to bite). The delay field is 8 bits, not 5,
+  so no instruction change was needed.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -3697,3 +3697,91 @@ async def test_ps2_heldout_corners(dut):
     slow = await ps2_corner_session(dut, 50)
     dut._log.info(f"PS/2 session: {fast:.0f} us at a 30 us half period, {slow:.0f} us at 50 us")
     assert slow > 1.3 * fast, (fast, slow)
+
+
+# ---- R085 (B5): I2C at real bus timing against a slave at the longest data valid time (no program change) ----
+
+I2C_SPEC_WORDS = [i2c_word(0xA0, start=True), i2c_word(0x10), i2c_word(0xDE), i2c_word(0xAD), i2c_word(0xBE, stop=True),
+                  i2c_word(0xA0, start=True), i2c_word(0x10), i2c_word(0xA1, start=True),
+                  i2c_word(read=True, master_ack=True), i2c_word(read=True, master_ack=True),
+                  i2c_word(read=True, master_ack=False, stop=True)]
+I2C_SPEC_LOG = [("start",), ("addr", 0x50, "W", True), ("write", 0x10), ("write", 0xDE), ("write", 0xAD),
+                ("write", 0xBE), ("stop",),
+                ("start",), ("addr", 0x50, "W", True), ("write", 0x10), ("restart",), ("addr", 0x50, "R", True),
+                ("read", 0xDE, 1), ("read", 0xAD, 1), ("read", 0xBE, 0), ("stop",)]
+
+
+async def i2c_spec_run(dut, half, clkdiv, **slave_kw):
+    """i2c_run's session with the program's CLKDIV set (so `half` is in divided ticks) and the slave's options;
+    also returns the shortest SCL low and high phases seen on the bus, in clocks."""
+    host = await reset(dut)
+    sda = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                        observers=[in_bit(dut, "uio_in", 0)])
+    scl = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
+                        observers=[in_bit(dut, "uio_in", 1)])
+    cocotb.start_soon(sda.run())
+    cocotb.start_soon(scl.run())
+    slave = I2cSlave(dut.clk, sda, scl, address=0x50, **slave_kw)
+    await load(host, i2c_master_program(half), base=0, count=1, out_base=0, out_count=1, shift_right=False,
+               in_base=0, in_right=False, side_base=1, side_count=1, side_dirs=True, clkdiv=clkdiv)
+
+    async def serve():
+        try:
+            return await slave.serve(stops=2, timeout_cycles=3_000_000)
+        except (AssertionError, TimeoutError) as e:
+            return e
+
+    srv = cocotb.start_soon(serve())
+    runs = {0: [], 1: []}
+
+    async def watch():
+        prev, n = scl.level(), 0
+        while not srv.done():
+            await FallingEdge(dut.clk)
+            c = scl.level()
+            if c == prev:
+                n += 1
+            else:
+                runs[prev].append(n)
+                prev, n = c, 1
+
+    cocotb.start_soon(watch())
+    await start(host)
+    pending, rx = list(I2C_SPEC_WORDS), []
+    for _ in range(20_000):  # until every RX word is read (the slave may see the last STOP first), or it fails
+        if not (pending or len(rx) < len(I2C_SPEC_WORDS)) or (srv.done() and isinstance(srv.result(), Exception)):
+            break
+        st = await status(host)
+        if st & 0x20:
+            rx += await read_words(host, 1)
+        elif pending and not st & 0x01:
+            await host.transfer(pa.write_fifo(pending.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 500)
+    log = await srv
+    sda.stop()
+    scl.stop()
+    lows, highs = runs[0][1:], runs[1][1:-1]  # drop the idle high before START and the partial runs
+    return log, rx, min(lows) if lows else 0, min(highs) if highs else 0
+
+
+@cocotb.test()
+async def test_i2c_master_spec_timing(dut):
+    """B5 (R085): the I2C master program, unchanged, at real bus speeds set by CLKDIV alone: standard mode (1 us
+    ticks, half = 5) and fast mode (0.25 us ticks, half = 6), against a slave whose data appears only at the spec's
+    longest data valid time (t_VD;DAT 3.45 us = 207 clocks, 0.9 us = 54), without and with clock stretching. The bus
+    meets the spec's t_LOW (4.7 / 1.3 us) and t_HIGH (4.0 / 0.6 us) and the transfer is exact. A slave slower than
+    the master's shortest SCL low is rejected by the bench with its reason, so the corner is seen to bite (L7)."""
+    for mode, clkdiv, half, vd, t_low, t_high in (("standard", 60, 5, 207, 4.7, 4.0), ("fast", 15, 6, 54, 1.3, 0.6)):
+        for stretch in (0, 600):
+            log, rx, low, high = await i2c_spec_run(dut, half, clkdiv, valid_delay=vd, stretch=stretch)
+            tag = f"{mode} stretch {stretch}"
+            dut._log.info(f"I2C {tag}: shortest SCL low {low} clocks ({low / 60:.2f} us), "
+                          f"high {high} ({high / 60:.2f} us)")
+            assert not isinstance(log, Exception), (tag, log)
+            assert log == I2C_SPEC_LOG, (tag, log)
+            assert acks(rx[:8]) == [True] * 8, (tag, [hex(w) for w in rx])
+            assert bytes_of(rx[8:]) == [0xDE, 0xAD, 0xBE], (tag, [hex(w) for w in rx])
+            assert low >= t_low * 60 and high >= t_high * 60, (tag, low, high)
+        log, rx, low, _ = await i2c_spec_run(dut, half, clkdiv, valid_delay=low + 1)
+        assert isinstance(log, AssertionError) and "before the slave's data was valid" in str(log), (mode, log)

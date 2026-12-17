@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R085 · 2026-12-17 22:25 · WORK · B5 spec corners (step 3 of 5: I2C on D1)
+**Hypothesis:** If D1's I2C master program runs at real bus timing set by CLKDIV alone (standard mode, 1 us ticks;
+fast mode, 0.25 us ticks) against a slave whose data appears only at the spec's longest data valid time (R084's
+`valid_delay`: 3.45 us = 207 clocks, 0.9 us = 54), the whole write + repeated-START read passes with and without
+stretching and the bus meets t_LOW and t_HIGH, because the program changes SDA early in SCL low, waits on SCL for
+stretching, and its SCL low phase (about half + 1 ticks) exceeds t_VD;DAT.
+**Did:** `explore/pio/test/test.py`: `i2c_spec_run` (i2c_run's session with CLKDIV and slave options, a 3 M-clock
+timeout, and the shortest SCL low and high phases measured on the bus) and new `test_i2c_master_spec_timing`.
+README (test list, measurement row), FUNDAMENTALS (I2C timing row), DIRECTIONS, STATUS.
+**Measured:** standard (CLKDIV 60, half 5): shortest SCL low 360 clocks = 6.00 us, high 7.00 us; fast (CLKDIV 15,
+half 6): 1.75 us and 2.00 us. All 4 runs (2 modes x stretch 0 / 10 us) exact: bus log, 8 ACKs, data DE AD BE. Margin
+over t_VD;DAT: 2.55 us standard, 0.85 us fast. A slave one clock slower than the shortest SCL low is rejected by the
+bench ("before the slave's data was valid") in both modes, so the limit is seen to bite (L7). One harness slip on the
+way: the first version stopped polling when the slave saw the last STOP, before reading the last RX word (fast mode
+got 10 of 11 words, with the bus log exact); the loop now drains every word. My note in DIRECTIONS that the delay
+field is 5 bits was wrong: it is 8, so the corner needed no program change. explore/pio 83/83 -> 84/84; `src/` 3/3;
+no RTL change.
+**Result:** worked as predicted. D2 has no I2C program, so the I2C corner is done.
+**Lesson:** none new (L24: the margin is now measured; L7: the limit seen to bite).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R086 (B5): the late PS/2 keyboard (a 10 ms poll) on both designs.
+
+---
+
 ## R084 · 2026-12-17 22:05 · REVIEW · B5 spec corners (continue; two bench options)
 **Hypothesis:** If the bench gains the two device behaviours B5 still needs, a PS/2 keyboard that answers a
 request-to-send late and an I2C slave whose data appears late after SCL falls, both off by default, then the

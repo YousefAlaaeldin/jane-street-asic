@@ -95,3 +95,4 @@ R082,2026-12-17,b752e00,B5,explore/pio,82,82,5,11,9173,1437,,,,,,"1-Wire presenc
 R082,2026-12-17,b752e00,B5,explore/pru,59,59,4,11,7120,,,,,,,"1-Wire presence corners all pass; read margin hold 10us ok, 9us fails; git diff 11653de empty"
 R083,2026-12-17,cce654b,B5,explore/pio,83,83,5,11,9173,1437,,,,,,PS/2 at 30 and 50 us half periods: whole session passes; 1.5x longer at 50; git diff e1c89ef empty
 R083,2026-12-17,cce654b,B5,explore/pru,60,60,4,11,7120,,,,,,,"PS/2 at 30 and 50 us half periods: whole session passes, as D1; git diff 11653de empty"
+R085,2026-12-17,2778261,B5,explore/pio,84,84,5,11,9173,1437,,,,,,"I2C std/fast mode via CLKDIV vs slave at max t_VD;DAT, +/- stretch: exact; SCL low 6.0/1.75 us; git diff e1c89ef empty"
