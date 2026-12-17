@@ -332,6 +332,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   Explore phase ends 2026-12-31).
 - **Progress:** step 6 (R073): MDIO station on D1, 26 instructions, chip-handled (held-out D1 9 -> 10). Paper
   count 26, the same; read margin measured: the PHY may be 21 clocks late.
+- **Progress:** step 7 (R074): MDIO station on D2, 32 of 32 instructions, **chip-handled** (held-out D2 9 -> 10: 8
+  chip-handled + 2 host-assisted). The R073 sketch expected about 32-34 chip-handled; the listing came to 32 by
+  one shared bit loop for everything after the preamble (r1:r3 shifted as one 32-bit register, the line sampled
+  into r7 on every bit, so a write reads itself back), the read/write decision taken from what is left of the
+  header word after 14 bits, and a phase counter whose DJNZ falls through once and branches the second time.
+  Read margin measured: the PHY may be 20 clocks late (D1 21). MDIO is done on both designs; 1 spare step left
+  (8 of 8 after it), then the budget is used up and the next step is a review (PROTOCOL section 3).
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

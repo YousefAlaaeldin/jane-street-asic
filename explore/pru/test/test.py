@@ -2356,3 +2356,176 @@ async def test_can_heldout_negative(dut):
     assert [(a >> RX) & 1 for a in acks] == [1], [hex(a) for a in acks]
     rcv, acks = await can_session(dut, [(0x321, [0x11, 0x22], {})], receiver_ack=False)
     assert rcv.frames() == [(0x321, 0, 2, [0x11, 0x22])] and [(a >> RX) & 1 for a in acks] == [1], (rcv.frames(), acks)
+
+
+# ---- R074 (B4): held-out MDIO station, IEEE 802.3 clause 22 (ISA frozen at 11653de; no RTL change) ----
+# MDC on uio pin 0, MDIO on pin 1, as on D1 (R073). Two TX words per frame (16 bits each, the frame bits after the
+# preamble); two RX words back per frame (the line's last 16 bits, and a word whose bit 0 is TA's second bit).
+from bench.protocols.mdio import MdioLine, MdioPhy
+
+MDC, MDIO = 0, 1
+
+
+def mdio2_program(h: int = 12, preamble: int = 32, release: bool = True):
+    """MDIO station, 32 of 32 instructions, chip-handled. MDC is `h` clocks high and at least `h` low (12: 2.5 MHz,
+    the clause 22 maximum); MDIO changes 4 clocks after MDC falls and is sampled in the clock before MDC rises.
+    TX word 1 = ST OP PHYAD REGAD and TA's slot (write: 1 0; read: 0 0), word 2 = the write data (0 for a read).
+    The program drives `preamble` (32) ones, then one shared bit loop shifts r1:r3 out as one 32-bit register MSB
+    first while it shifts the line into r7: 14 bits, then a decision on r1 (what is left of word 1 is TA's slot:
+    nonzero = write, keep driving; zero = read, release MDIO), then 18 more. So a write sends TA 1 0 and the data, a
+    read reads TA and the PHY's 16 bits, and either way r7 ends with the line's last 16 bits (a write's read back).
+    C then holds the bit before them, TA's second bit (the PHY's 0, or 1 from the pull-up if no PHY answered), which
+    is shifted into r5's bit 0 (r5's other bits are older frames' and ignored). RX: r7, then r5. A phase counter
+    r4 = 1 picks the exit: DJNZ falls through the first time (1 -> 0) and branches the second (0 -> 0xFFFF).
+    Negative variants: preamble (number of MDC cycles), h (half period), release=False (drives MDIO through a read)."""
+    L, DONE = 13, 27
+    prog = [
+        pin_set(MDC, SET, direction=True),   # 0: drive MDC (its value is 0 from reset)
+        pull(1),                             # 1 START: header word (MDC low while waiting)
+        pull(3),                             # 2: data word, before the preamble so no PULL stalls a frame
+        pin_set(MDIO, SET),                  # 3: MDIO 1 for the preamble, value first (L25)
+        pin_set(MDIO, SET, direction=True),  # 4: then drive it (a frame's end released it)
+        ldi(2, preamble),                    # 5
+        ldi(4, 1),                           # 6: phase
+        delay(h - 3),                        # 7 PRE: low = CLR + DJNZ + DELAY = h
+        pin_set(MDC, SET),                   # 8
+        delay(h - 2),                        # 9: high = SET + DELAY = h
+        pin_set(MDC, CLR),                   # 10
+        djnz(2, 7),                          # 11
+        ldi(2, 14),                          # 12: ST, OP, PHYAD, REGAD
+        shift(3, left=True),                 # 13 L: C = r3's top bit
+        shift(1, left=True, bit_in=IN_C),    # 14: C = r1's top bit, r1 takes r3's
+        pin_set(MDIO, EQ_C),                 # 15: MDIO changes 4 clocks after MDC fell
+        delay(h - 7),                        # 16
+        shift(7, left=True, bit_in=IN_PIN, pin=MDIO),  # 17: sample the line just before the rise
+        pin_set(MDC, SET),                   # 18: low = CLR, DJNZ, 3 instructions, DELAY, SHIFT = h
+        delay(h - 2),                        # 19: high = h
+        pin_set(MDC, CLR),                   # 20
+        djnz(2, L),                          # 21
+        djnz(4, DONE),                       # 22: first exit falls through, second branches
+        ldi(2, 18),                          # 23 MID: TA and 16 data bits
+        bra(L, NONZERO, 1),                  # 24: TA's slot 1 0 left in r1: write, keep driving
+        pin_set(MDIO, CLR if release else SET, direction=True),  # 25: read: release MDIO for TA
+        bra(L),                              # 26
+        pin_set(MDIO, CLR, direction=True),  # 27 DONE: release MDIO (idle)
+        push(7),                             # 28: the line's last 16 bits
+        shift(5, left=True, bit_in=IN_C),    # 29: r5 bit 0 = TA's second bit
+        push(5),                             # 30
+        bra(1),                              # 31
+    ]
+    assert len(prog) == 32 and prog[L] == shift(3, left=True) and prog[DONE] == pin_set(MDIO, CLR, direction=True)
+    return prog
+
+
+def mdio2_words(op, phyad, regad, data=0):
+    head = (0b01 << 14) | ((0b10 if op == "read" else 0b01) << 12) | (phyad << 7) | (regad << 2)
+    if op == "read":
+        return [head, 0]
+    return [head | 0b10, data & 0xFFFF]
+
+
+def mdio2_result(w7, w5):
+    """The host's view, as D1's RX word: bit 16 = TA's second bit, [15:0] = the line's last 16 bits."""
+    return ((w5 & 1) << 16) | (w7 & 0xFFFF)
+
+
+async def mdio2_session(dut, frames, program=None, phy_kw=None):
+    """Frames ((op, phyad, regad, data) each), each word sent when the TX FIFO has room; RX drained meanwhile (L28).
+    Returns (phy, results) with one result per frame (mdio2_result)."""
+    host = await reset(dut)
+    line = MdioLine(dut.clk, design_oe=out_bit(dut, "uio_oe", MDIO), design_out=out_bit(dut, "uio_out", MDIO),
+                    observers=[in_bit(dut, "uio_in", MDIO)])
+    phy = MdioPhy(dut.clk, lambda: (int(dut.uio_out.value) & 1) if int(dut.uio_oe.value) & 1 else 0, line,
+                  **(phy_kw or {}))
+
+    async def guarded():   # the PHY's wire errors are returned, so a negative test can catch them
+        try:
+            await phy.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    lt, pt = cocotb.start_soon(line.run()), cocotb.start_soon(guarded())
+    await load(host, program or mdio2_program())
+    await start(host)
+    words = []
+    for op, phyad, regad, data in frames:
+        for w in mdio2_words(op, phyad, regad, data):
+            while (st := await status(host)) & 0x01:
+                if st & 0x20:
+                    words += await read_words(host, 1)
+                await ClockCycles(dut.clk, 200)
+            await host.transfer(pa.write_fifo(w))
+    for _ in range(500):
+        if len(words) == 2 * len(frames) or pt.done():
+            break
+        if (await status(host)) & 0x20:
+            words += await read_words(host, 1)
+        await ClockCycles(dut.clk, 200)
+    await ClockCycles(dut.clk, 100)
+    phy.stop()
+    line.stop()
+    err = await pt
+    if err:
+        raise AssertionError(err)
+    assert len(words) == 2 * len(frames), f"{len(words)} RX words for {len(frames)} frames (2 each)"
+    return phy, [mdio2_result(words[i], words[i + 1]) for i in range(0, len(words), 2)]
+
+
+@cocotb.test()
+async def test_mdio_heldout(dut):
+    """Held-out protocol MDIO from a program alone, judged by the bench PHY, with D1's frames and checks (R073):
+    writes, reads back, the read-only PHY ID, an unknown register (0), and a read from an absent address (0xFFFF, TA
+    at the pull-up: bit 16 = 1). D2 also reads a write's line back: each write returns its own data with TA's 0."""
+    frames = [("write", 1, 4, 0x01E1), ("read", 1, 4, 0), ("read", 1, 2, 0), ("read", 1, 3, 0),
+              ("write", 1, 0, 0x8000 | 0x1200), ("read", 1, 0, 0), ("write", 1, 2, 0xBEEF), ("read", 1, 2, 0),
+              ("read", 1, 21, 0), ("read", 5, 1, 0)]
+    phy, res = await mdio2_session(dut, frames)
+    reads = [w for (op, *_), w in zip(frames, res) if op == "read"]
+    writes = [(w, d) for (op, _, _, d), w in zip(frames, res) if op == "write"]
+    assert all(w == d for w, d in writes), [(hex(w), hex(d)) for w, d in writes]
+    assert reads == [0x01E1, 0x0022, 0x1622, 0x9200, 0x0022, 0x0000, 0x1FFFF], [hex(w) for w in reads]
+    assert phy.log == [("write", 4, 0x01E1), ("read", 4, 0x01E1), ("read", 2, 0x0022), ("read", 3, 0x1622),
+                       ("write", 0, 0x9200), ("read", 0, 0x9200), ("write", 2, 0xBEEF), ("read", 2, 0x0022),
+                       ("read", 21, 0)], phy.log
+
+
+@cocotb.test()
+async def test_mdio_heldout_exact(dut):
+    """The pins equal the reference model clock for clock for a write frame (both words preloaded), and the hand count
+    holds: 64 MDC rises (32 preamble + 14 header + 2 TA + 16 data), every MDC high phase exactly 12 clocks and every
+    low phase at least 12; MDIO carries the frame's bits at the rises."""
+    host = await reset(dut)
+    fifo = mdio2_words("write", 1, 4, 0xA5C3)
+    tr = await run_and_compare(dut, host, mdio2_program(), 64 * 24 + 200, fifo=fifo)
+    mdc = widths(tr, MDC)
+    highs = [n for v, n in mdc if v == 1]
+    lows = [n for v, n in mdc[1:-1] if v == 0]
+    assert len(highs) == 64 and all(n == 12 for n in highs), highs
+    assert all(n >= 12 for n in lows), lows
+    bits = [(tr[i][0] >> MDIO) & 1 for i in range(1, len(tr)) if (tr[i][0] & 1) and not (tr[i - 1][0] & 1)]
+    want = [1] * 32 + [(fifo[0] >> (15 - k)) & 1 for k in range(16)] + [(fifo[1] >> (15 - k)) & 1 for k in range(16)]
+    assert bits == want, bits
+
+
+@cocotb.test()
+async def test_mdio_heldout_negative(dut):
+    """Checks seen to fail (L7), as on D1: a preamble of 31 cycles, MDC half periods of 8 clocks, and a program that
+    keeps driving MDIO through a read are each caught by the PHY with the right reason."""
+    for prog, frames, reason in ((mdio2_program(preamble=31), [("write", 1, 4, 1)], "preamble of 31"),
+                                 (mdio2_program(h=8), [("write", 1, 4, 1)], "minimum 10"),
+                                 (mdio2_program(release=False), [("read", 1, 2, 0)], "contention")):
+        err = await expect_fail(mdio2_session(dut, frames, program=prog))
+        assert err and reason in err, f"expected '{reason}', got {err}"
+
+
+@cocotb.test()
+async def test_mdio_heldout_margin(dut):
+    """Read margin for the PHY's output delay (L24), measured in R074: at MDC 2.5 MHz (24 clocks per cycle) a PHY that
+    drives its bit up to 20 clocks after it sees MDC rise (333 ns; 802.3 allows 300 ns = 18 clocks) reads right, and
+    21 reads wrong (the limit is seen to bite, L7). One clock less than D1 (21): D2 samples in the clock before the
+    rise, D1 on the rise's own instruction."""
+    _, res = await mdio2_session(dut, [("read", 1, 3, 0)], phy_kw=dict(out_delay=20))
+    assert res == [0x1622], [hex(w) for w in res]
+    _, res = await mdio2_session(dut, [("read", 1, 3, 0)], phy_kw=dict(out_delay=21))
+    assert res != [0x1622], [hex(w) for w in res]

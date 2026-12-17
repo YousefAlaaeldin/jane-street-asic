@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R074 · 2026-12-17 20:10 · WORK · B4 held-out breadth (step 7 of 8: MDIO station on D2)
+**Hypothesis:** If one bit loop serves everything after the preamble (r1:r3 shifted out as one 32-bit register MSB
+first, the line sampled into r7 on every bit), the read/write decision is taken from what is left of the header
+word after 14 bits (TA's slot: 1 0 for a write, 0 0 for a read) and a phase counter picks the loop's exit, a clause
+22 station fits D2 chip-handled in 32 words (paper listing: 32, against the R073 sketch's 32-34), with TA's second
+bit returned in a second RX word; held-out D2 9 -> 10 with no RTL change.
+**Did:** `explore/pru/test/test.py`: `mdio2_program` (32 of 32), `mdio2_words` (two 16-bit TX words per frame, both
+pulled before the preamble), `mdio2_result` (RX r7 and r5: bit 16 = TA's second bit, as D1's word), `mdio2_session`
+(D1's PHY on `MdioLine`, each TX word sent when the FIFO has room, RX drained meanwhile, L28), and 4 tests with D1's
+frames and checks: judged by the PHY (plus: every write reads its own data back from the line with TA's 0); exact
+write frame (pins = model clock for clock, 64 MDC rises, highs exactly 12, lows at least 12, MDIO = the frame's bits
+at every rise); negatives (31-cycle preamble, 8-clock phases, no release for a read: each caught with its reason);
+read margin. README rows, FUNDAMENTALS table and count, DIRECTIONS, STATUS. Ran the program on the reference model
+first (L21): 64 rises, highs 12, lows 12-15.
+**Measured:** explore/pru 48/48 -> 52/52 (236 s); `src/` 3/3; `git diff 11653de -- explore/pru/src` empty. 32 of 32
+instructions (paper listing 32). Read margin, swept 17-24 clocks of PHY output delay: 20 passes, 21 reads wrong (D1:
+21 / 22; D2 samples one clock before the rise, D1 on the rise's own instruction). No new gds numbers: `src/` is
+unchanged and every gds run since R065 rebuilds it.
+**Result:** worked; all 3 first tests passed on the first RTL run. Held-out D2 9 -> 10 (8 chip-handled + 2
+host-assisted); D1 10 (all chip-handled). MDIO is done on both designs.
+**Lesson:** none new; supports L18 (the structural fixes: one shared loop over a two-register shift, a counter at
+the exit) and L27 (the decision read from the data that is already there, not stored).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R075, B4's spare (8 of 8), then R076 is a review (budget used up), not R078 as R073's STATUS had it.
+
+---
+
 ## R073 · 2026-12-17 18:25 · WORK · B4 held-out breadth (step 6 of 8: MDIO station on D1)
 **Hypothesis:** If MDC rides on side-set and MDIO is driven by OUT, released by SET PINDIRS and read by IN on the
 instruction that raises MDC, a clause 22 station fits D1 in about 26 instructions (paper count) with one TX word per
