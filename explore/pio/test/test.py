@@ -3461,10 +3461,12 @@ async def test_mdio_heldout_margin(dut):
 async def test_startup_idle_levels_b4(dut):
     """R059's from-reset check (L25) on the B4 programs, which were written after it: from reset with no host data,
     CAN TX is recessive (1) from the first clock it is driven (a dominant pulse is a start of frame to every node) and
-    MDC low (a pulse is a clock edge to the PHY). MDIO is not listed: it is driven only once a frame starts."""
+    MDC low (a pulse is a clock edge to the PHY). MDIO is not listed: it is driven only once a frame starts. R080 adds
+    I2S: SCK low (no bit clock before there is data)."""
     bad = {}
     for name, program, cfg, idle in (("CAN 2.0A transmit", can_program(), CAN_CFG, {0: 1}),
-                                      ("MDIO station", mdio_program(), MDIO_CFG, {0: 0})):
+                                      ("MDIO station", mdio_program(), MDIO_CFG, {0: 0}),
+                                      ("I2S controller (R080)", i2s_program(), I2S_CFG, {0: 0})):
         faults = await startup_levels(dut, program, cfg, idle)
         if faults:
             bad[name] = faults[:3]
@@ -3480,33 +3482,38 @@ I2S_CFG = dict(base=0, count=3, out_base=2, out_count=1, shift_right=False, side
 
 
 def i2s_program(h: int = 20, left_justified: bool = False):
-    """I2S controller, 14 instructions. Every bit clock is 2h clocks: SD changes as SCK falls (an OUT with side-set
+    """I2S controller, 17 instructions. Every bit clock is 2h clocks: SD changes as SCK falls (an OUT with side-set
     SCK 0), SCK rises h clocks later. WS (side-set bit 1) changes with the LSB of the word before the one it selects,
     so the MSB of each word comes one bit clock after the WS change (Philips). The loop over a word's first 15 bits is
     two instructions; each word's LSB is its own pair, with WS changed; the frame's last high phase is PULL, SET X
-    [h-3] and JMP, so the next word arrives inside a bit clock and a host that keeps the TX FIFO from running dry gives
-    a stream with every bit clock exactly 2h. PULL comes after the rise that samples the frame's last bit, so when a
-    stream ends the last frame is complete; a late host stalls PULL with SCK high, a glitch the receiver rejects. Start:
-    one bit clock with WS 1, then the right word's LSB slot with WS 0 (the first frame is pulled there), so the first frame's
-    left MSB is preceded by a WS change like every other. Negative variant: left_justified (WS changes with the MSB)."""
+    [h-3] and JMP, so the next word is taken after the rise that samples the last bit (a stream that ends leaves the
+    last frame complete) and every bit clock is exactly 2h while the host keeps the TX FIFO from running dry; a late
+    host stalls PULL with SCK high, a glitch the receiver rejects. Start (R080): the first frame is pulled before any
+    SCK edge (SCK idle low, WS 1, while the FIFO is empty), then two lead bit clocks, WS 1 and WS 0, so the first left
+    MSB follows a WS change like every other and the clock never starts before there is data (R077's program ran
+    its lead first and then stalled, which a host that starts the engine before writing breaks).
+    Negative variant: left_justified (WS changes with the MSB)."""
     assert 3 <= h <= 256
-    L, R = 4, 8
+    L, R = 7, 11
     ws_l, ws_r = (0b00, 0b10) if left_justified else (0b10, 0b00)    # WS during each word's LSB slot
     return [
         set_(PINS, 0, side=0b10),                         # 0: SD 0, WS 1, SCK 0: values first (L25)
         set_(PINDIRS, 0b111, side=0b10),                  # 1: then drive all three
-        set_(X, 0, side=0b10),                            # 2: one lead bit clock with WS 1
-        jmp(R, side=0b10),                                # 3
-        out(PINS, 1, delay=h - 1, side=0b00),             # 4 L: left bits 15..1, WS 0
-        jmp(L, X_DEC, delay=h - 1, side=0b01),            # 5
-        out(PINS, 1, delay=h - 1, side=ws_l),             # 6: left LSB; WS 1 (the right word is next)
-        set_(X, 14, delay=h - 1, side=ws_l | 1),          # 7
-        out(PINS, 1, delay=h - 1, side=0b10),             # 8 R: right bits 15..1, WS 1
-        jmp(R, X_DEC, delay=h - 1, side=0b11),            # 9
-        out(PINS, 1, delay=h - 1, side=ws_r),             # 10: right LSB; WS 0 (the next left word)
-        pull(side=ws_r | 1),                              # 11: SCK up (the LSB is sampled), then the next frame
-        set_(X, 14, delay=h - 3, side=ws_r | 1),          # 12: high = 1 + (h - 2) + 1 = h
-        jmp(L, side=ws_r | 1),                            # 13
+        pull(side=0b10),                                  # 2: the first frame, before any SCK edge
+        nop(delay=h - 1, side=0b10),                      # 3: lead bit clock with WS 1
+        nop(delay=h - 1, side=0b11),                      # 4
+        nop(delay=h - 1, side=ws_r),                      # 5: lead bit clock with WS 0 (a right LSB's slot)
+        set_(X, 14, delay=h - 1, side=ws_r | 1),          # 6
+        out(PINS, 1, delay=h - 1, side=0b00),             # 7 L: left bits 15..1, WS 0
+        jmp(L, X_DEC, delay=h - 1, side=0b01),            # 8
+        out(PINS, 1, delay=h - 1, side=ws_l),             # 9: left LSB; WS 1 (the right word is next)
+        set_(X, 14, delay=h - 1, side=ws_l | 1),          # 10
+        out(PINS, 1, delay=h - 1, side=0b10),             # 11 R: right bits 15..1, WS 1
+        jmp(R, X_DEC, delay=h - 1, side=0b11),            # 12
+        out(PINS, 1, delay=h - 1, side=ws_r),             # 13: right LSB; WS 0 (the next left word)
+        pull(side=ws_r | 1),                              # 14: SCK up (the LSB is sampled), then the next frame
+        set_(X, 14, delay=h - 3, side=ws_r | 1),          # 15: high = 1 + (h - 2) + 1 = h
+        jmp(L, side=ws_r | 1),                            # 16
     ]
 
 
@@ -3518,7 +3525,7 @@ I2S_TEST_FRAMES = [(0x0000, 0xFFFF), (0x8000, 0x0001), (0x7FFF, 0x8001), (0x1234
     [((i * 0x9E37 + 0x51) & 0xFFFF, (i * 0x7F4A + 0x1C3) & 0xFFFF) for i in range(15)]
 
 
-async def i2s_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
+async def i2s_session(dut, frames, h=20, program=None, batch=1, preload=4, **rcv_kw):
     """Streams `frames` one TX word each, topping up the TX FIFO whenever it has room (L26: up to `batch` words per
     WRITE_FIFO frame, 4 preloaded before the start), while the bench receiver checks the wire. Returns (receiver,
     error or None)."""
@@ -3535,8 +3542,8 @@ async def i2s_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
 
     task = cocotb.start_soon(guarded())
     words = [i2s_word(lft, rgt) for lft, rgt in frames]
-    await load(host, program or i2s_program(h), fifo=words[:4], **I2S_CFG)
-    words = words[4:]
+    await load(host, program or i2s_program(h), fifo=words[:preload], **I2S_CFG)
+    words = words[preload:]
     await start(host)
     while words and not task.done():
         st = await status(host)
@@ -3607,3 +3614,14 @@ async def test_i2s_heldout_host_rate(dut):
         assert err is None and rcv.frames == frames, (batch, ok_h, err)
         rcv, err = await i2s_session(dut, frames, h=bad_h, batch=batch)
         assert err and "stream stalled" in err, (batch, bad_h, err)
+
+
+
+@cocotb.test()
+async def test_i2s_heldout_start_empty(dut):
+    """R080: the engine started with an empty TX FIFO and the frames written afterwards streams them like a preloaded
+    start: the clock waits for the first frame (R077's program ran its 2 lead bit clocks first and stalled, so the
+    receiver locked to a 383-clock period and rejected the stream, 0 frames: measured before the fix)."""
+    rcv, err = await i2s_session(dut, I2S_TEST_FRAMES, preload=0)
+    assert err is None, err
+    assert rcv.frames == I2S_TEST_FRAMES and rcv.period == 40, (len(rcv.frames), rcv.period)

@@ -368,6 +368,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   WS pattern shifted like data. Host-port bound as predicted: about 2.2x D1's slowest gap-free bit clock (h = 11
   batched, 13 unbatched). **I2S done on both designs: B4's third model, so B4 has met its "done when" (3 models
   on both designs).** 1 spare step left (R080).
+- **Progress:** step 11 (R080, the spare): I2S started with an empty TX FIFO, measured on both designs: both ran
+  their lead bit clocks before the first PULL and stalled, so the receiver locked to the stall (383 / 706 clocks)
+  and rejected the stream. D1 fixed by pulling the first frame before any SCK edge (14 -> 17 instructions; SCK now
+  idle low until there is data, added to the start-up check). D2's same fix counts to about 33 words on paper (a
+  flag to tell the start from a frame end, an explicit lead, and the branch the DJNZ fall-through then needs), so
+  D2 keeps its program and the host requirement is tested instead: preload the first frame. **Budget used up (11
+  of 11): the next step is a review.**
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

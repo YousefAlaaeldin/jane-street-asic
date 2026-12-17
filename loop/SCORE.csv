@@ -89,3 +89,5 @@ R076,2026-12-17,04cbbe7,B4,bench/selftest,61,61,,,,,,,,,,"I2S controller model (
 R077,2026-12-17,878fdd8,B4,explore/pio,80,80,5,11,9173,1437,,,,,,"I2S controller held-out (14 instr, gap-free, every bit clock exact; host-port bound h=5 batched, h=6 unbatched); git diff e1c89ef empty"
 R078,2026-12-17,923bace,B4,bench/selftest,62,62,,,,,,,,,,open-drain check moved into bench design_puller; OpenDrainLine asks every puller (fight case was unchecked)
 R079,2026-12-17,304770e,B4,explore/pru,57,57,4,11,7120,,,,,,,"I2S controller held-out (25 instr, gap-free; host-port bound h=11 batched, h=13 unbatched, ~2.2x D1); git diff 11653de empty"
+R080,2026-12-17,099bba9,B4,explore/pio,81,81,5,11,9173,1437,,,,,,I2S pulls first frame before any SCK edge (17 instr); starts empty; git diff e1c89ef empty
+R080,2026-12-17,099bba9,B4,explore/pru,58,58,4,11,7120,,,,,,,I2S start needs first frame preloaded (fix ~33 words on paper); git diff 11653de empty

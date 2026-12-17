@@ -2590,7 +2590,7 @@ I2S_TEST_FRAMES = [(0x0000, 0xFFFF), (0x8000, 0x0001), (0x7FFF, 0x8001), (0x1234
     [((i * 0x9E37 + 0x51) & 0xFFFF, (i * 0x7F4A + 0x1C3) & 0xFFFF) for i in range(15)]   # D1's frames (R077)
 
 
-async def i2s2_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
+async def i2s2_session(dut, frames, h=20, program=None, batch=1, preload=4, **rcv_kw):
     """Streams `frames` as two TX words each, topping up the TX FIFO whenever it has room (L26: up to `batch` words per
     WRITE_FIFO frame, 4 preloaded before the start), while the bench receiver checks the wire. Returns (receiver,
     error or None)."""
@@ -2607,8 +2607,8 @@ async def i2s2_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
 
     task = cocotb.start_soon(guarded())
     words = [w for f in frames for w in f]
-    await load(host, program or i2s2_program(h), fifo=words[:4])
-    words = words[4:]
+    await load(host, program or i2s2_program(h), fifo=words[:preload])
+    words = words[preload:]
     await start(host)
     while words and not task.done():
         st = await status(host)
@@ -2680,3 +2680,16 @@ async def test_i2s_heldout_host_rate(dut):
         assert err is None and rcv.frames == frames, (batch, ok_h, err)
         rcv, err = await i2s2_session(dut, frames, h=bad_h, batch=batch)
         assert err and "stream stalled" in err, (batch, bad_h, err)
+
+
+
+@cocotb.test()
+async def test_i2s_heldout_start_needs_preload(dut):
+    """R080: D2's program runs its 4 lead bit clocks before its first PULL, so the host must put the first frame (2
+    words) in the TX FIFO before starting the engine. Started empty, the receiver locks to the stalled lead (a
+    706-clock period, measured) and rejects the stream (L7: the limit is seen); with one frame preloaded and the rest
+    streamed it passes. D1 pulls first (R080, 17 instructions); here that fix counts to about 33 words on paper."""
+    rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES[:6], preload=0)
+    assert err and "stream stalled" in err and not rcv.frames, (err, rcv.frames)
+    rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES, preload=2)
+    assert err is None and rcv.frames == I2S_TEST_FRAMES, (err, len(rcv.frames))

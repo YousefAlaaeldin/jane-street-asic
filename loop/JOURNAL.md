@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R080 · 2026-12-17 21:05 · WORK · B4 held-out breadth (step 11 of 11, the spare: I2S from an empty FIFO)
+**Hypothesis:** If the I2S programs are started before the host writes any data (the from-reset rule of L25, applied
+to a stream), both fail: each runs its lead bit clocks before its first PULL, so the receiver locks and then sees the
+clock stop. D1 can pull the first frame before any SCK edge for about 3 more words; D2 probably cannot within 32.
+**Did:** Measured both (a `preload` option on both sessions; 0 = start empty). D1: `i2s_program` pulls the first
+frame first, then an explicit 2-bit-clock lead (17 instructions); new `test_i2s_heldout_start_empty`; I2S (SCK idle
+low) added to `test_startup_idle_levels_b4`. D2: paper count of the same fix (below); new
+`test_i2s_heldout_start_needs_preload` (started empty it fails, seen; with one frame preloaded it streams). Model
+first for D1's new program (L21). READMEs, FUNDAMENTALS, DIRECTIONS, STATUS.
+**Measured:** before: started empty, both rejected with 0 frames (D1 locked at a 383-clock period, D2 at 706). After:
+D1 streams all 20 frames from an empty start with a 40-clock period; its other I2S tests, host-rate limits included,
+unchanged. D2's fix on paper: setup 4, the frame-end path reused at the start with a flag (8), an explicit lead (8),
+the loop (10), and the branch the DJNZ fall-through then needs: about 33 words. explore/pio 80/80 -> 81/81 (270 s),
+explore/pru 57/57 -> 58/58 (236 s); `src/` 3/3; no RTL change on either.
+**Result:** worked as predicted on both. D1's I2S is now robust to the host's start order; D2's needs the host to
+preload, the fifth time D2 meets its 32-word ceiling (L18), here as a robustness fix that does not fit.
+**Lesson:** none new; L25 extends to streams ("from reset with no host data" means the clock waits too).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R081 review (B4's budget is used up): close B4 or extend it, output-delay options for the 1-Wire, PS/2 and
+I2C devices, C25, and a D1/D2 evidence summary for the Converge choice (due 2027-01-01).
+
+---
+
 ## R079 · 2026-12-17 20:58 · WORK · B4 held-out breadth (step 10 of 11: I2S controller on D2)
 **Hypothesis:** If one bit loop shifts the data out of r1:r5 and WS out of a second 32-bit register r3:r4 holding
 the frame's WS pattern (0x0001FFFE), both WS changes share the data path and the frame's end (two PULLs, the pattern
