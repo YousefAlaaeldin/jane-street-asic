@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R095 · 2026-12-18 01:05 · WORK · B7 receive rate ceiling (step 2 of 2: D2)
+**Hypothesis:** If R091's receiver runs at T clocks per bit (one instruction per clock), it keeps 3.2 % down to about
+20 clocks per bit like D1, but the host port binds first, because D2 pushes a 16-bit word every 16 bits (one read
+per 320 clocks at 20, where a read costs about 400).
+**Did:** `explore/pru/test/test.py`: `canrx_resync_session` takes `T`, `poll` and `stats` (defaults keep R091's
+tests unchanged); `canrx_ceiling_run`, `CANRS_SHORT` (a DLC-0 frame of 38 wire bits with one 10-bit edge gap, the
+most any DLC-0 frame has; found by a search; my first pick, 0x0F8, had none, caught by checking before use) and
+`test_canrx_resync_rate_ceiling`: R088's two frames at T in 60, 40, 30, 20, 16, 12, 10, offsets +-3.2 % and 0, then
+the short frame at 20-10 to see the timing with the host out of the way. Measured with logging first, then asserted.
+README (program row, measurement row), DIRECTIONS (B7, R095), FUNDAMENTALS, STATUS.
+**Measured:** two frames: all pass at 60, 40, 30; at 20, 16, 12, 10 every run fails with the RX FIFO seen full.
+Short frame (FIFO never full): at 20 the exact rate and -3.2 % pass, +3.2 % is lost; at 16 and below all lost.
+explore/pru 63/63 -> 64/64; `src/` 3/3; `git diff 11653de -- explore/pru/src` empty.
+**Result:** partly as predicted: the host port binds first (from 20), but D2's timing alone is also worse than
+D1's (3.2 % lost at 20 and the exact rate at 16, where D1 loses them at 16 and 10), from its 10 unwatched clocks a bit and polls no
+finer than D1's at CLKDIV 1. Both designs cover CAN at 1 Mbit/s (60 clocks per bit) and USB low speed's bit time
+(40) with the R088 scheme, so for rate no clock-recovery assist is needed; B6's finding (an assist or 64 words for
+destuffing and the ACK beside resync) stands. B7's "done when" is met.
+**Lesson:** candidate for the review: the RX word width sets a receiver's host-bound rate (bits per word x clocks
+per bit against about 400 clocks per read); D2's 16-bit words halve it (R095; L26 was about TX streams).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R096 review: close B7, choose the last Explore work.
+
+---
+
 ## R094 · 2026-12-18 00:53 · WORK · B7 receive rate ceiling (step 1 of 2: D1)
 **Hypothesis:** If R088's receiver runs at CLKDIV 1 with T clocks per bit, it keeps a 3.2 % relative offset down to
 about 20 clocks per bit and fails somewhere around 12-16, because the unwatched 8 ticks of each recessive bit and the

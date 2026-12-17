@@ -590,6 +590,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   with room. As predicted for the limit (12-16), better than predicted for the 3.2 % point (20, the hypothesis).
   Host port caveat: two frames are about 8 RX words, which the 4-deep FIFO hides; sustained, the host needs about
   400 clocks per word read (L26), one word per 32 bits, so about 13 clocks per bit on a busy bus.
+- **R095 (step 2 of 2): D2**, R091's program unchanged except T, the same sweep. On R088's two frames +-3.2 % and the
+  exact rate pass at 60, 40, 30; at 20 and below every run fails with the RX FIFO seen full: one 16-bit word per 16
+  bits needs a read every 320 clocks at 20, the host port takes about 400 (L26), so D2 is host-bound first. With
+  the host out of the way (one DLC-0 frame of 38 wire bits, which the FIFO holds): at 20 the exact rate and a fast
+  sender pass, a slow one is lost; at 16 the exact rate is lost. So D2's limits: 3.2 % at 30 (between 20 and 30),
+  timing about 20, host port about 25 on a busy bus; D1's: 20, 12, about 13. D2 is worse by timing (10 unwatched
+  clocks a bit against D1's 8, and its 2-clock polls are no finer than D1's at CLKDIV 1) and by the port (half the
+  bits per word). Both cover CAN at 1 Mbit/s (60) and USB low speed's bit time (40). **B7's "done when" is met.**
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

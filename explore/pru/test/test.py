@@ -2873,21 +2873,27 @@ CANRX_FRAMES = [(0x123, [0xDE, 0xAD], {}), (0x7FF, [], {}), (0x000, [0x00] * 8, 
 CANRS_GAP10 = (0x329, [0x3E, 0x83, 0xE0, 0xF8, 0x3E, 0x1F, 0x0F, 0x83], {})
 
 
-async def canrx_resync_session(dut, frames, cpb=CAN_CPB, tail=40):
-    """CanSender drives RX (pin 1); the design listens. Returns the RX words read while the frames were sent."""
+async def canrx_resync_session(dut, frames, cpb=CAN_CPB, tail=40, T=CAN_CPB, poll=100, stats=None):
+    """CanSender drives RX (pin 1); the design listens. Returns the RX words read while the frames were sent. `T` is
+    the program's bit time in clocks; `poll` the clocks the host waits between status reads (R095: 0 = as fast as
+    its port allows); `stats`, a dict, gets "full": whether the host ever saw the RX FIFO full."""
     host = await reset(dut)
     bus = in_bit(dut, "uio_in", 1)
     snd = CanSender(dut.clk, bus, lambda: (int(dut.uio_in.value) >> 1) & 1, cpb=cpb)
-    await load(host, canrx_resync_program())
+    await load(host, canrx_resync_program(T))
     await start(host)
     words, driven = [], []
 
     async def reader():
         while True:
-            if (await host.transfer([0x00]))[0] & 0x20:
+            st = (await host.transfer([0x00]))[0]
+            if st & 0x40 and stats is not None:
+                stats["full"] = True
+            if st & 0x20:
                 words.extend(await read_words(host, 1))
             driven.append(int(dut.uio_oe.value))
-            await ClockCycles(dut.clk, 100)
+            if poll:
+                await ClockCycles(dut.clk, poll)
 
     task = cocotb.start_soon(reader())
     await snd.idle(12)
@@ -2941,3 +2947,50 @@ async def test_canrx_resync_rate_tolerance(dut):
     dut._log.info(f"CAN RX rate tolerance (resync on every falling edge): {results}")
     assert all(results[e] for e in (0.032, -0.032, 0.045, -0.045)), results
     assert not results[0.06] and not results[-0.06], results
+
+
+# ---- R095 (B7): the R091 receiver at real bit rates (one instruction per clock, so T is in clocks) ----
+
+CANRS_SHORT = (0x01B, [], {})   # DLC 0: 38 wire bits SOF..CRC with one 10-bit edge gap (the most any DLC-0 frame
+                                # has), inside the 4 x 16-bit RX FIFO, so the host port is out of the way
+
+
+async def canrx_ceiling_run(dut, T, e, frames=None):
+    """R088's frames (or `frames`) at T clocks per bit, the sender off by e; the host reads as fast as its port
+    allows. Returns (frames exact, RX FIFO seen full)."""
+    frames = frames or [CANRS_GAP10, (0x2A5, [0x55] * 8, {})]
+    stats = {"full": False}
+    words = await canrx_resync_session(dut, frames, cpb=T * (1 + e), T=T, poll=0, stats=stats)
+    try:
+        got = canrx_resync_decode(words)
+        assert len(got) == len(frames)
+        for bits, (ident, data, kw) in zip(got, frames):
+            assert bits == can_expected_bits(ident, data, **kw)
+        return True, stats["full"]
+    except AssertionError:
+        return False, stats["full"]
+
+
+@cocotb.test()
+async def test_canrx_resync_rate_ceiling(dut):
+    """R095 measurement (B7): the R091 program at T clocks per bit (60 is CAN's 1 Mbit/s at 60 MHz, 40 USB low
+    speed's 1.5 Mbit/s), at a relative offset of +-3.2 % (CAN's 2 df) and at the exact rate. On R088's two frames it
+    passes all three down to 30 clocks per bit; from 20 down every run fails with the RX FIFO seen full: one 16-bit
+    word per 16 bits outruns the host port (about 400 clocks per word read). With the host out of the way (one
+    DLC-0 frame, which the 4-word FIFO holds) the timing limit shows: at 20 the exact rate and a fast sender pass and
+    a slow one is lost; at 16 the exact rate is lost (the limit seen to bite, L7)."""
+    res = {}
+    for T in (60, 40, 30, 20, 16, 12, 10):
+        for e in (0.032, -0.032, 0.0):
+            res[(T, e)] = await canrx_ceiling_run(dut, T, e)
+    dut._log.info(f"CAN RX resync at T clocks per bit (pass, RX FIFO seen full): {res}")
+    short = {}
+    for T in (20, 16, 12, 10):
+        for e in (0.032, -0.032, 0.0):
+            short[(T, e)] = await canrx_ceiling_run(dut, T, e, frames=[CANRS_SHORT])
+    dut._log.info(f"CAN RX resync, one short frame (pass, RX FIFO seen full): {short}")
+    assert all(res[(T, e)] == (True, False) for T in (60, 40, 30) for e in (0.032, -0.032, 0.0)), res
+    assert all(not res[(T, e)][0] and res[(T, e)][1] for T in (20, 16, 12, 10) for e in (0.032, -0.032, 0.0)), res
+    assert short[(20, 0.0)] == (True, False) and short[(20, -0.032)] == (True, False), short
+    assert not short[(20, 0.032)][0] and not short[(16, 0.0)][0], short
+    assert not any(full for _, full in short.values()), short

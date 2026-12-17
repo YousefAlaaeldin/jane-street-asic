@@ -227,7 +227,8 @@ recovers the clock from data with bit stuffing fits D1 only by giving up a job (
 resync, ACK; D2 R091-R092: resync in 30 words, destuffing or the ACK beside it only in 64 words). Still untested:
 USB low speed (NRZI as well), and anything faster than 6 clocks per bit. Clock recovery at real rates: D1's
 resync receiver keeps 3.2 % down to 20 clocks per bit (CAN 1 Mbit/s is 60, USB low speed 40) and the exact rate
-down to 12 **[evidence: R094]**; D2 from R095.
+down to 12 **[evidence: R094]**; D2's keeps 3.2 % down to 30 and is host-bound below (one 16-bit RX word per 16
+bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/s (60 clocks per bit at 60 MHz).
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;

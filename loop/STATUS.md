@@ -1,29 +1,28 @@
 # Status
 
-*Updated by run R094 on 2026-12-18. The loop rewrites this page every run.*
+*Updated by run R095 on 2026-12-18. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 31 days left |
-| Working on | **B7 receive rate ceiling** (from R094, budget 3): B6's resync receivers at real bit rates (CAN 1 Mbit/s = 60 clocks per bit, USB low speed = 40) down to their minimum, on both designs; it decides whether the Converge design needs a clock-recovery assist. **R094:** D1 keeps 3.2 % down to 20 clocks per bit (lost at 16), the exact rate down to 12; timing-bound, not host-bound. **B6 done (R093):** both designs resynchronise a CAN receiver in 32 words with the host destuffing (D1 20 words, D2 30; 4.5 % relative offset, CAN needs about 3.2 %); destuffing, resync and the ACK at once need 64 words on either (and a third counter on D1). |
+| Working on | **B7 receive rate ceiling** (from R094, budget 3): B6's resync receivers at real bit rates (CAN 1 Mbit/s = 60 clocks per bit, USB low speed = 40) down to their minimum, on both designs; it decides whether the Converge design needs a clock-recovery assist. **R094:** D1 keeps 3.2 % down to 20 clocks per bit (lost at 16), the exact rate down to 12; timing-bound, not host-bound. **R095:** D2 keeps 3.2 % down to 30; below, its 16-bit RX words outrun the host port (timing alone: about 20). Both cover CAN at 1 Mbit/s (60). B7's "done when" met. **B6 done (R093):** both designs resynchronise a CAN receiver in 32 words with the host destuffing (D1 20 words, D2 30; 4.5 % relative offset, CAN needs about 3.2 %); destuffing, resync and the ACK at once need 64 words on either (and a third counter on D1). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9c2ab6f = R087): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 88/88, explore/pru 63/63; open-drain discipline enforced by the bench itself (R078) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 88/88, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
 | Flexibility score | **D1: 11 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073, I2S controller R077); **D2: 11 = 9 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words; I2S R079, 25); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
 | CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); R088-R090 builds queued or running |
 
 ## Last runs
+- R095 (work, B7): D2's R091 receiver at real rates: 3.2 % and exact down to 30 clocks per bit; from 20 the RX FIFO fills (host-bound); timing alone (one short frame) about 20. explore/pru 64/64.
 - R094 (work, B7): D1's R088 receiver at CLKDIV 1: +-3.2 % down to 20 clocks per bit (CAN 1 Mbit/s = 60, USB LS = 40), lost at 16; exact rate down to 12; RX FIFO never full. explore/pio 88/88.
 - R093 (review): B6 closed (done when met, 4 of 5 steps); B7 receive rate ceiling chosen and written; FUNDAMENTALS' open question updated.
 - R092 (work, B6, paper count): destuffing (about 50 words) or the ACK (about 43) beside D2's resync does not fit 32; a full node about 63. B6 done when met; R093 reviews.
 - R091 (work, B6): D2 CAN receiver that resynchronises on every falling edge (30 words, R088's scheme, the host destuffs): exact on 8 frames; +-4.5 % passes, +-6 % fails (+5 % fails, -5 % passes). explore/pru 63/63.
 - R090 (review): B6 continues on D2 (D1 done: resync measured, ACK written up with its assist); FUNDAMENTALS' CAN rows and Converge summary updated (D1 also needs a third counter and 64 words for a full CAN node; 1.58 % restated as 2 df); gds of R087 recorded.
-- R089 (work, B6, paper count): a full CAN node does not fit D1: the ACK on R071's receiver with host-fed chunk lengths counts about 37 words with no resync; resync + destuff + ACK need a third counter. Written up in DIRECTIONS with the assist; B6 moves to D2 after the review.
 
 ## Next up
-1. **R095 (B7): D2's R091 receiver** at T from 60 down to its smallest, +-3.2 % and exact; the host reads 16-bit
-   words, so the port may bind first.
-2. **R096 review** (a multiple of 6): close or extend B7.
+1. **R096 review** (a multiple of 6; B7's "done when" met): close B7, and choose the last Explore-phase work
+   (Explore ends 2026-12-31).
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote
