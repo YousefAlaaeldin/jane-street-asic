@@ -1,18 +1,19 @@
 # Status
 
-*Updated by run R065 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R066 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B4 held-out breadth, second round** (from R066, 8 steps): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
-| `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (13f094a = R056): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
+| Working on | **B4 held-out breadth, second round** (from R066, 8 steps; CAN model written in R066, 0 work steps used): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
+| `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 48/48 |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 54/54 |
 | Flexibility score | **D1: 8 held-out, all chip-handled**; **D2: 8 = 6 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
-| CI on `main` | green on every `test` and `docs` run this session; gds: R046-R056 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3); R057-R064's gds runs still queued or building at 09:30 (src/ unchanged) |
+| CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R066 (review): CAN 2.0A transmit model (`bench/protocols/can.py`): online receiver that ACKs after a correct CRC, 6 self-tests (CRC two ways, hand-checked wire, stuff bit after the last CRC bit), 4 mutation checks; bench 54/54.
 - R065 (review): B3 closed (6 of 6 steps); C16 -> L26 (the host port bounds sustained rates: 256 clocks per word); B4 written (new held-out models on both designs, first CAN 2.0A transmit, model in the R066 review).
 - R064 (work, B3): every I2C, 1-Wire and PS/2 test on both designs now fails if a program drives an open-drain pin high; none does. explore/pio 65/65, explore/pru 44/44.
 - R063 (work, B3): host-port word rate on the pins of both designs: 256 clocks per word in one frame (exactly the port's ceiling), 332 one word per frame, 408 with a status poll each (these two with the bench host's frame gap).
@@ -21,10 +22,10 @@
 - Earlier this session: R057 review (B2 closed, `out_delay` option), R058 SWD/JTAG margins, R059 start-up pulses fixed in 5 programs, R060 review (L24, L25).
 
 ## Next up
-1. **R066: a review** (a multiple of 6): write the CAN 2.0A transmit model (bit stuffing, CRC-15, ACK slot) with
-   self-tests and mutations; move the open-drain check into the bench's `design_puller`; output-delay options for the
-   1-Wire, PS/2 and I2C models if time allows.
-2. R067-R068 (B4): CAN transmit on D1, then D2 (paper count first; model first).
+1. **R067 (B4): CAN transmit on D1**, paper count first (L18); the harness asserts the frames and that the program
+   itself read the ACK (the receiver cannot see a dropped final stuff bit).
+2. R068 (B4): CAN on D2. Then the R072 review: the MDIO model; the open-drain check into the bench's
+   `design_puller` and output-delay options for 1-Wire, PS/2 and I2C (both need the explore suites rerun).
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote

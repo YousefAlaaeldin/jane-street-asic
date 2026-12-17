@@ -295,6 +295,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 
 ## B4 held-out breadth, second round: new held-out models on both frozen designs
 - **Status:** active from R066 (decided in the R065 review). R066 is a review (multiple of 6) and adds the first model.
+  *R066: the CAN 2.0A transmit model is written (`bench/protocols/can.py`, 6 self-tests, 4 mutation checks). Steps
+  used: 0 of 8 (models come from reviews). Next: R067 CAN on D1 (paper count first), R068 CAN on D2.*
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

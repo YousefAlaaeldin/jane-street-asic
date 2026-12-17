@@ -17,6 +17,39 @@ Template:
 
 ---
 
+## R066 · 2026-12-17 17:14 · REVIEW · B4 held-out breadth, second round (model 1: CAN 2.0A transmit)
+**Hypothesis:** If this review writes the CAN 2.0A transmit model with self-tests that each fail under a matching
+mutation, B4's first two work steps can run CAN on D1 and D2 with a model that is known to catch a wrong
+transmitter, and the held-out count can rise by one on each design.
+**Why a review now:** R066 is a multiple of 6. R065 was a review and no work step has run since, so the review part
+is light on purpose: no journal entries to distil, no lessons to promote, FUNDAMENTALS unchanged (its open question
+on bit stuffing is what this model tests). The direction (B4) continues as written; its first model is this step.
+**Did:** New session (preflight clean: no lock, tree clean, inbox empty). CI: all `test`, `docs` and `gds` runs on
+`main` green through R065; recorded R065's gds (e84fa6b: 278 cells, 0.339 %, slack 11.379 ns, precheck 10/10, GL 3/3;
+`src/` unchanged since R056). New `bench/protocols/can.py`: `CanReceiver` (the benchmark model; online decode because
+the ACK must be driven during the frame, after a correct CRC; wired-AND bus passed to the design's RX) and
+`CanSender` (partner, with broken-transmitter options). Six self-tests in `bench/selftest/test_models.py`; README
+held-out table (CAN moved out of "Stretch"); `bench/CHANGELOG.md` (rule 5, review run); DIRECTIONS (B4 status).
+Choices: base frames only (IDE recessive is an error), DLC 9-15 = 8 bytes, sample at mid-bit, resync on every
+recessive-to-dominant edge with a 2 % grid like DMX, bus integration of 11 recessive bits before the first SOF
+(dominant levels before that are ignored, as a real node does), default 480 clocks per bit (125 kbit/s), self-tests
+at 48 to stay fast.
+**Measured:** bench self-tests 48/48 -> 54/54. Independence (the trap the selftest header warns about): the model's
+shift-register CRC equals plain polynomial division on 300 random frames, and a hand-checked wire (ID 0, DLC 0: CRC 0,
+34 dominant bits stuffed as 6 x (5,1) + 4) at 480 clocks per bit. The stuff-after-last-CRC-bit edge case is hit by
+ID 0x009 (CRC 0x7C20). Mutations (not committed): no destuffing fails 5/6, ACK one bit late 4/6, wrong polynomial in
+the model only 2/6 (the two-ways test catches what a loopback cannot), no grid check 1/6 (the rate test).
+**Result:** worked. One limit found while writing the tests and written down rather than hidden: a transmitter that
+drops only the stuff bit after the last CRC bit is one bit short and looks like a good frame to any receiver (the
+ACK lands in its ACK delimiter); only the transmitter can see it, so the design harnesses must assert that the
+program itself read the ACK.
+**Lesson:** none new (L7 and L8 applied; the two-ways CRC is L7's "a check that can fail" for a shared helper).
+**Inbox:** none open.
+**Next:** R067 (B4): CAN transmit on D1, paper count first (L18): bit timing at 480 clocks, stuffing and CRC-15 in
+the program or the host, ACK read back and reported; the harness asserts the frames and that the program saw the ACK.
+
+---
+
 ## R065 · 2026-12-17 09:28 · REVIEW · B3 margins and start-up campaign (close) -> B4
 **Hypothesis:** If this review closes B3 against its exit criteria, promotes C16 and writes a next direction that
 pays off under either Converge choice, the last two weeks of Explore go to the top score item (held-out protocols)

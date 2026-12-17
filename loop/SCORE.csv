@@ -73,3 +73,5 @@ R063,2026-12-17,39fa5c8,B3,explore/pio,64,64,5,8,9173,1437,,,,,,"host-port word 
 R063,2026-12-17,39fa5c8,B3,explore/pru,43,43,4,8,7120,,,,,,,"host-port word rate: same as D1 (256/332/408, one port); git diff 11653de empty"
 R064,2026-12-17,11573a9,B3,explore/pio,65,65,5,8,9173,1437,,,,,,open-drain discipline checked in every I2C/1-Wire/PS/2 test (none drives high); catch test; git diff e1c89ef empty
 R064,2026-12-17,11573a9,B3,explore/pru,44,44,4,8,7120,,,,,,,open-drain discipline checked in every 1-Wire/PS/2 test; catch test; git diff 11653de empty
+R066,2026-12-17,e84fa6b,D0,src,,,,,,,278,0.339,11.379,pass,pass,gds of R065 (src unchanged since R056)
+R066,2026-12-17,e84fa6b,B4,bench/selftest,54,54,,,,,,,,,,"CAN 2.0A transmit model (can.py): 6 self-tests, 4 mutation checks"

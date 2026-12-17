@@ -21,6 +21,7 @@ from bench.protocols.manchester import ManchesterSink, ManchesterSource
 from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, parity as swd_parity
 from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
+from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
 
 async def start(dut):
@@ -1487,3 +1488,180 @@ async def test_dmx_rejects_bad_senders(dut):
         except AssertionError as e:
             err = str(e)
         assert err and reason in err, f"{kw}: expected '{reason}', got {err}"
+
+
+# ---------------------------------------------------------------- CAN 2.0A
+
+def crc15_by_division(bits) -> int:
+    """CAN CRC-15 written independently of the model: the remainder of (message * x^15) / (x^15 + 0x4599)."""
+    m = int("".join(map(str, bits)), 2) << 15
+    g = (1 << 15) | 0x4599
+    for i in range(m.bit_length() - 1, 14, -1):
+        if (m >> i) & 1:
+            m ^= g << (i - 15)
+    return m
+
+
+async def can_record(dut, coro_fn, cpb=48, **kw):
+    """TX on drive[0] -> sense[0]; the receiver's resolved bus on drive[1] -> sense[1] (the sender's RX)."""
+    rcv = CanReceiver(dut.clk, out_bit(dut, "sense", 0), in_bit(dut, "drive", 1), cpb=cpb, **kw)
+    snd = CanSender(dut.clk, in_bit(dut, "drive", 0), out_bit(dut, "sense", 1), cpb=cpb)
+    task = cocotb.start_soon(rcv.run())
+    await snd.idle(12)
+    result = await coro_fn(snd)
+    await snd.idle(5)
+    rcv.stop()
+    await task
+    return rcv, result
+
+
+@cocotb.test()
+async def test_can_crc_two_ways(dut):
+    """The model's shift-register CRC equals plain polynomial division on 300 random frames, and the all-zero frame's
+    CRC is 0 (a zero message leaves a zero remainder)."""
+    rng = random.Random(7)
+    for _ in range(300):
+        rtr = rng.random() < 0.2
+        bits = can_frame_bits(rng.randrange(2048), [rng.randrange(256) for _ in range(rng.randrange(9))], rtr=rtr)
+        assert can_crc15(bits) == crc15_by_division(bits)
+    assert can_crc15(can_frame_bits(0, [])) == 0
+
+
+@cocotb.test()
+async def test_can_frames(dut):
+    """Frames with DLC 0 to 8, a remote frame, all-zero and all-one data (heavy stuffing) decode exactly, each ACKed
+    by the receiver and seen as ACKed by the sender; 3 bits of intermission between frames are enough."""
+    await start(dut)
+    frames = [(0x123, [0xDE, 0xAD]), (0x7FF, []), (0x000, [0x00] * 8), (0x555, [0xFF] * 8),
+              (0x2AA, [0x01, 0x80, 0x7E]), (0x009, [])]
+
+    async def go(snd):
+        acks = []
+        for ident, data in frames:
+            acks.append(await snd.send(ident, data))
+            await snd.idle(3)
+        acks.append(await snd.send(0x456, rtr=True, dlc=4))
+        return acks
+
+    rcv, acks = await can_record(dut, go)
+    assert rcv.frames() == [(i, 0, len(d), d) for i, d in frames] + [(0x456, 1, 4, [])], rcv.frames()
+    assert acks == [True] * 7 and rcv.acked == [True] * 7, (acks, rcv.acked)
+
+
+@cocotb.test()
+async def test_can_wire_timing(dut):
+    """Hand-checked wire at 480 clocks per bit (125 kbit/s at 60 MHz). ID 0, DLC 0: SOF and 18 dominant bits, then a
+    CRC of 0, so 34 dominant bits stuffed as 6 x (5 dominant, 1 recessive) + 4 dominant; then the CRC delimiter
+    (recessive), the ACK slot driven dominant by the receiver, and the recessive ACK delimiter, EOF and idle."""
+    await start(dut)
+    cpb = 480
+
+    async def go(snd):
+        return await snd.send(0x000)
+
+    rcv, acked = await can_record(dut, go, cpb=cpb)
+    runs = []
+    for v in rcv.samples:
+        if runs and runs[-1][0] == v:
+            runs[-1][1] += 1
+        else:
+            runs.append([v, 1])
+    want = [(0, 5 * cpb), (1, cpb)] * 6 + [(0, 4 * cpb), (1, cpb), (0, cpb)]
+    assert [tuple(r) for r in runs[1:len(want) + 1]] == want, runs[:20]
+    assert runs[len(want) + 1][0] == 1 and len(runs) == len(want) + 2, runs[-3:]
+    assert acked and rcv.frames() == [(0, 0, 0, [])]
+
+
+@cocotb.test()
+async def test_can_stuff_after_crc(dut):
+    """ID 0x009, DLC 0 has CRC 0x7C20, whose last 5 bits are dominant: a stuff bit (recessive) follows the last CRC
+    bit, before the recessive CRC delimiter. The receiver accepts the frame and ACKs it. A sender that leaves that
+    stuff bit out is one bit short: the receiver takes its CRC delimiter for the stuff bit and ACKs one bit late, in
+    the sender's ACK delimiter, so the sender reads no ACK in its own slot. The receiver cannot tell this from a good
+    frame, so a design's harness must check that the design itself saw the ACK."""
+    await start(dut)
+    body = can_frame_bits(0x009, [])
+    crc = can_crc15(body)
+    assert crc == crc15_by_division(body) == 0x7C20
+    full = body + [(crc >> (14 - k)) & 1 for k in range(15)]
+    wire = can_stuff(full)
+    assert wire[-6:] == [0, 0, 0, 0, 0, 1] and len(wire) == len(can_stuff(full[:-1])) + 2
+
+    async def go(snd):
+        return await snd.send(0x009)
+
+    rcv, acked = await can_record(dut, go)
+    assert acked and rcv.frames() == [(0x009, 0, 0, [])]
+
+    async def go_short(snd):
+        return await snd.send(0x009, drop_last_stuff=True)
+
+    rcv, acked = await can_record(dut, go_short)
+    assert not acked and rcv.acked == [True], (acked, rcv.acked)
+
+
+@cocotb.test()
+async def test_can_rate_tolerance(dut):
+    """Senders 1 % slow and fast decode (resync on recessive-to-dominant edges); 5 % slow and fast are rejected as
+    off the bit grid."""
+    await start(dut)
+    for cpb, ok in ((48 * 1.01, True), (48 * 0.99, True), (48 * 1.05, False), (48 * 0.95, False)):
+        rcv = CanReceiver(dut.clk, out_bit(dut, "sense", 0), in_bit(dut, "drive", 1), cpb=48)
+        snd = CanSender(dut.clk, in_bit(dut, "drive", 0), out_bit(dut, "sense", 1), cpb=cpb)
+        task = cocotb.start_soon(rcv.run())
+        await snd.idle(12)
+        await snd.send(0x3C5, [0xA5, 0x0F, 0xFF, 0x00])
+        await snd.idle(15)
+        rcv.stop()
+        await task
+        try:
+            got, err = rcv.frames(), None
+        except AssertionError as e:
+            got, err = None, str(e)
+        if ok:
+            assert err is None and got == [(0x3C5, 0, 4, [0xA5, 0x0F, 0xFF, 0x00])], (cpb, err, got)
+        else:
+            assert err and "bit grid" in err, (cpb, err, got)
+
+
+@cocotb.test()
+async def test_can_rejects_bad_senders(dut):
+    """Each broken transmitter is caught with the right reason (L7), and a frame with a wrong CRC is not ACKed:
+    no stuffing, one CRC bit flipped, a dominant CRC delimiter, an extended frame's IDE bit; and a receiver with
+    ACK off leaves the sender's ACK slot recessive."""
+    await start(dut)
+    cases = [(dict(stuffing=False), "stuff bit missing", None), (dict(crc_xor=0x0010), "CRC does not match", False),
+             (dict(crc_delim=0), "CRC delimiter dominant", None)]
+    for kw, reason, want_ack in cases:
+        async def go(snd):
+            return await snd.send(0x000, [0x00, 0x00], **kw)
+
+        rcv, acked = await can_record(dut, go)
+        try:
+            rcv.frames()
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        assert err and reason in err, f"{kw}: expected '{reason}', got {err}"
+        if want_ack is not None:
+            assert acked == want_ack, (kw, acked)
+
+    rcv = CanReceiver(dut.clk, out_bit(dut, "sense", 0), in_bit(dut, "drive", 1), cpb=48)
+    task = cocotb.start_soon(rcv.run())
+    set_tx = in_bit(dut, "drive", 0)
+    snd = CanSender(dut.clk, set_tx, out_bit(dut, "sense", 1), cpb=48)
+    await snd.idle(12)
+    # an extended frame starts like a base frame with IDE (bit 13) recessive
+    for b in can_stuff([0] + [1, 0] * 5 + [1] + [1, 1]):
+        set_tx(b)
+        await ClockCycles(dut.clk, 48)
+    await snd.idle(15)
+    rcv.stop()
+    await task
+    assert rcv.errors and "IDE recessive" in rcv.errors[0], rcv.errors
+
+    async def go(snd):
+        return await snd.send(0x123, [0x42])
+
+    rcv, acked = await can_record(dut, go, ack=False)
+    assert not acked and rcv.frames() == [(0x123, 0, 1, [0x42])] and rcv.acked == [False]

@@ -30,6 +30,7 @@ Directions must not add hardware aimed at one of these by name; they should come
 | DMX512 (transmitter: the design is a lighting controller) | UART 8N2 at 250 kbaud with +-2 % on every edge, a break of at least 88 us and a mark after break of at least 8 us, packets of up to 513 slots | `dmx.DmxMonitor` (partner: `dmx.DmxSender`), done (R054) |
 | SWD (host: the design is a debug probe) | one bidirectional pin with turnarounds, a three-way ACK (OK, WAIT and retry, sticky FAULT), 33-bit data phases with parity | `swd.SwdTarget` on `swd.SwdLine` (partner: `swd.SwdHost`), done (R042) |
 | JTAG (host: the design is a JTAG probe) | 4-wire, a 16-state TAP driven by TMS, TMS = 1 on a scan's last bit, TDO read before the next rise, registers of different lengths (IR 4, DR 1 or 32) | `jtag.JtagTarget` (partner: `jtag.JtagHost`), done (R048) |
+| CAN 2.0A (transmitter: the design sends base frames and reads the ACK back) | a wired-AND bus read back on RX, bit stuffing after 5 equal bits (including after the last CRC bit), CRC-15, an ACK slot driven by the receiver during the frame, resync on recessive-to-dominant edges | `can.CanReceiver` (partner: `can.CanSender`), done (R066) |
 | Manchester-coded serial (IEEE 802.3 convention) | clock recovery from an edge in every bit | `manchester.ManchesterSink` (design transmits) and `manchester.ManchesterSource` (design receives), done |
 
-Stretch (may need assists, see D4): low-speed USB, 10BASE-T, CAN.
+Stretch (may need assists, see D4): low-speed USB, 10BASE-T.

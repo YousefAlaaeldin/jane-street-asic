@@ -127,3 +127,25 @@
   every MISO change lands exactly 1 clock later at out_delay = 1 and the partner master still reads both bytes; a
   delay of a whole SCK period (10) makes it read wrong (L7). Why: L24 (was C21); the SPI master's minimum half
   periods (D1 3, D2 5 clocks) were measured against a zero-delay slave. Review-run addition (rule 5).
+- 2026-12-17 (R066 review): added the ninth held-out model, `can.py`: CAN 2.0A with the design as the transmitter
+  (B4's first model). `CanReceiver` reads the design's TX each clock, resolves the bus as a wired AND with its own
+  ACK drive and passes it to the design's RX; it decodes online (the ACK must be driven during the frame and only
+  after a correct CRC): bus integration (11 recessive bits), hard sync on SOF, resync on every recessive-to-dominant
+  edge, sampling at the middle of each bit, destuffing, CRC-15 (0x4599, initial 0, over SOF through data), then the
+  CRC delimiter, the ACK slot (driven dominant for one bit time when the CRC matched and `ack` is on), ACK delimiter,
+  EOF and 3 bits of intermission. Wire errors (L8): 6 equal bits (stuff bit missing), CRC mismatch (no ACK),
+  IDE recessive (extended frames not modelled), a dominant CRC delimiter, ACK delimiter, EOF or intermission bit,
+  TX dominant in the ACK slot, an edge off the bit grid (2 % of its distance from the last sync edge plus 2 clocks),
+  a frame cut off. DLC 9-15 means 8 bytes. Not modelled: arbitration, error and overload frames, extended IDs, the
+  transceiver loop delay. Known limit, written in the test: a transmitter that omits only the stuff bit after the
+  last CRC bit looks like a good frame to the receiver (which then ACKs one bit late), so a design harness must check
+  that the design itself read the ACK. Self-tests (6): the CRC two ways (the model's shift register against plain
+  polynomial division, 300 random frames; 0 for the all-zero frame); 7 frames (DLC 0-8, all-0 and all-1 data, a
+  remote frame) decoded and ACKed both ways; a hand-checked wire at 480 clocks per bit (ID 0, DLC 0: 6 x (5 dominant,
+  1 recessive) + 4 dominant, CRC delimiter, ACK by the receiver); the stuff bit after the last CRC bit (ID 0x009,
+  CRC 0x7C20) and the sender that drops it reading no ACK; senders 1 % off decode, 5 % off rejected as off the grid;
+  broken senders caught with the right reason (no stuffing, a flipped CRC bit and no ACK, dominant CRC delimiter,
+  IDE recessive) and ACK off leaving the slot recessive. Mutation checks (not committed): no destuffing fails 5 of 6;
+  the ACK one bit late fails 4 of 6; a wrong polynomial in the model only fails the two-ways test (and the stuff-after-
+  CRC test), as a shared CRC would pass the loopback; no grid check fails the rate test. Review-run addition
+  (GUARDRAILS rule 5).
