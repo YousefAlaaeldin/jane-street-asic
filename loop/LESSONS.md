@@ -182,17 +182,19 @@ A harness that waits for a start condition must also check what the pins did bef
 *Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change), R075 (the 4 B4 programs,
 written with the rule, pass; each case seen to fail under a mutation). Confidence: high.*
 
-**L26. The host port, not the engine, bounds every sustained transmit rate: one 32-bit word per 256 clocks at best,
-so a stream needs (bit times per word) x (clocks per bit) >= 256; pack words densely and batch them.** Measured on the
+**L26. The host port, not the engine, bounds every sustained stream, transmit or receive: one 32-bit word per 256
+clocks at best, so a stream needs (bit times per word) x (clocks per bit) >= 256; pack words densely and batch them.** Measured on the
 pins of both designs (one shared port RTL): words in one WRITE_FIFO frame arrive exactly 256 clocks apart (32 bits at
 the port's limit of clk/8). With the bench's host model, one word per frame costs 332 clocks and a status poll per
 word 408; those two include the bench host's 12-clock gap between frames, so they are host numbers, not chip
 numbers. A stream with no flow control also needs a head start: the first streamed word lands about 320 clocks
 after its frame begins. A stream with no idle state shows it on the wire: I2S runs gap-free down to 10 clocks per
 bit clock on D1 (one 32-bit word per stereo frame) and 22 on D2 (two 16-bit PULLs per frame), so the width of the
-host-to-engine word sets a stream's rate as much as the port does. *Evidence: R043 (arithmetic), R063 (measured),
-R077, R079 (I2S on both designs, measured over 40 frames). Confidence: high for the 256; the other two
-depend on the host.*
+host-to-engine word sets a stream's rate as much as the port does. Receiving is the same (R095): a CAN receiver
+that stores every wire bit fills D2's RX FIFO from 20 clocks per bit (one 16-bit word per 16 bits against a read of
+about 400 clocks with the bench host), where D1's 32-bit words keep up on the same frames. *Evidence: R043
+(arithmetic), R063 (measured), R077, R079 (I2S on both designs, measured over 40 frames), R095 (receive). Confidence:
+high for the 256; the other numbers depend on the host.*
 
 **L27. Keep out of storage any state the line already shows; when counters run out, a copy of the code can hold a
 bit of state.** CAN bit stuffing fit both 32-word designs only by not storing the last bit: D1 keeps it in the program
@@ -220,7 +222,7 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   resynchronised (lost at +2 % on 7 frames back to back, while each frame alone passed). One continuous poll, storing
   a 1 on each timeout and polling on, cured it (+-4.5 %). Test resync with long idle gaps and many frames, not one
   frame. *Evidence: R088 (one case, found on the model). Confidence: low.*
-- (R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
+- (R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

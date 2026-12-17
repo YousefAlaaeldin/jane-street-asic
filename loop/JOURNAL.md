@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R096 · 2026-12-18 01:18 · REVIEW · B7 closed; V1 verification depth chosen
+**Hypothesis:** If this review closes B7 with its limits stated plainly and picks a direction that adds kinds of
+checking (scoring item 4) to both designs, the remaining Explore days improve the entry whichever design Yousef
+chooses, without adding features the Converge choice might discard.
+**Why a review now:** R096 is a multiple of 6, and B7's "done when" was met at R095.
+**Did:** Read R094-R095. CI: `test` and `docs` green through R095; gds for R088-R095 queued or running, none red,
+none finished since R087's (recorded at R090). DIRECTIONS: **B7 done**, with three caveats written into its outcome
+(USB low speed covered for bit time only; D2's limit from 20 clocks per bit includes the bench host; D1's sustained
+host bound is arithmetic). FUNDAMENTALS (last reviewed R096): the USB qualifier. LESSONS: R095's candidate merged
+into L26 (receive beside R079's transmit), not a new candidate; C26 stays a candidate. Checked before choosing:
+`gds_explore.yaml` runs the GL test through the design's own `test/Makefile` (TT's gl_test action with
+`test-dir`, which uses GATES=yes), a file the loop may edit, and neither suite has a random test (grep). **V1**
+written before starting (hypothesis, steps, inherits, done when, budget 6, exit rule). STATUS rewritten; the GL
+question to Yousef reworded (a Makefile subset may make the workflow input unnecessary). No code, bench or test
+change.
+**Measured:** nothing new (a review with no code). B7 in numbers: D1 3.2 % down to 20 clocks per bit (exact to 12),
+D2 to 30 (timing alone about 20); explore/pio 87 -> 88, explore/pru 63 -> 64.
+**Result:** done. V1 starts at R097.
+**Lesson:** L26 widened to receive (R095).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R097 (V1): D1's gate-level subset in its test Makefile, then one gds_explore GL build.
+
+---
+
 ## R095 · 2026-12-18 01:05 · WORK · B7 receive rate ceiling (step 2 of 2: D2)
 **Hypothesis:** If R091's receiver runs at T clocks per bit (one instruction per clock), it keeps 3.2 % down to about
 20 clocks per bit like D1, but the host port binds first, because D2 pushes a 16-bit word every 16 bits (one read

@@ -559,7 +559,16 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   that closes B6.
 
 ## B7 receive rate ceiling: how fast can a program recover a clock, on both frozen designs
-- **Status:** active from R094 (decided in the R093 review).
+- **Status:** done (R096 review: "done when" met at R095, 2 of 2 work steps).
+- **Outcome (R096):** program-based clock recovery reaches real CAN rates on both designs: D1 keeps 3.2 % relative
+  offset down to 20 clocks per bit and the exact rate to 12; D2 keeps 3.2 % down to 30 and its timing alone reaches
+  about 20 (exact rate). CAN at 1 Mbit/s (60 clocks per bit at 60 MHz) is inside on both, so rate is not a reason for
+  a clock-recovery assist; B6's reason (destuffing and the ACK beside resync) stands. Caveats: (1) "USB low speed"
+  here means its bit time only (40 clocks); USB's NRZI, the D+/D- pair, SE0 and its stuffing after 6 ones were not
+  tried. (2) D2's failures from 20 clocks per bit on two frames are a bound of the port plus the bench's host
+  (SpiMaster at clk/8 and its polling loop, about 400 clocks per word read), not of D2 alone; the port's own limit
+  is the clk/8 arithmetic (L26). (3) D1's "timing-bound" rests on two frames, which its 4-deep RX FIFO hides; its
+  sustained host bound (about 13 clocks per bit) is arithmetic, not measured.
 - **Why now, and why this:** Explore ends 2026-12-31 (13 days). FUNDAMENTALS' open questions leave "anything faster
   than 6 clocks per bit" and USB low speed untested, and B6 measured clock recovery only at 480 clocks per bit
   (125 kbit/s). Whether program-based recovery reaches real rates (CAN's 1 Mbit/s is 60 clocks per bit at 60 MHz,
@@ -598,6 +607,32 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   timing about 20, host port about 25 on a busy bus; D1's: 20, 12, about 13. D2 is worse by timing (10 unwatched
   clocks a bit against D1's 8, and its 2-clock polls are no finer than D1's at CLKDIV 1) and by the port (half the
   bits per word). Both cover CAN at 1 Mbit/s (60) and USB low speed's bit time (40). **B7's "done when" is met.**
+
+## V1 verification depth: gate-level subsets and random program checks on both frozen designs
+- **Status:** active from R097 (decided in the R096 review).
+- **Why now, and why this:** Explore ends 2026-12-31 (13 days) and the Converge choice is Yousef's, so the loop works
+  on what pays off for either design. Scoring item 4 (verification depth) names directed, random, formal and
+  gate-level checking; both designs have only directed tests at RTL (each program run against the cycle-exact
+  model on its own stimulus). No test is random, and neither explore design has run any test on its gate-level
+  netlist, because `gds_explore -f gl_test=true` runs the whole suite (88 and 64 tests, about 10 minutes at RTL,
+  likely hours at gate level). The GL job runs each design's own `test/Makefile` with `GATES=yes`, a file the loop
+  may change (the workflow it may not), so a GL-only subset needs no workflow change.
+- **Hypothesis:** (1) a GL subset of about 8-10 tests per design (one per program class, plus the model-exact
+  checks) runs in well under an hour on the real netlist and passes, because each design met 60 MHz with positive
+  slack (R045, R046) and the RTL equals the model clock for clock; (2) a random-program differential test (random
+  legal instruction streams and random pin stimulus, RTL against the model, every clock) finds no mismatch in a few
+  thousand programs, or finds a real one that directed tests missed (as B3's hidden faults did, L24, L25).
+- **Steps:** R097 D1: GL subset (the Makefile sets a test filter only when GATES=yes; RTL runs unchanged), pushed,
+  then one `gds_explore -f gl_test=true` build of explore/pio (rule 10b); R098 D1: random-program differential test
+  at RTL; R099 D2: GL subset and its build; R100 D2: random differential test; R101 read the GL results (they take
+  about an hour) and fix what they show; R102 review (a multiple of 6).
+- **Inherits:** both models (`pioasm.Engine`, `pruasm.Core`) and `run_and_compare`, L21 (the model as the
+  specification), L24-L25 (passing suites hide faults), GUARDRAILS 10b (2 builds per session, never with 2 running).
+- **Done when:** both designs have a GL subset that ran on a real netlist, and a random differential test in their
+  suites; or 2026-12-31.
+- **Budget:** 6 steps (R097-R101, plus R102's review).
+- **Exit / park rule:** if the GL job cannot take a subset through the Makefile (for example it overrides the
+  variable), write in STATUS what workflow input would, as a question for Yousef, and move to the random tests.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R093 (2026-12-18).*
+*Last reviewed: R096 (2026-12-18).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -226,7 +226,8 @@ within one bit time) fits D1's chip-handled program, not D2's 32 words **[eviden
 recovers the clock from data with bit stuffing fits D1 only by giving up a job (CAN, R088-R089: two of destuff,
 resync, ACK; D2 R091-R092: resync in 30 words, destuffing or the ACK beside it only in 64 words). Still untested:
 USB low speed (NRZI as well), and anything faster than 6 clocks per bit. Clock recovery at real rates: D1's
-resync receiver keeps 3.2 % down to 20 clocks per bit (CAN 1 Mbit/s is 60, USB low speed 40) and the exact rate
+resync receiver keeps 3.2 % down to 20 clocks per bit (CAN 1 Mbit/s is 60; USB low speed's bit time is 40, but
+only the bit time: USB's NRZI, the D+/D- pair, SE0 and its 7-bit stuffing gap were not tried) and the exact rate
 down to 12 **[evidence: R094]**; D2's keeps 3.2 % down to 30 and is host-bound below (one 16-bit RX word per 16
 bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/s (60 clocks per bit at 60 MHz).
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
