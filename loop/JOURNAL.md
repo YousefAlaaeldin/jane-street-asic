@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R083 · 2026-12-17 21:47 · WORK · B5 spec corners (step 2 of 5: PS/2)
+**Hypothesis:** If both designs' PS/2 host programs run the whole held-out session (three scan codes, set LEDs, echo)
+against keyboards at both ends of the spec's clock rate (half periods 30 and 50 us; the default is 40), both pass
+with no program change, because each follows the device's clock with WAIT on its edges and has no fixed sample
+point tied to the rate.
+**Did:** Both test files: `ps2_corner_session` (the held-out session at a given `half_us`, with the same checks as
+`test_ps2_heldout`, returning its length) and new `test_ps2_heldout_corners`. READMEs (measurement rows, PS/2 test
+list), FUNDAMENTALS (PS/2 timing row), DIRECTIONS (B5 progress), STATUS.
+**Measured:** both corners pass on both designs. Session length: D1 7557 us at 30 us, 11363 us at 50 us; D2 7481
+and 11372 (1.5x: the frames dominate, so the corner took effect; the test asserts > 1.3x). The model refuses a half
+period outside 30-50 us, so there is no corner just outside to see fail (L7); the slowdown check stands in for it.
+explore/pio 82/82 -> 83/83, explore/pru 59/59 -> 60/60; `src/` 3/3; no RTL change.
+**Result:** worked as predicted. Not done, and noted for the review: the second half of the planned step, a device
+that answers a request-to-send at the latest moment the spec allows (a keyboard may wait up to 10 ms before it
+starts clocking). `Ps2Device` starts at once and has no option for it, and a bench change now belongs to a review
+(GUARDRAILS rule 5), so it goes to R084 with the I2C slave's hold time.
+**Lesson:** none new (an edge-following program is rate-independent; already in FUNDAMENTALS 9b).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R084 review (a multiple of 6): bench additions for B5 (`Ps2Device` response latency, the I2C slave's data
+hold time), C25, B5 so far.
+
+---
+
 ## R082 · 2026-12-17 21:19 · WORK · B5 spec corners (step 1 of 5: 1-Wire)
 **Hypothesis:** If both designs' 1-Wire programs run Read ROM against slaves at every corner of the bench model's
 ranges (presence start 15/60 us, length 60/240 us, read-0 hold 1/15 us), all 8 pass with no program change, because

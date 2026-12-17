@@ -431,6 +431,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   long the slave holds a 0 after the master's edge (real slaves guarantee about 15 us), so it is measured as the read
   margin instead: 10 us passes and 9 fails on both designs, so both sample 9-10 us into the slot, 5 us inside the
   spec's 15.
+  Step 2 (R083): PS/2 on both designs passes the whole held-out session (scan codes, set LEDs, echo) with keyboards at
+  both ends of the clock rate (30 and 50 us half periods), no program change; the session is seen to take 1.5x as
+  long at 50 us, so the corner took effect. Not done: a device that answers a request-to-send at the latest moment
+  the spec allows (it may wait up to 10 ms before clocking); `Ps2Device` starts at once and has no option for it,
+  so that is a bench addition for the R084 review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

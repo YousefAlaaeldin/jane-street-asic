@@ -2728,3 +2728,40 @@ async def test_onewire_heldout_corners(dut):
     assert ok, d
     ok, d = await ow_read_rom_ok(dut, hold_us=9)
     assert not ok, "a slave holding a 0 for only 9 us still read right"
+
+
+# ---- R083 (B5): PS/2 at the keyboard's clock-rate corners (no program change) ----
+
+PS2_CORNER_SCRIPT = [("rx",), ("rx",), ("rx",), ("tx", 0xED), ("rx",), ("tx", 0x02), ("rx",), ("tx", 0xEE), ("rx",)]
+
+
+async def ps2_corner_session(dut, half_us):
+    """test_ps2_heldout's whole session against a keyboard clocking at a half period of `half_us`; returns the
+    session's length in us, so the caller can see the corner took effect."""
+    from cocotb.utils import get_sim_time
+    dev = Ps2Device(dut.clk, None, None, us=60, half_us=half_us)
+    dev.send(0x1C, 0xF0, 0x1C)
+    t0 = get_sim_time(unit="us")
+    got = await ps2_session(dut, dev, PS2_CORNER_SCRIPT)
+    took = get_sim_time(unit="us") - t0
+    rx = [ps2_rx_byte(w) for t, w in zip(PS2_CORNER_SCRIPT, got) if t[0] == "rx"]
+    acks = [w for t, w in zip(PS2_CORNER_SCRIPT, got) if t[0] == "tx"]
+    assert rx == [0x1C, 0xF0, 0x1C, 0xFA, 0xFA, 0xEE], (half_us, [hex(b) for b in rx])
+    assert acks == [0, 0, 0], (half_us, acks)
+    assert dev.leds == 0x02, half_us
+    assert [e for e in dev.log if e[0] == "rx"] == [("rx", 0xED), ("rx", 0x02), ("rx", 0xEE)], (half_us, dev.log)
+    assert not [e for e in dev.log if e[0] == "abort"], (half_us, dev.log)
+    return took
+
+
+@cocotb.test()
+async def test_ps2_heldout_corners(dut):
+    """B5 (R083): the PS/2 program, unchanged, against keyboards at both ends of the spec's clock rate (16.7 kHz,
+    a 30 us half period, and 10 kHz, 50 us): the whole held-out session (three scan codes, set LEDs, echo) at each.
+    The program follows the device's clock with WAIT on its edges, so the rate should not matter. The model refuses a
+    half period outside 30-50 us, so no corner just outside can be tried (L7); instead the session is seen to slow
+    down with the clock, so the corner really took effect."""
+    fast = await ps2_corner_session(dut, 30)
+    slow = await ps2_corner_session(dut, 50)
+    dut._log.info(f"PS/2 session: {fast:.0f} us at a 30 us half period, {slow:.0f} us at 50 us")
+    assert slow > 1.3 * fast, (fast, slow)
