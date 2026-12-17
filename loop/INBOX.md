@@ -39,7 +39,7 @@ directly from your PC).
   existing program word is unchanged (cleanest: no re-encoding, two gates of decode). The host port's address and
   the PC are 6 bits. All 88 existing tests (every held-out program) pass unchanged, plus `test_imem_64_words` (code
   at 32-63, the wrap from 63 to 0, the model clock for clock): 89/89. Local area 9173 -> 12553 cells, 1437 -> 2207
-  flip-flops. New freeze = the R098 commit (hash recorded in the journal and D1's README). One gds_explore build of
+  flip-flops. New freeze = `c09d6df` (journal and D1's README). One gds_explore build of
   explore/pio (with the R097 GL subset) was started after the push; the next step records area and slack, and stops
   to tell you if either slack is negative. V1 continues on D1 only.*
 

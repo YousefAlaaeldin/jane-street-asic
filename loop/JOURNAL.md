@@ -34,8 +34,8 @@ cleared, the program-memory question answered), INBOX moved to Addressed with th
 **Measured:** explore/pio 88/88 -> 89/89 (every earlier test unchanged); `src/` 3/3. Local synthesis: 9173 -> 12553
 cells (+3380), 1437 -> 2207 flip-flops (+770: 32 x 24 memory bits and two address bits). Real area and slack: from
 the gds_explore build started after the push (with gl_test, running the R097 subset).
-**Result:** worked as predicted (+3380 against about 3300). New ISA freeze: this commit; its hash is recorded by
-the follow-up commit. Held-out credit carries over (every held-out program re-passed on this RTL).
+**Result:** worked as predicted (+3380 against about 3300). New ISA freeze: **`c09d6df`** (the R098 commit; recorded
+by R098's follow-up commit). The build: gds_explore run 50164838288 (explore/pio, gl_test=true), started after the push. Held-out credit carries over (every held-out program re-passed on this RTL).
 **Lesson:** none new (the binary-compatible encoding made "every test unchanged" a real check of the RTL change).
 **Inbox:** Yousef's 2026-12-18 item answered and moved to Addressed.
 **Next:** read the explore/pio build (area, slack, GL subset); then V1 on D1 (random differential test).

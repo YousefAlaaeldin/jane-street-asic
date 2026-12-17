@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 31 days left |
-| Working on | **D1 is the Converge design (Yousef, 2026-12-18); D2 parked.** **R098:** D1's program memory is now 64 words (a new ISA freeze; every test and held-out program re-passes unchanged; local cells 9173 -> 12553). Next: its real build (gds_explore with the R097 GL subset), then V1 on D1 only, and the full CAN receiver on D1 (now in scope with 64 words). |
+| Working on | **D1 is the Converge design (Yousef, 2026-12-18); D2 parked.** **R098:** D1's program memory is now 64 words (new ISA freeze `c09d6df`; every test and held-out program re-passes unchanged; local cells 9173 -> 12553). Next: its real build (gds_explore with the R097 GL subset), then V1 on D1 only, and the full CAN receiver on D1 (now in scope with 64 words). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9c2ab6f = R087): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 88/88, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
@@ -21,8 +21,8 @@
 - R093 (review): B6 closed (done when met, 4 of 5 steps); B7 receive rate ceiling chosen and written; FUNDAMENTALS' open question updated.
 
 ## Next up
-1. **Read the explore/pio build** started in R098 (`gh run list --workflow gds_explore.yaml`, `python
-   loop/ci_metrics.py <id>`): real cells, utilisation, setup and hold slack of the 64-word D1, and the GL subset
+1. **Read the explore/pio build** started in R098 (gds_explore run 50164838288 at `c09d6df`; `python
+   loop/ci_metrics.py 50164838288`): real cells, utilisation, setup and hold slack of the 64-word D1, and the GL subset
    (14 tests). Negative slack: stop and tell Yousef (his rule), do not trim the memory.
 2. **V1 on D1 only:** the random-program differential test (RTL against the model). Then the full CAN receiver on
    D1 (destuff, resync and ACK; about 40-45 words, plus the third counter question: with 64 words, can a second

@@ -6,10 +6,9 @@ tt_um_yousefalaaeldin_protoemu`. Gate level (R097): the GL job (`gds_explore -f 
 `GL_TESTS` from `test/Makefile`, 14 fast model-exact tests, one per program class (`make GL_SUBSET=yes` runs the
 same subset at RTL, about 8 s).
 
-**ISA frozen at the R098 commit (64-word program memory; its hash is recorded in the R098 journal entry and here by
-the follow-up commit).** The first freeze was `e1c89ef` (R014); every held-out program written under it re-passes
+**ISA frozen at `c09d6df` (R098, 64-word program memory).** The first freeze was `e1c89ef` (R014); every held-out program written under it re-passes
 unchanged on the 64-word RTL (R098), so its credit carries over. From R098 on, held-out protocols count only while
-`git diff <R098 freeze> -- explore/pio/src` is empty (`loop/GUARDRAILS.md` rule 6). D1 is the Converge design
+`git diff c09d6df -- explore/pio/src` is empty (`loop/GUARDRAILS.md` rule 6). D1 is the Converge design
 (Yousef, 2026-12-18).
 
 ## Pins
