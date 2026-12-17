@@ -3482,3 +3482,141 @@ async def test_startup_idle_levels_b4(dut):
         if faults:
             bad[name] = faults[:3]
     assert not bad, f"start-up pulses: {bad}"
+
+
+# ---- R077 (B4): held-out I2S controller, Philips format (ISA frozen at e1c89ef; no RTL change) ----
+# SCK on uio pin 0 and WS on pin 1 (both side-set, so they move in the instruction that shifts data), SD on pin 2
+# (OUT). One TX word per stereo frame: (left << 16) | right, sent MSB first.
+from bench.protocols.i2s import I2sReceiver
+
+I2S_CFG = dict(base=0, count=3, out_base=2, out_count=1, shift_right=False, side_base=0, side_count=2)
+
+
+def i2s_program(h: int = 20, left_justified: bool = False):
+    """I2S controller, 14 instructions. Every bit clock is 2h clocks: SD changes as SCK falls (an OUT with side-set
+    SCK 0), SCK rises h clocks later. WS (side-set bit 1) changes with the LSB of the word before the one it selects,
+    so the MSB of each word comes one bit clock after the WS change (Philips). The loop over a word's first 15 bits is
+    two instructions; each word's LSB is its own pair, with WS changed; the frame's last high phase is PULL, SET X
+    [h-3] and JMP, so the next word arrives inside a bit clock and a host that keeps the TX FIFO from running dry gives
+    a stream with every bit clock exactly 2h. PULL comes after the rise that samples the frame's last bit, so when a
+    stream ends the last frame is complete; a late host stalls PULL with SCK high, a glitch the receiver rejects. Start:
+    one bit clock with WS 1, then the right word's LSB slot with WS 0 (the first frame is pulled there), so the first frame's
+    left MSB is preceded by a WS change like every other. Negative variant: left_justified (WS changes with the MSB)."""
+    assert 3 <= h <= 256
+    L, R = 4, 8
+    ws_l, ws_r = (0b00, 0b10) if left_justified else (0b10, 0b00)    # WS during each word's LSB slot
+    return [
+        set_(PINS, 0, side=0b10),                         # 0: SD 0, WS 1, SCK 0: values first (L25)
+        set_(PINDIRS, 0b111, side=0b10),                  # 1: then drive all three
+        set_(X, 0, side=0b10),                            # 2: one lead bit clock with WS 1
+        jmp(R, side=0b10),                                # 3
+        out(PINS, 1, delay=h - 1, side=0b00),             # 4 L: left bits 15..1, WS 0
+        jmp(L, X_DEC, delay=h - 1, side=0b01),            # 5
+        out(PINS, 1, delay=h - 1, side=ws_l),             # 6: left LSB; WS 1 (the right word is next)
+        set_(X, 14, delay=h - 1, side=ws_l | 1),          # 7
+        out(PINS, 1, delay=h - 1, side=0b10),             # 8 R: right bits 15..1, WS 1
+        jmp(R, X_DEC, delay=h - 1, side=0b11),            # 9
+        out(PINS, 1, delay=h - 1, side=ws_r),             # 10: right LSB; WS 0 (the next left word)
+        pull(side=ws_r | 1),                              # 11: SCK up (the LSB is sampled), then the next frame
+        set_(X, 14, delay=h - 3, side=ws_r | 1),          # 12: high = 1 + (h - 2) + 1 = h
+        jmp(L, side=ws_r | 1),                            # 13
+    ]
+
+
+def i2s_word(left, right):
+    return ((left & 0xFFFF) << 16) | (right & 0xFFFF)
+
+
+I2S_TEST_FRAMES = [(0x0000, 0xFFFF), (0x8000, 0x0001), (0x7FFF, 0x8001), (0x1234, 0xFEDC), (0x8003, 0x4006)] + \
+    [((i * 0x9E37 + 0x51) & 0xFFFF, (i * 0x7F4A + 0x1C3) & 0xFFFF) for i in range(15)]
+
+
+async def i2s_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
+    """Streams `frames` one TX word each, topping up the TX FIFO whenever it has room (L26: up to `batch` words per
+    WRITE_FIFO frame, 4 preloaded before the start), while the bench receiver checks the wire. Returns (receiver,
+    error or None)."""
+    host = await reset(dut)
+    bit = lambda n: (lambda: (int(dut.uio_out.value) >> n) & 1 if (int(dut.uio_oe.value) >> n) & 1 else 0)
+    rcv = I2sReceiver(dut.clk, bit(0), bit(1), bit(2), **rcv_kw)
+
+    async def guarded():
+        try:
+            await rcv.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(guarded())
+    words = [i2s_word(lft, rgt) for lft, rgt in frames]
+    await load(host, program or i2s_program(h), fifo=words[:4], **I2S_CFG)
+    words = words[4:]
+    await start(host)
+    while words and not task.done():
+        st = await status(host)
+        room = 4 - ((st >> 2) & 7)
+        if room:
+            n = min(room, batch, len(words))
+            await host.transfer(pa.write_fifo(*words[:n]))
+            words = words[n:]
+    for _ in range(400):
+        if len(rcv.frames) >= len(frames) or task.done():
+            break
+        await ClockCycles(dut.clk, 100)
+    await ClockCycles(dut.clk, 4 * h)
+    rcv.stop()
+    err = await task
+    return rcv, err
+
+
+@cocotb.test()
+async def test_i2s_heldout(dut):
+    """Held-out protocol I2S from a program alone, judged by the bench receiver: 20 stereo frames (extremes, sign bits,
+    non-palindromic words, arithmetic sequences) streamed by the host at 40 clocks per bit clock (1.5 MHz, 46.9 kHz
+    16-bit stereo), every bit clock period exactly 40 (the receiver allows 0 clocks of jitter), no wire errors."""
+    rcv, err = await i2s_session(dut, I2S_TEST_FRAMES)
+    assert err is None, err
+    assert rcv.frames == I2S_TEST_FRAMES, [(hex(a), hex(b)) for a, b in rcv.frames]
+    assert rcv.period == 40, rcv.period
+
+
+@cocotb.test()
+async def test_i2s_heldout_exact(dut):
+    """The pins equal the reference model clock for clock for 3 preloaded frames, and the hand count holds: after the
+    start, every SCK phase is exactly 20 clocks (the first low phase is the start's), 3 x 32 + 2 rises, and WS changes
+    only in clocks where SCK falls."""
+    host = await reset(dut)
+    words = [i2s_word(*f) for f in I2S_TEST_FRAMES[:3]]
+    tr = await run_and_compare(dut, host, i2s_program(20), 98 * 40 + 100, fifo=words, **I2S_CFG)
+    sck = widths(tr, 0)
+    assert all(n == 20 for v, n in sck[1:-1]), sck[:6]
+    assert sum(1 for v, n in sck if v == 1) == 98, len(sck)
+    for i in range(1, len(tr)):
+        if (tr[i][0] ^ tr[i - 1][0]) & 0b10:
+            assert (tr[i - 1][0] & 1) and not (tr[i][0] & 1), f"WS changed at clock {i} without SCK falling"
+
+
+@cocotb.test()
+async def test_i2s_heldout_negative(dut):
+    """Checks seen to fail (L7): a left-justified variant (WS changes with the MSB) raises nothing on the wire but
+    decodes every word wrong; and a host that cannot keep up (the TX FIFO runs dry) stalls PULL with SCK high, which the
+    receiver rejects as a stalled stream (h = 3: 384 clocks per frame against the host's
+    one word per frame plus a status poll, about 408)."""
+    rcv, err = await i2s_session(dut, I2S_TEST_FRAMES[:6], program=i2s_program(20, left_justified=True))
+    assert err is None and rcv.frames and rcv.frames != I2S_TEST_FRAMES[:len(rcv.frames)], (err, rcv.frames)
+    rcv, err = await i2s_session(dut, I2S_TEST_FRAMES, h=3)
+    assert err and "stream stalled" in err, err
+
+
+@cocotb.test()
+async def test_i2s_heldout_host_rate(dut):
+    """The fastest gap-free stream is set by the host port (L26), not the program (which runs at h = 3), measured in
+    R077 over 40 frames: with one word per WRITE_FIFO frame and a status poll before each, h = 6 (384 clocks per frame,
+    5 MHz bit clock, 156 kHz 16-bit stereo) streams with no gap and h = 5 (320) stalls; with up to 4 words per frame,
+    h = 5 streams and h = 4 (256 clocks: exactly the port's one 32-bit word per 256 clocks, before any poll) stalls.
+    Each limit is seen to bite (L7)."""
+    frames = I2S_TEST_FRAMES * 2
+    for batch, ok_h, bad_h in ((1, 6, 5), (4, 5, 4)):
+        rcv, err = await i2s_session(dut, frames, h=ok_h, batch=batch)
+        assert err is None and rcv.frames == frames, (batch, ok_h, err)
+        rcv, err = await i2s_session(dut, frames, h=bad_h, batch=batch)
+        assert err and "stream stalled" in err, (batch, bad_h, err)

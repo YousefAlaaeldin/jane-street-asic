@@ -355,6 +355,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   overflow). Hypothesis for I2S: both designs stream 16-bit stereo with every bit clock period exact at 48 kHz-ish
   rates chip-handled; the host port (L26) stops D2 at about twice D1's slowest gap-free bit clock (two 16-bit
   words per frame against one).
+- **Progress:** step 9 (R077): I2S controller on D1, 14 instructions, chip-handled (held-out D1 10 -> 11). Paper
+  count 14, the same; the first RTL run found the PULL in the wrong phase (in the last bit's low phase, a stream
+  that ends never clocks its last LSB), which the model showed at once (L21 skipped, then applied). The host port
+  binds as predicted: gap-free down to h = 5 batched (h = 4, 256 clocks per word, stalls), h = 6 unbatched.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

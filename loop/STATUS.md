@@ -1,18 +1,19 @@
 # Status
 
-*Updated by run R076 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R077 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B4 held-out breadth, second round** (extended in R076 by 3 steps for a third model, 8 of 11 used): one new held-out model per review, tried on both frozen designs with no RTL change. CAN 2.0A transmit passes on both (R067, R068); **MDIO** (clause 22 station, model R072) passes on both, chip-handled (D1 R073, 26 instructions; D2 R074, 32 of 32). CAN receive measured (R071) but not a benchmark role (R072). Third model, **I2S** controller (R076): the first stream with no idle state; next on D1 (R077), then D2 (R079). |
+| Working on | **B4 held-out breadth, second round** (extended in R076 by 3 steps for a third model, 9 of 11 used): one new held-out model per review, tried on both frozen designs with no RTL change. CAN 2.0A transmit passes on both (R067, R068); **MDIO** (clause 22 station, model R072) passes on both, chip-handled (D1 R073, 26 instructions; D2 R074, 32 of 32). CAN receive measured (R071) but not a benchmark role (R072). Third model, **I2S** controller (R076): the first stream with no idle state; passes on D1 (R077, 14 instructions, every bit clock exact; the host port sets its fastest gap-free rate); D2 next (R079). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 61/61 |
-| Flexibility score | **D1: 10 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073); **D2: 10 = 8 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
+| Flexibility score | **D1: 11 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073, I2S controller R077); **D2: 10 = 8 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R077 (work, B4): I2S controller on D1, 14 instructions, every bit clock exactly 2h; gap-free down to 10 clocks per bit clock with batched host writes (12 unbatched; the port binds, the program runs at 6); explore/pio 80/80, no RTL change.
 - R076 (review): B4 extended by 3 steps for I2S (`bench/protocols/i2s.py`: every bit clock period must equal the first; 3 self-tests, 4 mutations); L18 and L25 gain evidence; R075's mutation claim now holds on D1 too; FUNDAMENTALS reviewed.
 - R075 (work, B4 spare): start-up check (L25) of CAN and MDIO on both designs: TX recessive and MDC low from the first driven clock; 4 of 4 pass, each seen to fail under a mutation; explore/pio 76/76, explore/pru 53/53.
 - R074 (work, B4): MDIO station on D2 from a program alone, chip-handled, 32 of 32 instructions: one bit loop shifts r1:r3 as a 32-bit register while it samples the line (a write reads itself back), read/write decided from what is left of the header word; 2 words each way per frame; read margin 20 clocks (D1 21); explore/pru 52/52, no RTL change.
@@ -22,13 +23,11 @@
 - R068-R070: CAN 2.0A transmit on D2 (32 of 32, stuffing on the chip), the end-of-CRC stuff bit exact on both, CAN receive counted on paper.
 
 ## Next up
-1. **R077 (B4): I2S controller on D1**, paper count first (L18): 16-bit stereo from one 32-bit TX word per frame,
-   every bit clock period exact (the receiver locks to the first and allows 0 clocks of jitter), WS one bit clock
-   before each MSB. Then the slowest gap-free bit clock with the bench host streaming (L26: 8 clocks per bit clock
-   at best on D1, 16 on D2).
-2. **R078 review** (a multiple of 6): the open-drain check into the bench's `design_puller` (shared by the bench and
-   both designs' I2C, 1-Wire and PS/2 tests), output-delay options for 1-Wire, PS/2 and I2C, and program memory
-   evidence for the Converge choice. Then R079 I2S on D2, R080 spare.
+1. **R078 review** (a multiple of 6): the open-drain check into the bench's `design_puller` (shared by the bench and
+   both designs' I2C, 1-Wire and PS/2 tests; all three suites must run), output-delay options for 1-Wire, PS/2 and
+   I2C, and program memory evidence for the Converge choice.
+2. **R079 (B4): I2S controller on D2**, paper count first; two 16-bit TX words per frame (PULL takes 16 bits), so the
+   host port should stop it at about twice D1's gap-free bit clock. Then R080 spare.
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote

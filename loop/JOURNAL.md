@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R077 · 2026-12-17 20:39 · WORK · B4 held-out breadth (step 9 of 11: I2S controller on D1)
+**Hypothesis:** If SCK and WS ride on side-set (2 pins) and SD on OUT, an I2S controller is a 2-instruction loop per
+word plus an LSB pair with WS changed, about 14 instructions with one 32-bit TX word per stereo frame, and every bit
+clock is exactly 2h as long as the host keeps the FIFO from running dry; the host port, not the engine, sets the
+fastest gap-free rate (L26: 8 clocks per bit clock at best). Held-out D1 10 -> 11, no RTL change.
+**Did:** `explore/pio/test/test.py`: `i2s_program` (14 instructions), `i2s_word`, `i2s_session` (the bench
+`I2sReceiver` on the pins; 4 words preloaded, then topped up whenever the TX FIFO has room, up to `batch` words per
+WRITE_FIFO frame), and 4 tests: 20 frames streamed and judged with 0 clocks of jitter allowed; exact (pins = model
+for 3 frames, every SCK phase 20 clocks, 98 rises, WS changing only as SCK falls); negatives (left-justified variant
+decodes wrong with no wire error; a host that cannot keep up is rejected as a stalled stream); host rate. README
+rows, FUNDAMENTALS (table, count, the gap-free question), DIRECTIONS, STATUS.
+**Measured:** 14 instructions (paper count 14). First RTL run: 2 of 3 failed. I had skipped the model run (L21);
+the model then showed 97 rises for 98: PULL was in the last bit's low phase, so when the stream ends the last
+frame's LSB is never clocked. PULL moved to that bit's high phase (after the rise; h >= 3): 3/3. Host rate, swept
+h = 3-8 over 40 frames: one word per WRITE_FIFO frame with a status poll, h = 6 (384 clocks per frame) passes and 5
+(320) stalls; up to 4 words per frame, h = 5 passes and 4 (256) stalls; the test asserts both pairs.
+explore/pio 76/76 -> 80/80 (267 s); `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty.
+**Result:** worked after one fix. Held-out D1 10 -> 11, all chip-handled. Fastest gap-free stream with the bench
+host: 10 clocks per bit clock (6 MHz, 187.5 kHz 16-bit stereo), above the port's 8 because of polls, and well above
+the program's own 6.
+**Lesson:** none new; L21 confirmed the hard way (the model would have shown the missing rise before the RTL run),
+and L26 measured on a protocol that cannot pause.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R078 review (a multiple of 6), then R079 I2S on D2.
+
+---
+
 ## R076 · 2026-12-17 20:33 · REVIEW · B4 held-out breadth (budget used up; third model: I2S)
 **Hypothesis:** If this review scores B4 against its exit criteria and, if it extends, writes the I2S model with
 self-tests that each fail under a matching mutation, B4's next work steps can run I2S on both designs, and the first
