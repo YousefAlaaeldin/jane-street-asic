@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R068 · 2026-12-17 17:50 · WORK · B4 held-out breadth (step 2 of 8: CAN 2.0A transmit on D2)
+**Hypothesis:** If D2 reads the last bit back from the bus (RX still shows it before the new bit is driven) instead
+of keeping it in a register or in the program counter, a two-level branch on (C, RX) decides "same" or "changed",
+and with one-clock pads every path can be made exactly 480 clocks; paper count 32 with the end-of-program wrap
+(31 -> 0) standing in for the jump back. Expected: fits exactly, held-out D2 8 -> 9 with no RTL change. DIRECTIONS
+predicted stuffing would be the model most likely to overflow D2's 32 words.
+**Did:** `explore/pru/test/test.py`: `can_program` (32 instructions), `can_words` (15 bits per word with a marker
+above, as D2's SWD program; a 0 word ends the frame), `CanCore` (model with RX fed back), `can_session` (streams
+words while the TX FIFO has room and drains ACK words meanwhile: C23 applied from the start), and D1's three tests
+(exact on ID 0x000 / 0xFF, whose 3 words and the 0 word fit the FIFO preloaded; 7 frames back to back; negatives).
+README rows, FUNDAMENTALS (table, held-out count, open question), DIRECTIONS, C24.
+**Measured:** explore/pru 44/44 -> 47/47 (229 s), passing on the first run; `src/` 3/3; `git diff 11653de --
+explore/pru/src` empty. Program 32 of 32 (paper count 32). Every bit exactly 480 clocks on the exact frame (stuff
+bits of both values, 3 word boundaries); pins equal the model clock for clock. Held-out D2 8 -> 9 (7 chip-handled
++ 2 host-assisted); D1 9 (all chip-handled).
+**Result:** worked; the overflow prediction was wrong. D2's program is 2 words longer than D1's (no delay field: the
+four branch leaves need two 1-clock pads, and every hold is its own DELAY) and leaves no room: anything more (a
+retransmit on a missing ACK, arbitration-loss detection) would not fit. D1 has 2 words spare.
+**Lesson:** candidate C24 (keep out of storage any state the line already shows: D1 used the program counter, D2
+the bus read-back).
+**Inbox:** none open (checked at the start of this step).
+**Next:** a small B4 step (the stuff-after-CRC case clock for clock on both designs), or wait for the R072 review's
+next model (MDIO).
+
+---
+
 ## R067 · 2026-12-17 17:22 · WORK · B4 held-out breadth (step 1 of 8: CAN 2.0A transmit on D1)
 **Hypothesis:** If D1 keeps the last bit's value in the program counter (two copies of the bit code) and Y counts
 the run, bit stuffing fits on the chip with the CRC on the host, in about 29-31 instructions (paper count), with

@@ -159,8 +159,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | SWD host (held-out, B2) | 29 (R047): ACK pushed, JMP PIN on its first bit; write data sent by the host after OK; 6 clocks per SWCLK cycle | 20 (R049) as a generic bit engine with every decision on the host (D1's split: about 33-36 on paper, over 32); 6 clocks per SWCLK cycle; 4-5 host round trips per transaction. D1 under the same split: 13, measured (R052) |
 | JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; 8 clocks per TCK cycle with 1 clock of margin (TDO read at the rise) | 14 (R051) as a bit engine with the host walking the TAP (the chip walking it: about 49 on paper); 9 clocks per TCK cycle; 6 round trips per 32-bit scan. D1 as the same bit engine: 8, measured (R052) |
 | DMX512 transmitter (held-out, B2) | 17 (R055): one bit per instruction, break by a loop; one word per slot | 20 (R056): 4 instructions per bit, break and mark after break as single DELAYs; chip-handled |
-| CAN 2.0A transmitter (held-out, B4) | 30 (R067): bit stuffing on the chip (the last bit is the program counter, Y counts the run), every bit exactly 480 clocks, ACK read back; CRC on the host | not yet (R068) |
-| Held-out protocols passed | 9 (all chip-handled) | 8 (6 chip-handled + 2 host-assisted) |
+| CAN 2.0A transmitter (held-out, B4) | 30 (R067): bit stuffing on the chip (the last bit is the program counter, Y counts the run), every bit exactly 480 clocks, ACK read back; CRC on the host | 32 of 32 (R068): stuffing on the chip with no register for the last bit (the bus is read before driving: RX still shows it); every bit exactly 480 clocks; CRC on the host |
+| Held-out protocols passed | 9 (all chip-handled) | 9 (7 chip-handled + 2 host-assisted) |
 | Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
@@ -185,7 +185,9 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
 - Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;
   B4's first new model (CAN 2.0A transmit, R066) tests whether a program can do it at all within 32 instructions:
   on D1 it fits in 30 with no assist (R067: the last bit's value is held in the program counter by two copies of
-  the bit code, so one counter suffices for the run) **[evidence: R067]**; D2 is next.
+  the bit code, so one counter suffices for the run) **[evidence: R067]**; on D2 in exactly 32 (R068: the last bit
+  is read back from the bus before the next is driven, so no register holds it) **[evidence: R068]**. Both keep the
+  state the line already shows out of storage. Still untested: a receiver that destuffs and recovers the clock.
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

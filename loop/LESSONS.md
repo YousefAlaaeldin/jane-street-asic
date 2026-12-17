@@ -190,6 +190,11 @@ depend on the host.*
   drain the RX FIFO while it waits.** "TX FIFO empty" comes when the last word is pulled, up to about 50 CAN bits
   before the frame ends; and a program that pushes one word per frame stalls at PUSH once 4 are unread, so a harness
   that reads only at the end hangs. Both hit the first CAN session (R067). *Evidence: R067. Confidence: medium.*
+- **C24. Keep out of storage any state the line already shows.** Both designs fit CAN bit stuffing only by not
+  storing the last bit: D1 holds it in the program counter (two copies of the bit code), D2 reads it back from the
+  bus before driving the next bit. Per-bit state that the pin itself carries (the last level, a release) can be read
+  back instead of kept in a register, at the cost of the synchroniser's latency. *Evidence: R067, R068. Confidence:
+  medium.*
 - Older ones: none open. (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

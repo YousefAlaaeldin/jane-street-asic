@@ -26,6 +26,7 @@ from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller as _bench_design_puller
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.dmx import DmxMonitor
+from bench.protocols.can import CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
 from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
@@ -2138,3 +2139,203 @@ async def test_open_drain_check_catches_high_drive(dut):
     await ClockCycles(dut.clk, 2)
     err = await task
     assert err and "driven high" in err, err
+
+
+# ---- R068 (B4): held-out CAN 2.0A transmitter (ISA frozen at 11653de; no RTL change) ----
+# TX on uio pin 0, RX (the bus) on uio pin 1; 125 kbit/s = 480 clocks per bit. The host computes the CRC (allowed by
+# the counting rule); the program does the bit stuffing, the bit timing, the ACK read-back and the frame spacing.
+
+CAN_CPB = 480
+TX, RX = 0, 1
+
+
+def can_program(stuffing: bool = True, gap: int = 5508):
+    """CAN 2.0A transmitter, 32 of 32 instructions (it ends by wrapping from 31 to 0, which re-sets the idle pin).
+    No register holds the last bit: before driving a bit the program reads the bus (RX), which still shows the last
+    one, and a two-level branch on (C = the new bit, RX) picks "same" or "changed"; r3 counts the run (DJNZ falls
+    into a stuff bit on the 5th equal bit, after it is driven, so a stuff bit after the last CRC bit needs no special
+    case). All four branch leaves reach their bit's PIN 3 clocks after DEC (two 1-clock pads), every bit's tail is
+    D + 3 clocks and every head A + 5, so every bit, stuff bits and word boundaries included, is exactly 480 clocks.
+    TX word (16 bits): data bits LSB first with a 1 marker above the last (up to 15 bits); a 0 word ends the frame.
+    After the frame: CRC delimiter, the pins read in the middle of the ACK slot and pushed (bit 1 = RX: 0 means
+    ACKed), then recessive through EOF and 3 bits of intermission (`gap` makes the next SOF come exactly then).
+    Negative variants: stuffing=False (never stuffs), gap=gap-480 (the next SOF one bit early)."""
+    D, A = 468, 4
+    return [
+        pin_set(TX, SET),                      # 0: recessive first, then drive
+        pin_set(TX, SET, direction=True),      # 1
+        pull(1),                               # 2 WEND: the frame's first word or the next one
+        bra(26, ZERO, 1),                      # 3: a 0 word ends the frame
+        shift(1),                              # 4: C = first bit
+        bra(9),                                # 5: 4 clocks from 2 to 5 = DELAY A on the other path
+        shift(1),                              # 6 BIT: C = next bit, or the marker
+        bra(2, ZERO, 1),                       # 7: only the marker was left: next word
+        delay(A - 1),                          # 8
+        bra(12, CARRY),                        # 9 DEC: new bit 1?
+        bra_pin(21, RX, high=True),            # 10: 0 after 1: changed
+        bra(14),                               # 11: 0 after 0: same (3 clocks from DEC)
+        bra_pin(21, RX, high=False),           # 12: 1 after 0: changed
+        delay(0),                              # 13: 1 after 1: same (pad to 3 clocks)
+        pin_set(TX, EQ_C),                     # 14 SAME: the bit starts
+        djnz(3, 24) if stuffing else bra(24),  # 15: run not yet 5
+        delay(477),                            # 16: 2 + 478 = 480 after the 5th equal bit
+        pin_set(TX, NOT_C),                    # 17: stuff bit (the complement of the 5th)
+        ldi(3, 4),                             # 18: a new run of 1
+        delay(D - 1),                          # 19: tail 1 + 1 + D + 1 = D + 3, as SAME's
+        bra(6),                                # 20
+        delay(0),                              # 21 CHANGED: pad to 3 clocks from DEC
+        pin_set(TX, EQ_C),                     # 22: the bit starts
+        ldi(3, 4),                             # 23: a new run of 1
+        delay(D - 1),                          # 24 CONT: D
+        bra(6),                                # 25: head: 1 + 1 + A + 3 = A + 5; bit = D + 3 + A + 5 = 480
+        delay(4),                              # 26 TAIL: 1 + 1 + 1 + 1 + 5 = A + 5 from BIT: on the grid
+        pin_set(TX, SET),                      # 27: CRC delimiter
+        delay(718),                            # 28: 720 clocks: the middle of the ACK slot
+        pinw(6, R_PINS),                       # 29: r6 = pins (bit 1 = RX)
+        push(6),                               # 30
+        delay(gap),                            # 31: 720 + 1 + 1 + 5509 + 9 = 6240 = 13 bits to the next SOF; wraps to 0
+    ]
+
+
+def can_words(ident, data=(), rtr=False, dlc=None, crc_xor=0):
+    """The host side: SOF through CRC, unstuffed (the CRC computed by the host), 15 bits per word with a marker
+    above the last, then a 0 word."""
+    body = can_frame_bits(ident, data, rtr, dlc)
+    crc = can_crc15(body) ^ crc_xor
+    bits = body + [(crc >> (14 - k)) & 1 for k in range(15)]
+    words = []
+    for i in range(0, len(bits), 15):
+        chunk = bits[i:i + 15]
+        words.append(sum(b << k for k, b in enumerate(chunk)) | (1 << len(chunk)))
+    return words + [0]
+
+
+def can_tx(dut):
+    """TX as the transceiver sees it: undriven reads recessive (the TXD input's pull-up)."""
+    return lambda: (int(dut.uio_out.value) & 1) if int(dut.uio_oe.value) & 1 else 1
+
+
+class CanCore(pa.Core):
+    """The reference model with the bus fed back: RX = TX, seen 3 clocks after the clock that drove it (the
+    receiver's ACK changes only the pushed word, not the pins)."""
+
+    def __init__(self, program, fifo=()):
+        self.hist = []
+        super().__init__(program, fifo=fifo, pins_in=self._rx)
+
+    def _rx(self, t):
+        if t < 3 or t - 3 >= len(self.hist):
+            return 0b10
+        out_, oe = self.hist[t - 3]
+        return ((out_ & 1) if oe & 1 else 1) << 1
+
+    def step(self):
+        super().step()
+        self.hist.append((self.pins_out, self.pins_oe))
+
+
+async def can_session(dut, frames, program=None, receiver_ack=True, settle_bits=12):
+    """Send `frames` ((ident, data, kwargs) each) through the program, writing TX words while the FIFO has room and
+    collecting the ACK words meanwhile (a full RX FIFO would stall PUSH, C23); done when every frame's ACK word is in.
+    Returns (receiver, ACK words)."""
+    host = await reset(dut)
+    rcv = CanReceiver(dut.clk, can_tx(dut), in_bit(dut, "uio_in", 1), cpb=CAN_CPB, ack=receiver_ack)
+    task = cocotb.start_soon(rcv.run())
+    await load(host, program or can_program())
+    await ClockCycles(dut.clk, 12 * CAN_CPB)
+    await start(host)
+    acks = []
+    words = [w for ident, data, kw in frames for w in can_words(ident, data, **kw)]
+    for w in words:
+        while (st := await status(host)) & 0x01:      # TX FIFO full
+            if st & 0x20:
+                acks += await read_words(host, 1)
+            await ClockCycles(dut.clk, 200)
+        await host.transfer(pa.write_fifo(w))
+    for _ in range(2000):
+        if len(acks) == len(frames):
+            break
+        if (await status(host)) & 0x20:
+            acks += await read_words(host, 1)
+        await ClockCycles(dut.clk, 200)
+    assert len(acks) == len(frames), f"{len(acks)} ACK words for {len(frames)} frames"
+    await ClockCycles(dut.clk, settle_bits * CAN_CPB)
+    rcv.stop()
+    await task
+    return rcv, acks
+
+
+@cocotb.test()
+async def test_can_heldout_exact(dut):
+    """The program's pins equal the reference model clock for clock for one frame with stuffing (ID 0x000, data 0xFF:
+    stuff bits of both values, 3 data words and the 0 word, preloaded), and the bus equals the frame's wire bits from the bench encoder,
+    every bit exactly 480 clocks, the receiver's ACK included. The program pushes the pins with RX = 0."""
+    host = await reset(dut)
+    rcv = CanReceiver(dut.clk, can_tx(dut), in_bit(dut, "uio_in", 1), cpb=CAN_CPB)
+    task = cocotb.start_soon(rcv.run())
+    await ClockCycles(dut.clk, 12 * CAN_CPB)
+    words = can_words(0x000, [0xFF])
+    assert len(words) <= 4                         # preloaded: the whole frame fits the TX FIFO
+    wire = can_wire_bits(0x000, [0xFF])
+    core = CanCore(can_program(), fifo=words)
+    tr = await run_and_compare(dut, host, can_program(), (len(wire) + 4) * CAN_CPB, fifo=words, core=core)
+    assert len(tr) >= (len(wire) + 3) * CAN_CPB
+    await ClockCycles(dut.clk, 6 * CAN_CPB)
+    rcv.stop()
+    await task
+    assert rcv.frames() == [(0x000, 0, 1, [0xFF])] and rcv.acked == [True]
+    wire[-9] = 0                                   # the ACK slot, driven by the receiver
+    want = []
+    for b in wire:
+        if want and want[-1][0] == b:
+            want[-1][1] += CAN_CPB
+        else:
+            want.append([b, CAN_CPB])
+    runs = []
+    for v in rcv.samples:
+        if runs and runs[-1][0] == v:
+            runs[-1][1] += 1
+        else:
+            runs.append([v, 1])
+    sof = next(i for i, r in enumerate(runs) if r[0] == 0)
+    assert all(r[0] == 1 for r in runs[:sof]), "the bus was dominant before SOF"
+    assert runs[sof:sof + len(want) - 1] == want[:-1], (runs[sof:sof + 8], want[:8])
+    assert runs[-1][0] == 1 and runs[-1][1] >= want[-1][1]
+    ack = await read_words(host, 1)
+    assert (ack[0] >> RX) & 1 == 0, ack            # RX dominant in the middle of the ACK slot
+
+
+@cocotb.test()
+async def test_can_heldout(dut):
+    """Held-out protocol CAN 2.0A from a program alone, judged by the bench receiver (D1's frames, R067): DLC 0 to 8,
+    all-0 and all-1 data, a remote frame, ID 0x009 (a stuff bit after the last CRC bit), back to back; every frame is
+    ACKed by the receiver and the program reports each ACK (RX = 0 in the pushed pins)."""
+    frames = [(0x123, [0xDE, 0xAD], {}), (0x7FF, [], {}), (0x000, [0x00] * 8, {}), (0x555, [0xFF] * 8, {}),
+              (0x009, [], {}), (0x2AA, [0x01, 0x80, 0x7E, 0x3C, 0x5A], {}), (0x456, [], dict(rtr=True, dlc=4))]
+    rcv, acks = await can_session(dut, frames)
+    want = [(i, int(kw.get("rtr", False)), kw.get("dlc", len(d)), d) for i, d, kw in frames]
+    assert rcv.frames() == want, rcv.frames()
+    assert rcv.acked == [True] * len(frames)
+    assert [(a >> RX) & 1 for a in acks] == [0] * len(frames), [hex(a) for a in acks]
+
+
+@cocotb.test()
+async def test_can_heldout_negative(dut):
+    """Checks seen to fail (L7), as on D1: a never-stuffing variant ("stuff bit missing"); the next SOF one bit early
+    (caught in the 3rd intermission bit); a wrong host CRC is rejected and not ACKed, and the program reports RX
+    recessive in the ACK slot; a receiver with ACK off shows the same."""
+    for prog, frames, reason in (
+            (can_program(stuffing=False), [(0x000, [0x00], {})], "stuff bit missing"),
+            (can_program(gap=5508 - 480), [(0x123, [0x42], {}), (0x124, [0x43], {})], "intermission bit")):
+        rcv, _ = await can_session(dut, frames, program=prog)
+        try:
+            rcv.frames()
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        assert err and reason in err, f"expected '{reason}', got {err}"
+    rcv, acks = await can_session(dut, [(0x321, [0x11, 0x22], dict(crc_xor=0x0100))])
+    assert rcv.errors and "CRC does not match" in rcv.errors[0], rcv.errors
+    assert [(a >> RX) & 1 for a in acks] == [1], [hex(a) for a in acks]
+    rcv, acks = await can_session(dut, [(0x321, [0x11, 0x22], {})], receiver_ack=False)
+    assert rcv.frames() == [(0x321, 0, 2, [0x11, 0x22])] and [(a >> RX) & 1 for a in acks] == [1], (rcv.frames(), acks)

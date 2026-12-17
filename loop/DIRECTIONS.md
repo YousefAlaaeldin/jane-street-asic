@@ -299,6 +299,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   used: 0 of 8 (models come from reviews). Next: R067 CAN on D1 (paper count first), R068 CAN on D2.*
 - **Progress:** step 1 (R067): CAN 2.0A transmit on D1, 30 instructions, chip-handled with bit stuffing on the chip
   and every bit exactly 480 clocks (held-out D1 8 -> 9). Paper count before writing: 29-31; came out at 30.
+- **Progress:** step 2 (R068): CAN 2.0A transmit on D2, 32 of 32 instructions, chip-handled, every bit exactly 480
+  clocks (held-out D2 8 -> 9: 7 chip-handled + 2 host-assisted). The hypothesis that stuffing would overflow D2's 32
+  words is refuted: reading the last bit back from the bus instead of storing it made it fit exactly. CAN is done on
+  both designs; the spare step for it is unused. Next model (MDIO) comes from the R072 review.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test
