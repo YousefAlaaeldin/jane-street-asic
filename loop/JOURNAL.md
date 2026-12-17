@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R067 · 2026-12-17 17:22 · WORK · B4 held-out breadth (step 1 of 8: CAN 2.0A transmit on D1)
+**Hypothesis:** If D1 keeps the last bit's value in the program counter (two copies of the bit code) and Y counts
+the run, bit stuffing fits on the chip with the CRC on the host, in about 29-31 instructions (paper count), with
+every bit exact at 480 clocks under CLKDIV = 16 (30 ticks per bit), and the bench receiver accepts and ACKs every
+frame; held-out D1 8 -> 9 with no RTL change.
+**Did:** `explore/pio/test/test.py`: `can_program` (30 instructions), `can_words` (host side: CRC-15 and SOF..CRC
+packed 26 bits per word with a count and a last-word flag; a frame is at most 4 words, so it fits the TX FIFO),
+`CanEngine` (the reference model with RX fed back from TX), `can_session`, and 3 tests: exact (pins equal the model
+clock for clock; the bus equals the bench encoder's wire bits, every run a whole number of 480-clock bits, ACK pushed),
+7 frames back to back (DLC 0-8, all-0 and all-1 data, a remote frame, ID 0x009 with the stuff bit after the last CRC
+bit), negatives (a never-stuffing variant caught as "stuff bit missing"; the next SOF one bit early caught in the 3rd
+intermission bit; a wrong host CRC rejected, not ACKed, and reported by the program as no ACK; a receiver with ACK
+off reported as no ACK). README program row and measurement row; FUNDAMENTALS table and open question; DIRECTIONS.
+The timing is solved on paper first: every edge-to-edge path is 30 ticks (stuff paths carry a 6-tick hold where the
+normal path spends it on the word counter; a 4-tick PAD matches the word-refill path; a 3-tick NOP puts the CRC
+delimiter on the grid; 84 ticks of gap make the next SOF come exactly after 3 intermission bits).
+**Measured:** explore/pio 65/65 -> 68/68 (254 s); `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty. Program
+30 of 32 instructions (paper count 29-31). Every bit exactly 480 clocks on the exact frame (two words, stuff bits of
+both values). Held-out D1 8 -> 9, all chip-handled.
+**Result:** worked. Two harness faults on the way, none in the program: the session waited for "TX FIFO empty" as
+the end of a frame (it comes when the last word is pulled, up to about 50 bits early), and read the ACK words only
+at the end, so the 4-deep RX FIFO filled and PUSH stalled the program after 4 frames (the first run hung for 14
+minutes before I killed it). Fixed by waiting for one ACK word per frame and draining the RX FIFO while waiting.
+**Lesson:** candidate C23 (take "done" from the program's result word and drain the RX FIFO while waiting). Design
+point for FUNDAMENTALS: holding a bit of state in the program counter (two copies of the code) frees a counter; it
+is what lets bit stuffing fit with one counter.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R068 (B4): CAN transmit on D2, paper count first; D2's 32 words were already full for NEC IR and PS/2.
+
+---
+
 ## R066 · 2026-12-17 17:14 · REVIEW · B4 held-out breadth, second round (model 1: CAN 2.0A transmit)
 **Hypothesis:** If this review writes the CAN 2.0A transmit model with self-tests that each fail under a matching
 mutation, B4's first two work steps can run CAN on D1 and D2 with a model that is known to catch a wrong
