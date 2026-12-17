@@ -27,7 +27,7 @@ Directions must not add hardware aimed at one of these by name; they should come
 | WS2812 / NeoPixel | pulse-width encoding with tight timing, no clock | `ws2812.Ws2812Chain` (partner: `ws2812.Ws2812Driver`), done |
 | PS/2 (host: the design reads a keyboard) | the device drives the clock in both directions, open-drain, odd parity, inhibit and request-to-send | `ps2.Ps2Device` (partner: `ps2.Ps2Host`), done |
 | NEC infrared | pulse-distance coding with long gaps | `nec.NecReceiver` (partner: `nec.NecSender`), done |
-| DMX512 | UART at 250 kbaud plus a long break and mark-after-break | to do |
+| DMX512 (transmitter: the design is a lighting controller) | UART 8N2 at 250 kbaud with +-2 % on every edge, a break of at least 88 us and a mark after break of at least 8 us, packets of up to 513 slots | `dmx.DmxMonitor` (partner: `dmx.DmxSender`), done (R054) |
 | SWD (host: the design is a debug probe) | one bidirectional pin with turnarounds, a three-way ACK (OK, WAIT and retry, sticky FAULT), 33-bit data phases with parity | `swd.SwdTarget` on `swd.SwdLine` (partner: `swd.SwdHost`), done (R042) |
 | JTAG (host: the design is a JTAG probe) | 4-wire, a 16-state TAP driven by TMS, TMS = 1 on a scan's last bit, TDO read before the next rise, registers of different lengths (IR 4, DR 1 or 32) | `jtag.JtagTarget` (partner: `jtag.JtagHost`), done (R048) |
 | Manchester-coded serial (IEEE 802.3 convention) | clock recovery from an edge in every bit | `manchester.ManchesterSink` (design transmits) and `manchester.ManchesterSource` (design receives), done |

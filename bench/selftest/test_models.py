@@ -19,6 +19,7 @@ from bench.protocols.nec import NecReceiver, NecSender
 from bench.protocols.ps2 import Ps2Device, Ps2Host, odd_parity
 from bench.protocols.manchester import ManchesterSink, ManchesterSource
 from bench.protocols.swd import SwdHost, SwdLine, SwdTarget, OK, WAIT, FAULT, parity as swd_parity
+from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 
 
@@ -1275,3 +1276,103 @@ async def test_jtag_rejects_bad_hosts(dut):
 
     _, err = await swd_session(tgt, script())
     assert err is None and tgt.log == [("ir", 0b0101)], (err, tgt.log)
+
+
+# ---- DMX512 (R054 review: held-out model) ----
+
+async def dmx_record(dut, coro_fn, cpb=240, **mon_kw):
+    """Sender on drive[4], monitor on sense[4]; runs coro_fn(sender), then 3000 clocks of mark; returns the monitor."""
+    mon = DmxMonitor(dut.clk, out_bit(dut, "sense", 4), **mon_kw)
+    snd = DmxSender(dut.clk, in_bit(dut, "drive", 4), cpb=cpb)
+    await ClockCycles(dut.clk, 3)
+    task = cocotb.start_soon(mon.run())
+    await coro_fn(snd)
+    await snd.idle(50)
+    mon.stop()
+    await task
+    return mon
+
+
+@cocotb.test()
+async def test_dmx_packets(dut):
+    """Two packets (start code 0x00 and 8 levels; start code 0xCC and 3 levels with 20 us between slots and a 200 us
+    break) decode exactly at 250 kbaud (240 clocks per bit at 60 clocks per us)."""
+    await start(dut)
+    a = [0x00, 0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0x7E, 0x3C]
+    b = [0xCC, 0x12, 0x34, 0x56]
+
+    async def go(snd):
+        await snd.idle(20)
+        await snd.send_packet(a)
+        await snd.idle(30)
+        await snd.send_packet(b, break_us=200, mtbs_us=20)
+
+    mon = await dmx_record(dut, go)
+    assert mon.packets() == [a, b], mon.packets()
+
+
+@cocotb.test()
+async def test_dmx_wire_timing(dut):
+    """Hand-checked wire: a 100 us break is 6000 clocks low, a 12 us mark after break 720 high, slot 0x00 is 9 bits low
+    (2160 clocks) and 2 stop bits high (480), then slot 0x01 is 1 low bit (240), 1 high (240), 7 low (1680), then
+    the stop bits and the trailing mark (480 + 50 us = 3480 high)."""
+    await start(dut)
+
+    async def go(snd):
+        await snd.idle(5)
+        await snd.send_packet([0x00, 0x01])
+
+    mon = await dmx_record(dut, go)
+    runs = []
+    for v in mon.samples:
+        if runs and runs[-1][0] == v:
+            runs[-1][1] += 1
+        else:
+            runs.append([v, 1])
+    assert [tuple(r) for r in runs[1:-1]] == [(0, 6000), (1, 720), (0, 2160), (1, 480), (0, 240), (1, 240),
+                                              (0, 1680)], runs
+    assert runs[-1] == [1, 3480], runs[-1]
+    assert mon.packets() == [[0x00, 0x01]]
+
+
+@cocotb.test()
+async def test_dmx_rate_tolerance(dut):
+    """Senders 1.5 % slow and fast decode; 3.5 % slow and fast are rejected as off the bit grid (the spec's +-2 %).
+    No slot has 9 low bits here: a slow 0x00 is rejected earlier, by the low-length check."""
+    await start(dut)
+    slots = [0x55, 0xFF, 0xA5, 0x0F]
+    for cpb, ok in ((240 * 1.015, True), (240 * 0.985, True), (240 * 1.035, False), (240 * 0.965, False)):
+        async def go(snd):
+            await snd.idle(5)
+            await snd.send_packet(slots)
+
+        mon = await dmx_record(dut, go, cpb=cpb)
+        try:
+            got, err = mon.packets(), None
+        except AssertionError as e:
+            got, err = None, str(e)
+        if ok:
+            assert err is None and got == [slots], (cpb, err, got)
+        else:
+            assert err and "bit grid" in err, (cpb, err, got)
+
+
+@cocotb.test()
+async def test_dmx_rejects_bad_senders(dut):
+    """Each broken transmitter is caught with the right reason (L7): an 80 us break, a 6 us mark after break, one stop
+    bit, and slots sent without any break."""
+    await start(dut)
+    cases = [(dict(break_us=80), "shorter than a break"), (dict(mab_us=6), "mark after break"),
+             (dict(stop_bits=1), "stop bits"), (dict(no_break=True), "before the first break")]
+    for kw, reason in cases:
+        async def go(snd):
+            await snd.idle(5)
+            await snd.send_packet([0x00, 0x00, 0x42], **kw)
+
+        mon = await dmx_record(dut, go)
+        try:
+            mon.packets()
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        assert err and reason in err, f"{kw}: expected '{reason}', got {err}"

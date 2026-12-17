@@ -102,3 +102,15 @@
   wrong instruction. Mutation checks (not committed): no shift on the Shift -> Exit1 edge fails 3 of 4 tests; TDO
   changed on rises instead of falls fails the wire test only; without the setup check the setup host passes.
   Review-run addition (GUARDRAILS rule 5).
+- 2026-12-17 (R054 review): added the eighth and last planned held-out model, `dmx.py`: DMX512 with the design as the
+  transmitter. `DmxMonitor` records the line once per clock and decodes it offline (`packets()`): break (>= 88 us
+  low), mark after break (>= 8 us), slots of UART 8N2 at 250 kbaud (start bit low at its middle, both stop bits
+  high, every edge inside a slot within 2 % of its distance from the start edge plus 2 clocks), at most 513 slots,
+  and the line high before the first break (the harness models the RS-485 idle bias). Errors are wire checks (L8): a
+  low between a slot's 9 low bits and a break, a short mark after break, a slot before any break, bad start or stop
+  bits, an edge off the bit grid, a slot cut off. Not checked: the 1 s upper limits. Self-tests (4): two packets
+  (different start codes, a 200 us break, 20 us between slots), a hand-checked wire (break 6000 clocks, mark 720,
+  slot 0x00 as 2160 low and 480 high, slot 0x01's runs), senders 1.5 % off decode and 3.5 % off are rejected as off
+  the grid, and broken senders caught with the right reason (80 us break, 6 us mark after break, one stop bit, no
+  break). Mutation checks (not committed): without the grid check the off-rate senders pass; without the
+  mark-after-break check the short mark passes. Review-run addition (GUARDRAILS rule 5).

@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R048 (2026-12-17).*
+*Last reviewed: R054 (2026-12-17).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -32,9 +32,13 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | SPI / I2C master | half period chosen by the program (>= 2) | edges must keep data stable across the sampling edge | clock stretching: unbounded, needs wait-on-pin |
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
-| DMX512 (held-out) | bit 240 (250 kbaud) | +-2 % | break >= 88 us = 5,280 |
+| DMX512 (held-out, model R054) | bit 240 (250 kbaud, 8N2 slots of 11 bits) | +-2 % on every edge of a slot | break >= 88 us = 5,280, mark after break >= 8 us = 480 |
 | SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin for the target's output delay **[evidence: R047, R053]** | WAIT retries, unbounded |
 | JTAG host (held-out, model R048) | TCK chosen by the host (model minimum: 2 clocks per phase); a scan's last bit carries TMS = 1 | TMS/TDI stable from the clock before TCK rises until `hold` after; TDO changes after TCK falls, read before the next rise (synchroniser: 3 clocks) | Run-Test/Idle, unbounded |
+
+Every fastest rate above was measured against bench targets with no output delay; reads at the synchroniser
+minimum have no margin for a real target's delay (R053: D1's JTAG read TDO exactly 3 clocks after TCK fell and failed
+with a target 1 clock slower). Quote rates with their margin **[evidence: R053; candidate C21]**.
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)

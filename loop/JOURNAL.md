@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R054 · 2026-12-17 05:11 · REVIEW · B2 held-out breadth campaign (after step 12)
+**Hypothesis:** If the review fixes how host-assisted passes are counted, sets B2's budget for the last model, and
+adds the DMX512 model, then the last two B2 steps finish the held-out list on both designs and the D1/D2 table
+compares like with like.
+**Did:** Read R049-R053. `LESSONS.md`: C20 merged into **L21** (share the host encoding between model check and RTL
+test; R049 failed without it, R051 passed with it); C16 and C21 stay candidates (C21 until the bench targets have an
+output-delay option). `FUNDAMENTALS.md`: DMX512 row from the model; a note that every fastest rate was measured with
+zero-delay targets (R053). `DIRECTIONS.md`: B2 R054 verdict, the counting rule (chip-handled vs host-assisted held-out
+passes), budget 13 -> 15, the output-delay option deferred to R060. Benchmark (review run, rule 5):
+`bench/protocols/dmx.py` (`DmxMonitor`, `DmxSender`), 4 self-tests, README and CHANGELOG. STATUS: both counts, a
+question on weighing host-assisted passes, next steps.
+**Measured:** bench self-tests 41/41 -> 45/45. The rate test failed on its first run: a 3.5 %-slow sender's 0x00
+slot was rejected by the low-length check (9 low bits too long), not by the grid check the test expected; both are
+right, so the off-rate test now uses slots without 9 low bits. Mutations (not committed): no grid check lets the
+off-rate senders pass; no mark-after-break check lets the 6 us mark pass. `src/` 3/3. gds runs of R046-R053 all
+still building at 05:08 (R046's started 04:11), so none recorded; the next session reads them.
+**Result:** B2 continues to R056. Raw held-out counts are 7 and 7, but D2's SWD and JTAG are host-assisted bit
+engines: D1 7 chip-handled, D2 5 + 2. Not stalled: R049-R053 added 3 held-out passes, L21's extension and C21.
+Paper estimate for DMX512: D1 about 12-15 words (UART 8N2 with CLKDIV 60 for 1 us ticks, the break and mark after
+break as SET with long delays, one host word per packet header and one per slot); D2 about 18-22 (D2's UART TX is
+14; the break needs delay loops).
+**Lesson:** L21 extended; none new.
+**Inbox:** none open.
+**Next:** R055: DMX512 transmitter on D1 (paper count first; model check against `DmxMonitor`, with the line high when
+undriven).
+
+---
+
 ## R053 · 2026-12-17 05:07 · WORK · B2 held-out breadth campaign (step 12 of 13, sample margins: D1 JTAG fix)
 **Hypothesis:** R050's JTAG program reads TDO exactly 3 clocks after TCK falls at every h (the OUT that drops TCK has
 delay 2), the synchroniser minimum with no margin; it passes only because `JtagTarget` changes TDO with no output

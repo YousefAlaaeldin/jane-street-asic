@@ -197,6 +197,20 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 11 (R052, the spare): D1 under D2's split, measured: SWD 13 words (D2 20), JTAG 8 (D2 14).
   Under the same split D1's programs are 0.57-0.65x D2's, the L17 ratio; the gap between designs is the split D2
   is forced into, not only the ISA.
+- **Progress:** step 12 (R053): sample-margin check with a target 1 clock slower; D1's JTAG program fixed (TDO read at
+  the rise, 26 words); D1's SWD rate quoted with its margin (6 clocks per cycle at zero margin, 8 with 1).
+- **R054 review:** continue. 12 of 13 steps used; held-out D1 7, D2 7 on the raw count. **Counting rule (from now
+  on):** a held-out pass is *chip-handled* when the program makes the protocol's decisions and timing on the chip
+  (the host supplies data and reads results, with parity/CRC allowed on the host, as before), and *host-assisted*
+  when the program is a generic bit engine and the host makes the protocol decisions (TAP walk, ACK handling). Both
+  count under GUARDRAILS rule 6 (new program, new model, no RTL change); STATUS shows both numbers: D1 7 chip-handled;
+  D2 5 chip-handled + 2 host-assisted (SWD, JTAG). How to weigh them in the Converge choice is Yousef's (STATUS
+  question). Cost of host assistance, from the program structure: one SWD read is 1-2 host round trips on D1's
+  chip-handled program and 4-5 on a bit engine; one 32-bit JTAG scan 1 against 6.
+  **Budget:** 13 -> 15 steps: DMX512 (model written in this review) needs one step per design (R055, R056); the
+  spare was used by R052. **Deferred to the next review (R060):** an output-delay option for `SwdTarget` and
+  `JtagTarget` and re-quoting the fastest rates with it (C21), because this review's time went to the DMX512 model,
+  which gates the last held-out protocol. B2 ends after R056 or on 2026-12-31.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

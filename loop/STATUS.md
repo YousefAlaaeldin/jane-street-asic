@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R053 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R054 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -8,21 +8,22 @@
 | Working on | **B2 held-out breadth campaign** (steps 1-11 of 13 done; R052 measured D1 under D2's bit-engine split: SWD 13, JTAG 8 words; JTAG host on D1 (27, R050) and D2 (14, bit engine, R051); Manchester receiver and transmitter on D1 and D2; SWD host on D1 (29 instructions, R047) and D2 (20, as a bit engine with the host deciding, R049)): every new held-out model on both frozen designs, no RTL change; Manchester first (model added in R036). B1 is done (R027-R035: UART RX, SPI slave, NEC IR and PS/2 host pass on both). The Converge choice between D1 and D2 is yours (table below). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9d90ba4, unchanged since e336186): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 50, 56, 77 min for single pushes; this session's builds took 65-74 min, but up to 10 ran at once (every push rebuilds the unchanged `src/`), so durations are not comparable |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042), JTAG host (R048); self-tests 41/41 |
-| Flexibility score | **D1: 7 held-out protocols** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester, SWD host, JTAG host); **D2: 7** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester, SWD host, JTAG host; the last two as bit engines with the host deciding); zero RTL change since each freeze; 7 of 8 held-out models written (DMX512 left); DMX512 (model at the R054 review) is the last. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host (R030), Manchester (R036), SWD host (R042), JTAG host (R048), DMX512 (R054); self-tests 45/45 |
+| Flexibility score | **D1: 7 held-out protocols, all chip-handled** (WS2812, 1-Wire, NEC IR, PS/2 host, Manchester, SWD host, JTAG host); **D2: 7 = 5 chip-handled + 2 host-assisted** (SWD and JTAG as bit engines with the host making the protocol decisions; counting rule in DIRECTIONS, R054); zero RTL change since each freeze; all 8 held-out models written; DMX512 on both designs is next. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (UART TX, UART RX, SPI master and slave) |
 | CI on `main` | green: R045 (51018a8) passed gds, precheck 10/10, GL 3/3, same numbers as 9d90ba4 |
 
 ## Last runs
+- R054 (review): B2 continues, budget 13 -> 15 (DMX512 on both); DMX512 model written (self-tests 45/45, 2 mutations caught); counting rule: chip-handled vs host-assisted held-out passes; C20 merged into L21; output-delay option for the bench targets deferred to R060. gds runs of R046-R053 still building.
 - R053 (work, B2 fix): D1's JTAG program (R050) read TDO exactly 3 clocks after TCK fell, the synchroniser minimum: with a target 1 clock slower every scan read wrong. Now it reads at the rise (h - 3 clocks of margin), 26 instructions, passes 0- and 1-clock-late targets. D1's SWD (6 clocks per cycle) has the same zero margin; 8 leaves 1. D2's SWD passes a 1-clock-late target at every speed.
 - R052 (work, B2 spare): D1 run as D2's SWD and JTAG bit engines (host decides): 13 and 8 instructions against D2's 20 and 14, same scripts and checks; 51/51. Under one split D1 stays about 0.6x D2 (L17); D2's extra handicap on SWD/JTAG is that only the bit-engine split fits it.
 - R051 (work, B2): JTAG host on D2's frozen ISA as a 14-word bit engine; the host walks the TAP with (TMS, TDI) pairs, 7 cycles per word (walking it on the chip: about 49 words on paper); down to 9 clocks per TCK cycle; host encoding shared by model check and RTL test (C20); RTL passed at once; 33/33. D2 held-out 6 -> 7.
 - R050 (work, B2): JTAG host on D1's frozen ISA in 27 instructions; the chip walks the TAP (TMS on side-set, TMS 1 on the last bit), one host word pair per scan; down to 8 clocks per TCK cycle; model first, RTL passed at once; 49/49. D1 held-out 6 -> 7.
 - R049 (work, B2): SWD host on D2's frozen ISA. D1's split counted 33-36 words on paper (over 32), so D2 runs a 20-word generic bit engine and the host makes every SWD decision after reading the ACK (4-5 round trips per transaction, against 1-2 on D1); down to 6 clocks per SWCLK cycle; model first; D2 held-out 5 -> 6.
-- R048 (review): B2 continues (7 of 13 steps; plan: SWD on D2, JTAG on both, DMX512 after R054). JTAG target model written (self-tests 41/41, 3 mutations caught). Lessons: C15 + C19 -> L22 (fix the host/engine split before comparing ISAs), C17 -> L23, C18 into L11; L4 gets the real areas. FUNDAMENTALS reviewed.
 
 
 ## Next up
-1. R054 review: record the gds runs of R046-R053; DMX512 model; give `SwdTarget`/`JtagTarget` an optional output delay and re-quote the fastest rates; a counting rule for bit-engine (host-assisted) held-out passes; B2's budget (12 of 13 used, DMX512 needs 2).
+1. Record the gds runs of R046-R054 (`src/` unchanged since e336186, so expect 278 cells, slack 11.379 ns).
+2. R055-R056: DMX512 transmitter on D1, then D2 (paper count first). R060 review: output-delay option for the bench targets, re-quote the rates (C21).
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
@@ -51,6 +52,10 @@
 - Nothing right now. Add ideas or corrections to `loop/INBOX.md` at any time.
 
 ## Questions for you
+- **Weighing host-assisted held-out passes (R054).** On SWD and JTAG, D2 passes only as a generic bit engine with
+  the host making the protocol decisions (4-6 host round trips per transaction against D1's 1-2); D1 does both on the
+  chip. The loop now reports both numbers (D1 7 chip-handled; D2 5 + 2 host-assisted). How much a host-assisted pass
+  should count in your D1/D2 choice is yours.
 - Gate-level tests of the explore designs (verification depth, scoring item 4): `gds_explore -f gl_test=true` runs
   a design's whole suite at gate level, now 51 tests on D1 (about 200 s at RTL, so likely hours at gate level). I
   have not triggered it. A test-filter input on the workflow (for example `COCOTB_TEST_FILTER`) would let the loop
