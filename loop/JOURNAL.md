@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R091 · 2026-12-18 00:37 · WORK · B6 receive with clock recovery (step 3 of 5: D2 resync)
+**Hypothesis:** If D2 runs R088's scheme (store every wire bit, re-centre on each falling edge, the host destuffs),
+it reaches D1's 4.5 % with registers to spare but more words (about 29, counted on paper first), because D2 has no
+delay field: every padding and every path-balancing step is an instruction.
+**Did:** Paper count 29 words (r1 bits, r2 bits per word, r3 the edge search, r6 = 0x8000). Model first (L21):
+the first listing failed to assemble (LDI stops at 16383), so r6 is built by LDI 0x2000 and two ADDs: 30 words.
+`explore/pru/test/test.py`: `canrx_resync_program`, `canrx_resync_decode` (16 bits per word), `canrx_resync_session`
+(CanSender drives RX, nothing driven), D1's frames and gap-10 frame, tests `test_canrx_resync_frames` and
+`test_canrx_resync_rate_tolerance`; `CanSender` imported. README (program and measurement rows), FUNDAMENTALS (CAN
+receive row), DIRECTIONS (B6, R091), STATUS.
+**Measured:** 30 of 32 instructions. RTL equals the model: exact SOF..CRC on the 8 frames; relative offset +-3.2 %
+and +-4.5 % pass on the 10-bit-gap frame and 8 x 0x55; +5 % (slow sender) and +-6 % fail, -5 % passes (logged).
+explore/pru 61/61 -> 63/63; `src/` 3/3; `git diff 11653de -- explore/pru/src` empty (from Git Bash).
+**Result:** worked as predicted: the same tolerance as D1 (D2 polls every 2 clocks against D1's 32, which buys
+nothing measurable: the ceiling is the 10-bit gap), at 1.5x D1's words (30 against 20), in line with D1's programs
+being about 0.6x D2's (FUNDAMENTALS). D2 has registers free (r4, r5, r7) but 2 words.
+**Lesson:** none new (L18's word limit on D2 again; C26's continuous poll carried over and held on D2 with no trap).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R092 (B6): D2, destuffing or the ACK beside resync, a paper count first.
+
+---
+
 ## R090 · 2026-12-18 00:36 · REVIEW · B6 receive with clock recovery (continue, on D2)
 **Hypothesis:** If this review judges D1's two B6 steps against B6's "done when" and folds R088-R089 into
 FUNDAMENTALS, B6's remaining steps go to D2, the design not yet tried, and the Converge summary names the one

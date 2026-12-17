@@ -239,7 +239,9 @@ resync, ACK). Still untested: USB low speed (NRZI as well), and anything faster 
   mid-bit sample allows over CAN's 10-bit edge gap **[evidence: R088]**. Answer for D1: any two of destuffing (with
   the frame end), resynchronisation and the ACK slot, never all three: they need three counters and D1 has two
   (an ACK variant without resync counts about 37 words on paper); a full node needs a third counter and a 64-word
-  memory **[evidence: R088 (measured), R089 (paper)]**. D2 is untested (B6, R091-R092).
+  memory **[evidence: R088 (measured), R089 (paper)]**. D2 resynchronises with the same scheme in 30 words and the
+  same 4.5 % (R091): its registers would hold the run and the ACK count, so on D2 the limit is words again
+  **[evidence: R091]**.
 - Can a program keep a stream with no idle state gap-free (I2S, model R076)? Every protocol so far tolerates a
   pause between words or frames; I2S does not, so a PULL that stalls for host data, or a word boundary path longer
   than a bit path, is an error. Arithmetic (L26): 16-bit stereo is one 32-bit host word per frame on D1 (32 bit

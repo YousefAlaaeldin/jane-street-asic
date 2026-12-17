@@ -26,7 +26,7 @@ from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller  # raises on an open-drain pin driven high (R064, R078)
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.dmx import DmxMonitor
-from bench.protocols.can import CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
+from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
 from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
@@ -2779,3 +2779,165 @@ async def test_ps2_heldout_late_answer(dut):
     late = await ps2_corner_session(dut, answer_us=10_000)
     dut._log.info(f"PS/2 session: {prompt:.0f} us answered at once, {late:.0f} us with a 10 ms poll")
     assert 29_000 <= late - prompt <= 31_000, (prompt, late)
+
+
+# ---- R091 (B6): CAN 2.0A receiver that resynchronises on every recessive-to-dominant edge (ISA frozen at 11653de) ----
+# Not a held-out pass (the benchmark lists CAN in the transmitter role only). D1's R088 scheme on D2: the chip stores
+# every wire bit and re-centres its sample half a bit after each falling edge; the host destuffs and takes each frame's
+# length from its DLC. RX (the bus) on uio pin 1; no pin is driven. One instruction per clock, 480 clocks per bit.
+
+def canrx_resync_program(T: int = CAN_CPB):
+    """Resynchronising CAN receiver, 30 instructions. r1 collects bits (SHIFT right, 16 per RX word), r2 counts the
+    word's bits, r3 times the edge search, r6 = 0x8000 (to store a 1). SMP samples the bus and decides one clock later.
+    A 0 waits one bit. A 1 polls the bus every 2 clocks (BRA on pin low, DJNZ r3) from clock 6 to T - 4; a low level
+    seen at poll t re-centres the next sample at t - 1 + T/2. No edge in the whole bit: TO stores a 1 (shift in 0,
+    OR r6) for the bit now under the sample point and polls on. Every path keeps sample-to-sample time T."""
+    h, N, S = T // 2, (T - 8) // 2, 7
+    assert 8 + 2 * N == T
+    return [
+        ldi(6, 0x2000),                 # 0
+        alu(6, 6, ADD),                 # 1
+        alu(6, 6, ADD),                 # 2: r6 = 0x8000
+        ldi(2, 16),                     # 3
+        wait(1, 1),                     # 4: bus recessive
+        wait(1, 0),                     # 5: SOF edge
+        delay(h - 2),                   # 6: to its middle
+        shift(1, False, IN_PIN, 1),     # 7 SMP (t = 0)
+        bra_pin(16, 1, True),           # 8: 1 -> ONE
+        djnz(2, 14),                    # 9: a 0; word not full -> ZNF
+        push(1),                        # 10
+        ldi(2, 16),                     # 11
+        delay(T - 7),                   # 12 (t = 5)
+        bra(S),                         # 13
+        delay(T - 5),                   # 14 ZNF (t = 3)
+        bra(S),                         # 15
+        djnz(2, 28),                    # 16 ONE (t = 2): word not full -> ONF
+        push(1),                        # 17
+        ldi(2, 16),                     # 18
+        ldi(3, N),                      # 19 (t = 5)
+        bra_pin(26, 1, False),          # 20 POLL (t = 6 + 2k): low -> EDGE
+        djnz(3, 20),                    # 21
+        shift(1, False, IN_ZERO),       # 22 TO (t = T - 2)
+        alu(1, 6, OR),                  # 23: a 1
+        delay(0),                       # 24
+        bra(16),                        # 25: ONE at T + 2
+        delay(h - 4),                   # 26 EDGE: SMP at t - 1 + h
+        bra(S),                         # 27
+        nop(),                          # 28 ONF (t = 3)
+        bra(19),                        # 29
+    ]
+
+
+def canrx_resync_decode(words):
+    """Host side: the wire bits (16 per word, first bit at bit 0), then each frame from a dominant bit after idle:
+    destuffed, its length from the DLC, SOF..CRC. A stuff violation raises."""
+    stream = [(w >> b) & 1 for w in words for b in range(16)]
+    frames, k = [], 0
+    while True:
+        while k < len(stream) and stream[k] == 1:
+            k += 1
+        if k >= len(stream):
+            return frames
+        out_, last, run, need = [], None, 0, None
+        while need is None or len(out_) < need:
+            assert k < len(stream), f"frame {len(frames)} cut short"
+            b = stream[k]
+            k += 1
+            if run == 5:
+                assert b != last, f"stuff error in frame {len(frames)}"
+                last, run = b, 1
+                continue
+            out_.append(b)
+            run, last = (run + 1 if b == last else 1), b
+            if len(out_) == 19:
+                dlc = int("".join(map(str, out_[15:19])), 2)
+                need = 19 + (0 if out_[12] else 8 * min(dlc, 8)) + 15
+        frames.append(out_)
+        k += run == 5   # a stuff bit after the last CRC bit
+
+
+def can_expected_bits(ident, data=(), rtr=False, dlc=None):
+    body = can_frame_bits(ident, data, rtr, dlc)
+    crc = can_crc15(body)
+    return body + [(crc >> (14 - k)) & 1 for k in range(15)]
+
+
+def can_edge_gaps(bits):
+    e = [k for k in range(len(bits)) if bits[k] == 0 and (k == 0 or bits[k - 1] == 1)]
+    return [b - a for a, b in zip(e, e[1:])]
+
+
+# D1's frames (R071's 7, and R088's frame with six 10-bit gaps between falling edges, the most stuffing allows)
+CANRX_FRAMES = [(0x123, [0xDE, 0xAD], {}), (0x7FF, [], {}), (0x000, [0x00] * 8, {}), (0x555, [0xFF] * 8, {}),
+                (0x009, [], {}), (0x2AA, [0x01, 0x80, 0x7E, 0x3C, 0x5A], {}), (0x456, [], dict(rtr=True, dlc=4))]
+CANRS_GAP10 = (0x329, [0x3E, 0x83, 0xE0, 0xF8, 0x3E, 0x1F, 0x0F, 0x83], {})
+
+
+async def canrx_resync_session(dut, frames, cpb=CAN_CPB, tail=40):
+    """CanSender drives RX (pin 1); the design listens. Returns the RX words read while the frames were sent."""
+    host = await reset(dut)
+    bus = in_bit(dut, "uio_in", 1)
+    snd = CanSender(dut.clk, bus, lambda: (int(dut.uio_in.value) >> 1) & 1, cpb=cpb)
+    await load(host, canrx_resync_program())
+    await start(host)
+    words, driven = [], []
+
+    async def reader():
+        while True:
+            if (await host.transfer([0x00]))[0] & 0x20:
+                words.extend(await read_words(host, 1))
+            driven.append(int(dut.uio_oe.value))
+            await ClockCycles(dut.clk, 100)
+
+    task = cocotb.start_soon(reader())
+    await snd.idle(12)
+    for ident, data, kw in frames:
+        await snd.send(ident, data, **kw)
+        await snd.idle(3)
+    await snd.idle(tail)
+    task.cancel()
+    assert not any(driven), "a listen-only receiver drove a pin"
+    return words
+
+
+async def canrx_resync_ok(dut, frames, cpb):
+    words = await canrx_resync_session(dut, frames, cpb=cpb)
+    try:
+        got = canrx_resync_decode(words)
+        assert len(got) == len(frames), (len(got), len(frames))
+        for bits, (ident, data, kw) in zip(got, frames):
+            assert bits == can_expected_bits(ident, data, **kw), hex(ident)
+        return True
+    except AssertionError:
+        return False
+
+
+@cocotb.test()
+async def test_canrx_resync_frames(dut):
+    """R091 measurement: the resynchronising receiver (30 instructions) at 480 clocks per bit stores every wire bit of
+    D1's 8 frames sent back to back, and the host's destuffing gives each frame's SOF..CRC exactly; no pin is driven
+    (checked by the session)."""
+    assert len(canrx_resync_program()) == 30
+    gaps = can_edge_gaps(can_wire_bits(CANRS_GAP10[0], CANRS_GAP10[1])[:-10])
+    assert max(gaps) == 10 and gaps.count(10) == 6, gaps
+    words = await canrx_resync_session(dut, CANRX_FRAMES + [CANRS_GAP10])
+    got = canrx_resync_decode(words)
+    assert len(got) == 8, len(got)
+    for bits, (ident, data, kw) in zip(got, CANRX_FRAMES + [CANRS_GAP10]):
+        assert bits == can_expected_bits(ident, data, **kw), hex(ident)
+
+
+@cocotb.test()
+async def test_canrx_resync_rate_tolerance(dut):
+    """R091 measurement, D1's R088 sweep: relative offsets (CAN needs about 3.2 %, 2 df). On the worst-gap frame and
+    8 bytes of 0x55 it passes at +-3.2 % and +-4.5 %; the worst-gap frame is lost at +-6 % (the limit seen to bite,
+    L7); +-5 % is logged (the model: a sender 5 % slow is lost, 5 % fast passes)."""
+    frames = [CANRS_GAP10, (0x2A5, [0x55] * 8, {})]
+    results = {}
+    for e in (0.032, -0.032, 0.045, -0.045):
+        results[e] = await canrx_resync_ok(dut, frames, CAN_CPB * (1 + e))
+    for e in (0.05, -0.05, 0.06, -0.06):
+        results[e] = await canrx_resync_ok(dut, [CANRS_GAP10], CAN_CPB * (1 + e))
+    dut._log.info(f"CAN RX rate tolerance (resync on every falling edge): {results}")
+    assert all(results[e] for e in (0.032, -0.032, 0.045, -0.045)), results
+    assert not results[0.06] and not results[-0.06], results

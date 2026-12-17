@@ -526,6 +526,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   R091 the resynchronising receiver (R088's host-destuff scheme first, swept with R088's frames and offsets,
   its words counted on paper before code); R092 whether destuffing or the ACK fits beside it, or a paper count if
   not; R093 spare (or the review's write-up of B6 for the Converge question). Budget unchanged (R093 the last).
+- **R091 (step 3 of 5): D2 resynchronises too, in 30 words.** R088's scheme (the host destuffs) on D2: r1 bits,
+  r2 bits per word, r3 the edge search, r6 = 0x8000 to store a 1. Paper count 29, built 30 (LDI stops at 16383, so
+  0x8000 takes LDI and two ADDs). Measured on RTL and the model: exact on the 8 frames; +-3.2 % and +-4.5 % pass on
+  the 10-bit-gap frame and 8 x 0x55; +5 % and +-6 % fail, -5 % passes. Same tolerance as D1 (D2 polls every 2
+  clocks, D1 every 32), but 30 words against 20: no delay field, so each path's padding is an instruction and
+  word handling needs a balancing pair. D2 has registers to spare (r4, r5, r7 free) but only 2 words: R092 counts
+  destuffing (a run register and its tests) or the ACK beside this on paper first; it will not fit 32 words if it
+  needs more than 2.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
