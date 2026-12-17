@@ -581,6 +581,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 3 steps (R094, R095, plus R096's review).
 - **Exit / park rule:** if a design's program cannot be parameterised below 60 clocks per bit without a rewrite,
   write down why and stop there for that design.
+- **Progress:** R094 (step 1 of 2): D1, R088's program unchanged except T, CLKDIV 1, the host reading as fast as
+  its port allows, R088's two frames. +-3.2 % passes at 60, 40, 30, 20 clocks per bit; at 16 a sender 3.2 % slow
+  is lost (fast passes); at 12 and 10 both are lost. The exact rate passes down to 12, lost at 10 (T = 10 is the
+  program's smallest: the edge search gets one poll). The RX FIFO was never seen full, so the limit is timing: at
+  16 the 8 unwatched ticks are half the bit and the synchroniser's 2 clocks an eighth (the model has no
+  synchroniser, so the RTL is the measure here). CAN at 1 Mbit/s (60) and USB low speed's bit time (40) are inside
+  with room. As predicted for the limit (12-16), better than predicted for the 3.2 % point (20, the hypothesis).
+  Host port caveat: two frames are about 8 RX words, which the 4-deep FIFO hides; sustained, the host needs about
+  400 clocks per word read (L26), one word per 32 bits, so about 13 clocks per bit on a busy bus.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

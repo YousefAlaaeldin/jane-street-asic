@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R094 · 2026-12-18 00:53 · WORK · B7 receive rate ceiling (step 1 of 2: D1)
+**Hypothesis:** If R088's receiver runs at CLKDIV 1 with T clocks per bit, it keeps a 3.2 % relative offset down to
+about 20 clocks per bit and fails somewhere around 12-16, because the unwatched 8 ticks of each recessive bit and the
+2-clock input synchroniser grow against the bit as T shrinks; the host port should not bind on two frames.
+**Did:** `explore/pio/test/test.py`: `canrx_session` takes `poll` (clocks between host status reads; default 100,
+R071/R088 unchanged) and `stats` (records the RX-full status bit); `canrx_ceiling_run` and
+`test_canrx_resync_rate_ceiling` (R088's two frames, T in 60, 40, 30, 20, 16, 12, 10, offsets +-3.2 % and 0, the
+host polling with no wait). Measured first with logging only, then asserted what was measured. README (program
+row note, measurement row), DIRECTIONS (B7 progress), FUNDAMENTALS (open question), STATUS.
+**Measured:** +-3.2 %: pass at 60, 40, 30, 20; at 16 the slow sender (+3.2 %) is lost, the fast one passes; 12 and
+10 lost both ways. Exact rate: pass down to 12, lost at 10 (the program's smallest T: one poll per bit). RX FIFO
+never seen full. explore/pio 87/87 -> 88/88; `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty.
+**Result:** as predicted (3.2 % holds to 20, the limit is 12-16, timing-bound). CAN at 1 Mbit/s (60 clocks per bit
+at 60 MHz) and USB low speed's bit time (40) are inside with room, so a clock-recovery assist is not needed for
+rate on D1 at these speeds; what an assist would buy is destuffing and the ACK beside resync (B6). Not measured:
+sustained host bandwidth (about 400 clocks per RX word read, one word per 32 bits: about 13 clocks per bit on a busy
+bus, arithmetic only).
+**Lesson:** none new.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R095 (B7): D2's receiver, the same sweep.
+
+---
+
 ## R093 · 2026-12-18 00:52 · REVIEW · B6 closed; B7 receive rate ceiling chosen
 **Hypothesis:** If this review closes B6 (its "done when" met at R092) and picks the next direction from
 FUNDAMENTALS' open questions, the last Explore days go to the receive question B6 left open (clock recovery at real

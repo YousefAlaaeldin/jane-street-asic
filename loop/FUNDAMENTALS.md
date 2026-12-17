@@ -225,8 +225,9 @@ The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scor
 within one bit time) fits D1's chip-handled program, not D2's 32 words **[evidence: R047, R049]**. A receiver that
 recovers the clock from data with bit stuffing fits D1 only by giving up a job (CAN, R088-R089: two of destuff,
 resync, ACK; D2 R091-R092: resync in 30 words, destuffing or the ACK beside it only in 64 words). Still untested:
-USB low speed (NRZI as well), clock recovery at real rates (B6 ran at 480 clocks per bit; B7 from R094), and anything
-faster than 6 clocks per bit.
+USB low speed (NRZI as well), and anything faster than 6 clocks per bit. Clock recovery at real rates: D1's
+resync receiver keeps 3.2 % down to 20 clocks per bit (CAN 1 Mbit/s is 60, USB low speed 40) and the exact rate
+down to 12 **[evidence: R094]**; D2 from R095.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;

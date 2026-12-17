@@ -103,3 +103,4 @@ R088,2026-12-18,8cb0615,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds of R085 (s
 R088,2026-12-18,9c2ab6f,B6,explore/pio,87,87,5,11,9173,1437,,,,,,"CAN RX with resync on every falling edge, 20 words, host destuffs: +-4.5% rel offset pass, +-5% fail; git diff e1c89ef empty"
 R090,2026-12-18,9c2ab6f,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,gds of R087 (src unchanged since R056); R086-R087 gds green
 R091,2026-12-18,b1d598f,B6,explore/pru,63,63,4,11,7120,,,,,,,"CAN RX with resync on every falling edge, 30 words, host destuffs: +-4.5% pass, +5%/+-6% fail; git diff 11653de empty"
+R094,2026-12-18,b5ba43d,B7,explore/pio,88,88,5,11,9173,1437,,,,,,"R088 RX at CLKDIV 1: +-3.2% down to 20 clocks/bit, lost at 16 (slow); exact down to 12; FIFO never full; git diff e1c89ef empty"

@@ -3203,9 +3203,11 @@ def canrx_program(hold: int = 24):
     ]
 
 
-async def canrx_session(dut, frames, cpb=CAN_CPB, program=None, cfg=None, tail=20):
+async def canrx_session(dut, frames, cpb=CAN_CPB, program=None, cfg=None, tail=20, poll=100, stats=None):
     """CanSender drives RX (pin 1); the design listens. Returns the RX words read while the frames were sent.
-    `program`, `cfg` and `tail` (idle bits after the last frame) default to R071's receiver."""
+    `program`, `cfg` and `tail` (idle bits after the last frame) default to R071's receiver; `poll` is the clocks the
+    host waits between status reads (R094: 0 = as fast as its port allows); `stats`, a dict, gets "full": whether
+    the host ever saw the RX FIFO full (status bit 6: the program may have stalled at PUSH)."""
     host = await reset(dut)
     bus = in_bit(dut, "uio_in", 1)
     snd = CanSender(dut.clk, bus, lambda: (int(dut.uio_in.value) >> 1) & 1, cpb=cpb)
@@ -3215,10 +3217,14 @@ async def canrx_session(dut, frames, cpb=CAN_CPB, program=None, cfg=None, tail=2
 
     async def reader():
         while True:
-            if (await status(host)) & 0x20:
+            st = await status(host)
+            if st & 0x40 and stats is not None:
+                stats["full"] = True
+            if st & 0x20:
                 words.extend(await read_words(host, 1))
             driven.append(int(dut.uio_oe.value))
-            await ClockCycles(dut.clk, 100)
+            if poll:
+                await ClockCycles(dut.clk, poll)
 
     task = cocotb.start_soon(reader())
     await snd.idle(12)
@@ -3432,6 +3438,41 @@ async def test_canrx_resync_rate_tolerance(dut):
     assert all(results[e] for e in (0.032, -0.032, 0.045, -0.045)), results
     assert not results[0.05] and not results[-0.05], results
 
+
+# ---- R094 (B7): the R088 receiver at real bit rates (CLKDIV 1, so a tick is a clock) ----
+
+async def canrx_ceiling_run(dut, T, e):
+    """R088's frames at T clocks per bit, the sender off by e; the host reads as fast as its port allows. Returns
+    (frames exact, RX FIFO seen full)."""
+    frames = [CANRS_GAP10, (0x2A5, [0x55] * 8, {})]
+    stats = {"full": False}
+    words = await canrx_session(dut, frames, cpb=T * (1 + e), program=canrx_resync_program(T),
+                                cfg=dict(CANRX_CFG, clkdiv=1), tail=40, poll=0, stats=stats)
+    try:
+        got = canrx_resync_decode(words)
+        assert len(got) == len(frames)
+        for bits, (ident, data, kw) in zip(got, frames):
+            assert bits == can_expected_bits(ident, data, **kw)
+        return True, stats["full"]
+    except AssertionError:
+        return False, stats["full"]
+
+
+@cocotb.test()
+async def test_canrx_resync_rate_ceiling(dut):
+    """R094 measurement (B7): the R088 program at CLKDIV 1 and T clocks per bit (60 is CAN's 1 Mbit/s at 60 MHz, 40
+    USB low speed's 1.5 Mbit/s), at a relative offset of +-3.2 % (CAN's 2 df) and at the exact rate. It passes at
+    +-3.2 % down to 20 clocks per bit; at 16 a sender 3.2 % slow is lost (the limit seen to bite, L7). The RX FIFO is
+    never seen full, so the limit is timing, not the host port (two frames, about 8 RX words: the 4-deep FIFO hides
+    the host's rate; sustained, the host needs about 400 clocks per word, one word per 32 bits)."""
+    res = {}
+    for T in (60, 40, 30, 20, 16, 12, 10):
+        for e in (0.032, -0.032, 0.0):
+            res[(T, e)] = await canrx_ceiling_run(dut, T, e)
+    dut._log.info(f"CAN RX resync at T clocks per bit (pass, RX FIFO seen full): {res}")
+    assert all(res[(T, e)][0] for T in (60, 40, 30, 20) for e in (0.032, -0.032, 0.0)), res
+    assert not res[(16, 0.032)][0], res
+    assert not any(full for _, full in res.values()), res
 
 # ---- R073 (B4): held-out MDIO station, IEEE 802.3 clause 22 (ISA frozen at e1c89ef; no RTL change) ----
 # MDC on uio pin 0 (side-set), MDIO on pin 1 (OUT and SET for its value, SET PINDIRS to release it for a read, IN to
