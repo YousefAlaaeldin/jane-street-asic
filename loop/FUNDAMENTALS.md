@@ -102,6 +102,7 @@ Consequences **[belief, from the table]**:
 | Manchester transmitter (held-out, R040) | 29 | exact half bits on every path; down to 18 clocks per bit |
 | Manchester transmitter, host-encoded half bits (R043) | 8 | a timed serialiser (OUT 1 bit per half bit); down to 8 clocks per bit |
 | Manchester receiver (held-out, R037, R039) | 14 / 15 | re-times on every mid-bit edge; 28 clocks per bit, or 10 with the byte boundary compensated |
+| SWD host (held-out, R047) | 29 | JMP PIN on the first ACK bit; host builds requests and parities, sends write data after seeing OK; 6 clocks per SWCLK cycle |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |
 Every program fits 32 instructions; no two fit together. Open-drain protocols send inverted data from the host.
@@ -123,8 +124,9 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
-| Held-out protocols passed | 5 | 5 |
-| Real (IHP) timing | unknown | unknown |
+| SWD host (held-out, B2) | 29 (R047): ACK pushed, JMP PIN on its first bit; write data sent by the host after OK; 6 clocks per SWCLK cycle | not written yet |
+| Held-out protocols passed | 6 | 5 |
+| Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
 faster; D2's simpler core is about a fifth smaller but deeper (its adder) and spends instructions on every pin move.

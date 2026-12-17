@@ -179,6 +179,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (written in R042): of the three left it is the one that tests something new (one bidirectional pin with a
   turnaround, a three-way ACK decision with retry, 33-bit data phases through 16-bit registers) and the one most
   likely to press D2's 32-word ceiling; DMX512 is mostly UART TX plus a long break, JTAG mostly SPI plus a TMS pin.
+- **Progress:** step 7 (R047): SWD host on D1, 29 instructions, passes on the frozen ISA (held-out D1 5 -> 6). Steps
+  R044-R046 were spent on CI and the real builds, so the plan shifts: the R048 review, then SWD on D2.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

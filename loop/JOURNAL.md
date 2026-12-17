@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R047 · 2026-12-17 04:26 · WORK · B2 held-out breadth campaign (step 7 of 13, SWD host on D1)
+**Hypothesis:** If the host builds each request byte and its parity, and D1 only clocks bits, releases SWDIO for the
+turnarounds and decides on the first ACK bit with JMP PIN, then an SWD host fits D1's frozen 32 words (paper estimate
+20-26) and runs at 6-8 clocks per SWCLK cycle, because side-set moves SWCLK in every instruction and the
+synchroniser needs only 3 clocks before a target bit can be read.
+**Did:** `explore/pio/test/test.py`: `swd_program(h)` (29 instructions), host helpers (`swd_header`,
+`swd_raw_words`, `swd_data_bits`, `SwdProbe` with WAIT retry and a hand count of SWCLK rises), `swd_setup`,
+`swd_session`, `swd_check`, `test_swd_heldout` (h = 4) and `test_swd_heldout_fast_and_negative` (h = 3, plus two
+mutant programs). Before any RTL run (L21) a pure-Python co-simulation in the session scratchpad (not committed)
+stepped `pa.Engine` against `SwdTarget._protocol()` with the input 3 clocks late and the target's contention and
+hold checks. README, FUNDAMENTALS (program table, D1 vs D2 rows incl. real timing), DIRECTIONS (B2 progress),
+STATUS. No RTL change; no benchmark change.
+**Measured:** model: passes at h = 3, 4, 7, SWCLK rises = hand count (666 per session), minimum low and high phase =
+h; both mutants caught (contention, hold). RTL: the two new tests passed on the first run; explore/pio 45/45 ->
+47/47. `git diff e1c89ef -- explore/pio/src`: 0 lines. Program 29 of 32 words (paper estimate 20-26: the three
+unrolled ACK bits and the read tail cost more than planned). Fastest SWCLK 6 clocks per cycle (10 MHz at 60 MHz).
+**Result:** worked. D1's held-out count 5 -> 6 (the SWD model was written in R042, the program after the freeze).
+The design choice that kept it inside 32 words: the program decides only what cannot wait (a read answered OK must be
+read at once); a write's data is sent by the host after it has seen OK, so nothing queued has to be discarded after
+WAIT or FAULT. Cost: one host round trip per write, with SWCLK held low (legal in SWD). As R018 asked: JMP PIN was
+added in R014 after the held-out list (which names SWD) was known; this is the first held-out program that branches
+on it. ACK 0b111 (no target) passes JMP PIN like OK; the host sees ACK 7 (tested before the line reset).
+**Lesson:** candidate C19: when a protocol has a decision point, let the engine decide only what is time-critical on
+the wire and leave the rest to the host after it reads a status word; it cost D1 no instructions to add WAIT/FAULT
+handling this way.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R048 review (id multiple of 6): judge B2 after 7 steps, C18 and C19, pick JTAG or DMX512; then SWD on D2.
+
+---
+
 ## R046 · 2026-12-17 04:15 · INBOX · real IHP build of the frozen D1 (closes the gds_explore item)
 **Hypothesis:** If the frozen D1 (46 local levels) is read from its finished real build, its slack settles D1's
 park rule and tests C18; C18 predicted a path of about 10.7 ns, slack about +5.9 ns.

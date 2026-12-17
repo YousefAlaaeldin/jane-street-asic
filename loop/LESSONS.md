@@ -155,6 +155,10 @@ model first: frames and run lengths right, the RTL passed at once). Confidence: 
   designs correctly (D0 < D1 < D2) but its ns figure is good to about +-1.5 ns only; trust it for a go/no-go only
   when the predicted margin exceeds about 3 ns, otherwise use a real build (gds_explore). Place-and-route cells were
   1.20x (D1) and 1.24x (D2) the local cmos2 estimate.
+- **C19 (R047).** At a protocol's decision point, let the engine decide only what is time-critical on the wire (an
+  SWD read answered OK must be clocked in at once) and leave the rest to the host after it reads a status word (a
+  write's data is sent only after OK), so nothing queued must be discarded after WAIT or FAULT. D1's SWD host fit in
+  29 words this way. Test on D2's SWD program.
 - Earlier candidates: none open. (R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
   C4 + C7 -> L7, C5 -> L4, C6 -> L8.)
