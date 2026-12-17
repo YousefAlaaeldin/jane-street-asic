@@ -20,7 +20,7 @@
 `default_nettype none
 
 module host_spi #(
-    parameter AW = 5  // instruction memory address width
+    parameter AW = 6  // instruction memory address width
 ) (
     input  wire          clk,
     input  wire          rst_n,

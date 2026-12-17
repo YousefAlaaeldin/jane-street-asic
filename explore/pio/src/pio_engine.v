@@ -10,7 +10,8 @@
  *   side-set: when enabled (side_count 1 or 2), bits [side_count-1:0] of [11:10] go to the side pins (values, or
  *             directions if side_dirs) in the clock the instruction takes effect, and already while it stalls (so
  *             "release SCL, wait for SCL high" works); they win over SET/OUT on a shared pin
- *   0 JMP  [7:5] cond, [AW-1:0] target
+ *   0 JMP  [7:5] cond, target = {[8], [4:0]} (6 bits, for 64 words; R098: bit 8 was spare, so every 32-word
+ *          program keeps its encoding), the low AW bits used
  *          cond 0 always, 1 X==0, 2 X!=0 then X-- (X-- always happens), 3 Y==0, 4 Y!=0 then Y--,
  *          5 jump pin (in_base + jmp_pin, synchronised) is 1, 6-7 never
  *   1 SET  [9:8] dest (0 pins, 1 pindirs, 2 X, 3 Y), [7:0] value
@@ -35,7 +36,7 @@
 `default_nettype none
 
 module pio_engine #(
-    parameter AW = 5
+    parameter AW = 6
 ) (
     input  wire          clk,
     input  wire          rst_n,
@@ -137,6 +138,7 @@ module pio_engine #(
   wire [63:0] isr_r = {in_bits, isr} >> n;  // shifting right: new bits enter at the MSB end
   wire [31:0] isr_next = in_right ? isr_r[31:0] : ((n == 6'd32) ? in_bits : ((isr << n) | in_bits));
 
+  wire [5:0] jmp_target = {arg[8], arg[4:0]};
   reg jmp_take;
   always @(*) begin
     case (arg[7:5])
@@ -176,7 +178,7 @@ module pio_engine #(
 
   wire [AW-1:0] pc_next = (!run || !running)           ? {AW{1'b0}} :
                           (!tick || delay_cnt != 8'd0 || stall) ? pc :
-                          (op == 4'd0 && jmp_take)     ? arg[AW-1:0] : pc + 1'b1;
+                          (op == 4'd0 && jmp_take)     ? jmp_target[AW-1:0] : pc + 1'b1;
   always @(posedge clk) instr <= imem[pc_next];
 
   // Pin updates of this instruction. Only PULL, PUSH and WAIT stall, and they write pins by side-set alone, so the

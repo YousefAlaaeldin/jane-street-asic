@@ -3474,6 +3474,31 @@ async def test_canrx_resync_rate_ceiling(dut):
     assert not res[(16, 0.032)][0], res
     assert not any(full for _, full in res.values()), res
 
+# ---- R098: 64-word program memory (Yousef, 2026-12-18; a new ISA freeze) ----
+
+@cocotb.test()
+async def test_imem_64_words(dut):
+    """R098: the host writes all 64 words in one WRITE_IMEM frame, a JMP reaches words 32-63 (target bit 5 is operand
+    bit 8), and the PC wraps from 63 to 0. Words 2-39 and 43-49 are traps that set pin 1; it never rises. Pins equal the
+    model clock for clock. One loop is 28 clocks: pin 0 high 5, low 5, high 15, low 3."""
+    trap = set_(PINS, 0x2)
+    prog = [set_(PINDIRS, 0x03), jmp(40)] + [trap] * 38 + [
+        set_(PINS, 1, delay=4),      # 40: 5 clocks high
+        set_(PINS, 0, delay=3),      # 41: 4 clocks low
+        jmp(50),                     # 42: 1 more
+    ] + [trap] * 7 + [
+        set_(PINS, 1, delay=2),      # 50: 3 clocks high
+    ] + [nop()] * 12 + [             # 51-62: 12 more
+        set_(PINS, 0),               # 63: low, then the PC wraps to 0 (2 more clocks low)
+    ]
+    assert len(prog) == 64 and pa.DEPTH == 64
+    assert jmp(50) & 0x100 and not jmp(31) & 0x100   # bit 8 only for targets >= 32
+    host = await reset(dut)
+    tr = await run_and_compare(dut, host, prog, 600, count=2)
+    assert not any(v & 0x2 for v, _ in tr), "a trap word ran"
+    full = [n for _, n in widths(tr)[1:-1]]
+    assert len(full) >= 12 and set(full) == {5, 15, 3}, full
+
 # ---- R073 (B4): held-out MDIO station, IEEE 802.3 clause 22 (ISA frozen at e1c89ef; no RTL change) ----
 # MDC on uio pin 0 (side-set), MDIO on pin 1 (OUT and SET for its value, SET PINDIRS to release it for a read, IN to
 # read it). One TX word per frame, MSB first; one RX word back per frame.

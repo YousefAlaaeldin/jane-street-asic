@@ -6,8 +6,11 @@ tt_um_yousefalaaeldin_protoemu`. Gate level (R097): the GL job (`gds_explore -f 
 `GL_TESTS` from `test/Makefile`, 14 fast model-exact tests, one per program class (`make GL_SUBSET=yes` runs the
 same subset at RTL, about 8 s).
 
-**ISA frozen at `e1c89ef` (R014).** Held-out protocols count only while `git diff e1c89ef -- explore/pio/src` is
-empty (`loop/GUARDRAILS.md` rule 6).
+**ISA frozen at the R098 commit (64-word program memory; its hash is recorded in the R098 journal entry and here by
+the follow-up commit).** The first freeze was `e1c89ef` (R014); every held-out program written under it re-passes
+unchanged on the 64-word RTL (R098), so its credit carries over. From R098 on, held-out protocols count only while
+`git diff <R098 freeze> -- explore/pio/src` is empty (`loop/GUARDRAILS.md` rule 6). D1 is the Converge design
+(Yousef, 2026-12-18).
 
 ## Pins
 
@@ -49,7 +52,7 @@ bit 6 RX FIFO full, bit 7 engine 0 running.
 `[23:20]` opcode, `[19:12]` delay, `[11:10]` side-set, `[9:0]` operand. **Every instruction takes 1 + delay
 clocks**, whether a jump is taken or not, so a program's edges land on cycles you can count. The exceptions: `PULL`
 from an empty TX FIFO, `PUSH` to a full RX FIFO and `WAIT` wait (their delay starts once they complete). Program
-memory: 32 instructions.
+memory: 64 instructions (R098; 32 until then).
 
 **Side-set:** when SIDECFG enables 1 or 2 side pins, every instruction also drives them (values, or directions) with
 its `[11:10]` bits, in the clock it takes effect, and already while it waits; side-set wins over SET/OUT on a shared
@@ -58,7 +61,7 @@ for it to rise in one instruction (I2C clock stretching).
 
 | Opcode | Name | Operand | Effect |
 |---|---|---|---|
-| 0 | `JMP` | `[7:5]` cond, `[4:0]` target | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5 if the JMP pin is 1; 6-7 never |
+| 0 | `JMP` | `[7:5]` cond, target = `{[8], [4:0]}` (R098: bit 8, unused before, is target bit 5, so every 32-word program keeps its encoding) | cond 0 always; 1 if X == 0; 2 if X != 0, and X is decremented either way; 3 if Y == 0; 4 if Y != 0, Y decremented either way; 5 if the JMP pin is 1; 6-7 never |
 | 1 | `SET` | `[9:8]` dest, `[7:0]` value | dest 0 pins, 1 pin directions: value bits `[count-1:0]` go to pins `base .. base+count-1`, wrapping past pin 7, other pins unchanged; dest 2 X = value; 3 Y = value (X, Y are 16 bits, SET loads 0-255) |
 | 2 | `PULL` | unused | OSR (32 bits) = next TX FIFO word; waits while the FIFO is empty |
 | 3 | `OUT` | `[7:5]` dest, `[4:0]` bit count (0 = 32) | shifts count bits out of the OSR (per SHIFTCFG); dest 0 pins, 1 pin directions (both through the OUT window), 2 X, 3 Y, 4 nothing |
@@ -83,6 +86,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R098 | 89/89 | 12553 / 2207 | | **64-word program memory** (Yousef): AW 5 -> 6 in the engine, the host port and the top; JMP target bit 5 in operand bit 8. +3380 cells, +770 flip-flops (32 x 24 bits + PC and write address), as R017's 103 cells per word predicted (3.3k). Every existing test and held-out program passes unchanged; `test_imem_64_words` runs code at 32-63 and the wrap from 63 to 0 |
 | R094 | 88/88 | 9173 / 1437 | 46 | no RTL change since the freeze: R088's CAN receiver at CLKDIV 1: +-3.2 % relative rate offset down to 20 clocks per bit (CAN's 1 Mbit/s is 60, USB low speed 40), lost at 16 (slow sender); the exact rate down to 12, lost at 10; the RX FIFO never full (timing, not the host port) |
 | R088 | 87/87 | 9173 / 1437 | 46 | no RTL change since the freeze: CAN receiver that resynchronises on every recessive-to-dominant edge (20 instructions, CLKDIV 8; the host destuffs): exact on 8 frames, rate offset +-4.5 % passes on a frame with six 10-bit edge gaps, +-5 % fails (R071's hard sync: +-0.5 %) |
 | R086 | 85/85 | 9173 / 1437 | 46 | no RTL change since the freeze: PS/2 against a keyboard that polls for a request-to-send only every 10 ms (the spec's longest): the whole session passes, 30 ms longer |

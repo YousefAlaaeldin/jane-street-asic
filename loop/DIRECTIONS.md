@@ -24,8 +24,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   extend it). Plan meanwhile: each review adds at most one held-out model.
 
 ## D1 pio: several small state machines with a tiny instruction set
-- **Status:** **explored (R018): exit criteria met, kept as a Converge candidate.** Budget used (10 steps, R007-R017).
-  Which architecture to promote is Yousef's choice (GUARDRAILS rule 14); D1's open risk is timing (see R018 below)
+- **Status:** **the Converge design (Yousef, 2026-12-18).** R098: program memory 64 words (Yousef), a new ISA freeze.
+  Explore's remaining work is on D1 only; it is promoted to `src/` on 2027-01-01. (Before: explored (R018), exit
+  criteria met, kept as a Converge candidate; budget used, 10 steps, R007-R017; open risk timing, see R018 below.)
 - **Hypothesis:** a few PIO-like engines, each with a small register-file program memory and a tiny instruction set
   (set/out pins and pin directions, wait for pin level, in/out shift with a selectable direction, jump on condition
   with a loop counter, push/pull to the host, a delay field on every instruction), cover UART TX, SPI master and
@@ -105,7 +106,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   measured options on 2027-01-01 rather than one (GUARDRAILS rule 14: the choice is his).
 
 ## D2 pru: one small deterministic core with I/O instructions
-- **Status:** **explored (R026): exit criteria met, kept as a Converge candidate.** Budget used (6 steps, R019-R025).
+- **Status:** **parked (Yousef, 2026-12-18): D1 was chosen.** Kept in the repo with its tests passing, as reference
+  and for the write-up's comparison; no new D2 work. (Before: explored (R026), exit criteria met; 6 steps, R019-R025.)
 - **Hypothesis:** a small single-issue core (about 8 registers of 16 bits, add/sub/and/or/xor/shift, compare-and-
   branch, load immediate, pin read/write/direction registers, wait-for-pin, a delay or cycle counter, and the same
   host FIFOs) runs UART TX, SPI master and the two held-out protocols from programs of similar size to D1's, at

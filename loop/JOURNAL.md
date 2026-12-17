@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R098 · 2026-12-18 01:31 · INBOX · D1 chosen; D1's program memory to 64 words (a new ISA freeze)
+**Hypothesis:** If D1's program-memory address grows from 5 to 6 bits (engine, host port, top) and JMP takes the
+extra target bit from operand bit 8 (unused so far), every existing program keeps its exact encoding and timing, so
+all 88 tests and every held-out program re-pass unchanged, and the area grows by about 3.3k cells (R017: about 103
+per word), as Yousef asked.
+**Did:** INBOX (Yousef, 2026-12-18): D1 is the Converge design, D2 parked, D1 gets 64 words as one step. RTL
+(`explore/pio/src`): `pio_engine.v` AW = 6, `jmp_target = {arg[8], arg[4:0]}`, header comment; `host_spi.v` and
+`project.v` AW = 6. Model and assembler (`pioasm.py`): AW = 6, `jmp()` puts target bit 5 in operand bit 8, the model
+decodes it and masks JMP's condition to [7:5] (my first model change forgot that, so a jump past 31 was read as
+condition 8, never taken; the new test caught it on the first run, against the RTL). New test `test_imem_64_words`
+(64 words written in one frame, a jump to 40 and 50, traps in every word that must not run, the wrap from 63 to 0,
+pins equal the model clock for clock). README (freeze note, ISA table, program memory, measurement row), DIRECTIONS
+(D1: the Converge design; D2: parked), FUNDAMENTALS (decision noted above the Converge summary), STATUS (Needs you
+cleared, the program-memory question answered), INBOX moved to Addressed with the answer.
+**Measured:** explore/pio 88/88 -> 89/89 (every earlier test unchanged); `src/` 3/3. Local synthesis: 9173 -> 12553
+cells (+3380), 1437 -> 2207 flip-flops (+770: 32 x 24 memory bits and two address bits). Real area and slack: from
+the gds_explore build started after the push (with gl_test, running the R097 subset).
+**Result:** worked as predicted (+3380 against about 3300). New ISA freeze: this commit; its hash is recorded by
+the follow-up commit. Held-out credit carries over (every held-out program re-passed on this RTL).
+**Lesson:** none new (the binary-compatible encoding made "every test unchanged" a real check of the RTL change).
+**Inbox:** Yousef's 2026-12-18 item answered and moved to Addressed.
+**Next:** read the explore/pio build (area, slack, GL subset); then V1 on D1 (random differential test).
+
+---
+
 ## R097 · 2026-12-18 01:19 · WORK · V1 verification depth (step 1 of 5: D1's gate-level subset)
 **Hypothesis:** If D1's test Makefile selects a short subset only when GATES=yes, the `gds_explore` GL job runs one
 model-exact test per program class on the real netlist in well under an hour, adding gate-level checking to D1 with

@@ -9,6 +9,10 @@ directly from your PC).
 
 ## Open
 
+(none)
+
+## Addressed
+
 - 2026-12-18, answering "Needs you: the Converge choice": **D1 (`explore/pio`, the PIO-style engine) is the
   Converge design.** The decision is made, so from now on:
   - Stop limiting work to steps that pay off either way. Spend the rest of Explore on D1 only: whatever makes D1
@@ -30,8 +34,14 @@ directly from your PC).
        goes negative, stop and tell me instead of trimming the memory.
     After that, programs that needed more than 32 words are in scope for D1, starting with the full CAN receiver
     (destuff, resync and ACK together).
-
-## Addressed
+  *R098: done. D1 is the Converge design and D2 is parked (DIRECTIONS, STATUS, FUNDAMENTALS). Program memory: 64
+  words. JMP keeps its condition at [7:5] and takes target bit 5 from operand bit 8, which was unused, so every
+  existing program word is unchanged (cleanest: no re-encoding, two gates of decode). The host port's address and
+  the PC are 6 bits. All 88 existing tests (every held-out program) pass unchanged, plus `test_imem_64_words` (code
+  at 32-63, the wrap from 63 to 0, the model clock for clock): 89/89. Local area 9173 -> 12553 cells, 1437 -> 2207
+  flip-flops. New freeze = the R098 commit (hash recorded in the journal and D1's README). One gds_explore build of
+  explore/pio (with the R097 GL subset) was started after the push; the next step records area and slack, and stops
+  to tell you if either slack is negative. V1 continues on D1 only.*
 
 - 2026-12-16, answering the STATUS question about real timing for explore designs: option (a) is done. There is now a
   manual workflow, `.github/workflows/gds_explore.yaml`, that builds any `explore/<name>` design with the real IHP

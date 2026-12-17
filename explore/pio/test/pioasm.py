@@ -4,7 +4,7 @@ The reference model is the instruction set's specification in executable form: t
 Keep it in step with explore/pio/README.md and explore/pio/src/pio_engine.v.
 """
 
-AW = 5
+AW = 6  # 64 words (R098)
 DEPTH = 1 << AW
 
 OP_JMP, OP_SET, OP_PULL, OP_OUT, OP_IN, OP_PUSH, OP_WAIT = 0, 1, 2, 3, 4, 5, 6
@@ -20,8 +20,10 @@ def _word(op: int, delay: int, side: int, arg: int) -> int:
 
 
 def jmp(target: int, cond: int = ALWAYS, delay: int = 0, side: int = 0) -> int:
+    """Target bits [4:0] in operand [4:0], target bit 5 in operand [8] (R098: a spare bit, so 32-word programs keep
+    their encoding)."""
     assert 0 <= target < DEPTH and 0 <= cond < 8
-    return _word(OP_JMP, delay, side, (cond << 5) | target)
+    return _word(OP_JMP, delay, side, ((target >> 5) << 8) | (cond << 5) | (target & 0x1F))
 
 
 def set_(dest: int, value: int, delay: int = 0, side: int = 0) -> int:
@@ -160,6 +162,7 @@ class Engine:
         sel, n = arg >> 5, (arg & 0x1F) or 32
         mask_n = (1 << n) - 1
         if op == OP_JMP:
+            sel &= 7  # cond is [7:5]; [8] is target bit 5 (R098)
             take = {ALWAYS: True, X_ZERO: self.x == 0, X_DEC: self.x != 0,
                     Y_ZERO: self.y == 0, Y_DEC: self.y != 0,
                     PIN: (self._rot(t) >> self.jmp_pin) & 1 == 1}.get(sel, False)
@@ -168,7 +171,7 @@ class Engine:
             if sel == Y_DEC:
                 self.y = (self.y - 1) & 0xFFFF
             if take:
-                self.pc = arg & (DEPTH - 1)
+                self.pc = (((arg >> 8) & 1) << 5 | (arg & 0x1F)) & (DEPTH - 1)
         elif op == OP_SET:
             dest, value = arg >> 8, arg & 0xFF
             if dest == PINS:

@@ -196,6 +196,8 @@ so R071's +-0.5 % is about df 0.25 %, and the comparisons with 1.58 % written be
 destuffing, CRC) or a larger program memory would have to answer.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
+**Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below
+is kept as the record of the evidence.
 The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scoring order of PROTOCOL.md:
 1. **Held-out protocols (flexibility):** 11 on each, zero RTL change since each freeze. D1: all 11 chip-handled.
    D2: 9 chip-handled, SWD and JTAG only as bit engines with the host making the protocol decisions (4-6 host round

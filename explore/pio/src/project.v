@@ -40,7 +40,7 @@ module tt_um_yousefalaaeldin_protoemu (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  localparam AW = 5;
+  localparam AW = 6;  // 64-word program memory (R098, Yousef 2026-12-18)
 
   wire          imem_we;
   wire [AW-1:0] imem_waddr;
