@@ -81,3 +81,4 @@ R069,2026-12-17,2482e35,B4,explore/pio,69,69,5,9,9173,1437,,,,,,CAN stuff bit af
 R069,2026-12-17,2482e35,B4,explore/pru,48,48,4,9,7120,,,,,,,CAN stuff bit after last CRC bit exact clock for clock; git diff 11653de empty
 R071,2026-12-17,c6afeed,B4,explore/pio,71,71,5,9,9173,1437,,,,,,"CAN listen-only receiver measurement (31 instr, destuff on chip; hard sync: 0.5% ok, 0.7% fails); not a held-out pass; git diff e1c89ef empty"
 R072,2026-12-17,6ab91b4,B4,bench/selftest,58,58,,,,,,,,,,"MDIO clause 22 station model (mdio.py): 4 self-tests, 4 mutation checks"
+R073,2026-12-17,e2c9d85,B4,explore/pio,75,75,5,10,9173,1437,,,,,,"MDIO station held-out (26 instr, 2.5 MHz MDC; PHY margin 21 clk); git diff e1c89ef empty"

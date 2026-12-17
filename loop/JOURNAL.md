@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R073 · 2026-12-17 18:25 · WORK · B4 held-out breadth (step 6 of 8: MDIO station on D1)
+**Hypothesis:** If MDC rides on side-set and MDIO is driven by OUT, released by SET PINDIRS and read by IN on the
+instruction that raises MDC, a clause 22 station fits D1 in about 26 instructions (paper count) with one TX word per
+frame (14 header bits, a read/write bit that doubles as TA's first 1, then 17 bits) and one RX word back per frame
+(L28); held-out D1 9 -> 10 with no RTL change.
+**Did:** `explore/pio/test/test.py`: `mdio_program` (26 instructions), `mdio_word`, `mdio_session` (the bench PHY on
+`MdioLine` with the design's MDIO pin; the PHY's wire errors returned from its task so negatives can catch them),
+4 tests: frames judged by the PHY (writes, read-backs, read-only ID, unknown register, absent address 0xFFFF with TA
+at the pull-up); exact write frame (pins = model clock for clock, 64 MDC rises, every high phase 12 clocks, lows at
+least 12); negatives (31-cycle preamble, 8-clock MDC phases, no release for a read: each caught with its reason);
+read margin. README row and measurement row, FUNDAMENTALS table, DIRECTIONS, STATUS.
+**Measured:** explore/pio 71/71 -> 75/75; `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty. 26 instructions
+(paper count 26). Read margin: my hand figure (20 clocks) was 1 short; the sweep measured 21 clocks pass, 22 fail
+(350 ns, above 802.3's 300 ns), and the test asserts the measured pair. One harness fault on the way, not in the
+program: the PHY's error was raised in its own task, out of the negative test's reach (now returned, as the bench
+self-test does).
+**Result:** worked; MDIO passed on the first run. Held-out D1 9 -> 10, all chip-handled.
+**Lesson:** none new (L18 held exactly; L24 applied: the margin is measured and its limit seen to bite).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R074: MDIO station on D2, paper count first.
+
+---
+
 ## R072 · 2026-12-17 18:24 · REVIEW · B4 held-out breadth (second model: MDIO)
 **Hypothesis:** If this review writes the MDIO model with self-tests that each fail under a matching mutation, and
 settles what R070-R071 mean for the benchmark, B4's next two work steps can run MDIO on both designs, and the CAN

@@ -330,6 +330,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   in this review:** MDIO (`bench/protocols/mdio.py`), clause 22 station. Plan: R073 MDIO on D1, R074 on D2, 1 spare
   (8 of 8). I2S (the third model) would need a budget extension at R078; decided there against the time left (the
   Explore phase ends 2026-12-31).
+- **Progress:** step 6 (R073): MDIO station on D1, 26 instructions, chip-handled (held-out D1 9 -> 10). Paper
+  count 26, the same; read margin measured: the PHY may be 21 clocks late.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test
