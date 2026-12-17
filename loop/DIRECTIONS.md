@@ -162,7 +162,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (model added in this review). R036 is the next review.
 
 ## B2 held-out breadth campaign: every new held-out model on both frozen designs
-- **Status:** active from R037 (decided in the R036 review).
+- **Status:** **done (R057 review): 14 of 15 steps (R037-R041, R043, R047, R049-R053, R055, R056).** Active from
+  R037 (decided in the R036 review).
 - **Goal:** raise the flexibility score (the top judging item) and test the D1/D2 ceiling before Converge: each
   held-out model, new or untried, run on both frozen designs with no RTL change. First Manchester (model R036; the
   design as receiver recovers the clock from an edge in every bit, the open half of FUNDAMENTALS primitive 9), then
@@ -215,6 +216,39 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 14 (R056): DMX512 transmitter on D2, 20 instructions, chip-handled (held-out D2 7 -> 8). Every
   held-out model in the benchmark now passes on both frozen designs: D1 8 chip-handled, D2 6 + 2 host-assisted. B2's
   goal is met with 1 step of its budget left; the R060 review closes it and plans the run-up to Converge.
+- **R057 review: closed** (brought forward from R060: B2 had no step left to take, so a work run had no direction).
+  Outcome: all 8 held-out models pass on both frozen designs with no RTL change since each freeze (`git diff`
+  against `e1c89ef` and `11653de` empty): D1 8 chip-handled (largest program 29 of 32, SWD); D2 6 chip-handled + 2
+  host-assisted (SWD and JTAG as bit engines; the chip-handled split does not fit 32 words). Held-out counts went
+  D1 4 -> 8, D2 4 -> 8 in 14 steps. Lessons: L21 (model first, shared host encoding), L22 (fix the split before
+  comparing), evidence for L17's shape; candidates C21 (output delay) and C22 (start-up glitch) open into B3.
+
+## B3 margins and start-up campaign: make every passing program robust on both frozen designs
+- **Status:** active from R058 (decided in the R057 review).
+- **Why now, and why this:** Explore has 14 days left and the Converge choice (D1 or D2) is Yousef's (rule 14), so the
+  next work must pay off under either choice. B2 showed that a passing test can hide a real bug when the bench model
+  is more forgiving than hardware: D1's JTAG read at the synchroniser minimum (R053), D1's DMX512 start-up pulse
+  (R055). The judges weigh verification depth (scoring item 4) and the write-up; numbers quoted with no margin would
+  be wrong in the write-up. A new architecture (D3-D5) now would be built on one design's lessons with no time to
+  converge it; D4's assists in particular would mean choosing a base design.
+- **Hypothesis:** if every program that reads a target-driven pin is run with the target 1 clock slower
+  (`out_delay = 1`, R057) and every program that drives an idle-high pin is checked for a start-up pulse, then
+  1-3 more programs will show a zero-margin read or a start-up glitch like R053's and R055's, each fixable in the
+  program alone (no RTL change), and the fastest rates in STATUS will drop by about 1 clock of half period where
+  they were quoted at zero margin.
+- **Plan:** R058 SWD and JTAG tests at `out_delay = 1` on D1 and D2 (added as stronger tests, the old ones kept),
+  re-quote the rates; R059 C22: every program driving an idle-high pin (UART TX, DMX512, SWD/JTAG idle levels,
+  Manchester, NEC) on both designs, checked on the model for a pulse before the first frame; R060 review; then the
+  other reads of a device-driven pin (1-Wire presence and read slots, PS/2 device data, SPI slave's MISO is the
+  design's own) if their models can take a delay, and C16's sustained host-port rate measured once.
+- **Inherits:** the bench (now with `out_delay`), L7, L13, L19, L20, L21; both frozen designs and their suites.
+- **Done when:** every program that reads a target-driven pin has passed with 1 clock of target output delay or has
+  a written limit, every program that drives an idle-high pin is checked from reset, and STATUS quotes every fastest
+  rate with its margin; or 2026-12-31.
+- **Budget:** 6 steps (R058-R059, R061-R064; R060 is a review).
+- **Exit / park rule:** if the first two steps find nothing to fix, C21/C22 are judged in R060 and the rest of the
+  budget is cut to what still measures something new.
+- **Rule 6 still holds:** no RTL change in `explore/pio/src` or `explore/pru/src`; a fix is a program change.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

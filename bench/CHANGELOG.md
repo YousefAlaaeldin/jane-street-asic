@@ -114,3 +114,10 @@
   the grid, and broken senders caught with the right reason (80 us break, 6 us mark after break, one stop bit, no
   break). Mutation checks (not committed): without the grid check the off-rate senders pass; without the
   mark-after-break check the short mark passes. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-17 (R057 review): `SwdTarget` and `JtagTarget` take `out_delay` (clocks, default 0): every target output
+  change (SWDIO drive and release; TDO after TCK falls) is applied that many clocks after the edge the target saw,
+  as a real target's output delay. At 0 the models behave exactly as before (bench 45/45 unchanged, explore/pio
+  54/54, explore/pru 36/36, `src/` 3/3). Two self-tests (`test_swd_output_delay`, `test_jtag_output_delay`): the
+  change lands exactly 1 clock later at out_delay = 1 and the partner host still reads DPIDR / IDCODE; a delay of a
+  whole cycle (SWD 8, JTAG 4 = the low phase) makes the host read wrong, so the option is seen to bite (L7). Why:
+  candidate C21 (R053), every fastest rate so far was measured at zero output delay. Review-run addition (rule 5).

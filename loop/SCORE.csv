@@ -58,3 +58,5 @@ R054,2026-12-17,e06294c,B2,bench/selftest,45,45,,,,,,,,,,"DMX512 held-out model 
 R055,2026-12-17,df1c32e,B2,explore/pio,54,54,5,8,9173,1437,,,,,,"DMX512 transmitter held-out: 17 instr on frozen D1, 240 clk per bit, break 5634, MAB 768; RTL = model; git diff e1c89ef -- explore/pio/src empty"
 R056,2026-12-17,b447a32,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,CI gds for b447a32 (R046; src unchanged since e336186): same numbers; took 66 min with 9 gds runs queued
 R056,2026-12-17,4ed9e9c,B2,explore/pru,36,36,4,8,7120,,,,,,,"DMX512 transmitter held-out on frozen D2: 20 instr, chip-handled, break/MAB single DELAYs; RTL = model; git diff 11653de -- explore/pru/src empty"
+R057,2026-12-17,13f094a,D0,src,3,3,,,,,278,0.339,11.379,pass,pass,"CI gds for 13f094a (R056); all R047-R056 gds runs passed with the same numbers (49-71 min, up to 10 queued); src unchanged since e336186"
+R057,2026-12-17,13f094a,B3,bench/selftest,47,47,,,,,,,,,,"out_delay option on SwdTarget/JtagTarget + 2 self-tests that see it bite; default path unchanged (pio 54/54, pru 36/36, src 3/3)"

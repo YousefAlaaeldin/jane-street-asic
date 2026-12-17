@@ -1002,11 +1002,11 @@ async def test_manchester_rejects_bad_senders(dut):
 IDCODE = 0x2BA01477
 
 
-async def swd_setup(dut, hold=1, **host_kw):
+async def swd_setup(dut, hold=1, out_delay=0, half=4, **host_kw):
     line = SwdLine(dut.clk)
-    host = SwdHost(dut.clk, in_bit(dut, "drive", 7), line, half=4, **host_kw)
+    host = SwdHost(dut.clk, in_bit(dut, "drive", 7), line, half=half, **host_kw)
     await ClockCycles(dut.clk, 3)
-    tgt = SwdTarget(dut.clk, out_bit(dut, "sense", 7), line, idcode=IDCODE, hold=hold)
+    tgt = SwdTarget(dut.clk, out_bit(dut, "sense", 7), line, idcode=IDCODE, hold=hold, out_delay=out_delay)
     return host, tgt, line
 
 
@@ -1159,18 +1159,63 @@ async def test_swd_rejects_bad_hosts(dut):
     assert err is None and got == (7, None) and tgt.log == [], (got, err, tgt.log)
 
 
+async def swd_target_edges(dut, out_delay, half=4):
+    """A DPIDR read after a line reset; returns (read result, target error, clocks from each SWCLK rise to each change
+    of the target's drive or level while it drives)."""
+    host, tgt, line = await swd_setup(dut, out_delay=out_delay, half=half)
+    rec = []
+    clk = out_bit(dut, "sense", 7)
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            rec.append((clk(), line.target_oe(), line.level() if line.target_oe() else None))
+
+    r = cocotb.start_soon(record())
+
+    async def script():
+        await host.line_reset()
+        return await host.transfer(0, 1, 0x0)
+
+    got, err = await swd_session(tgt, script())
+    r.cancel()
+    line.target(0)
+    line.host(0)
+    rises = [i for i in range(1, len(rec)) if rec[i][0] and not rec[i - 1][0]]
+    changes = [i for i in range(1, len(rec)) if rec[i][1:] != rec[i - 1][1:]]
+    lags = sorted({i - max(r for r in rises if r < i) for i in changes})
+    return got, err, lags
+
+
+@cocotb.test()
+async def test_swd_output_delay(dut):
+    """R057 (C21): `out_delay` moves every target drive and release exactly that many clocks later after the SWCLK
+    rise; with 1 clock a host with 4-clock phases still reads DPIDR, and with a delay of a whole SWCLK cycle (8 clocks)
+    the host's read goes wrong (the option can make a host fail, L7). A delay of 5 still passes: this host reads just
+    before its next rise, 8 clocks after the target saw the last one."""
+    await start(dut)
+    got0, err0, lag0 = await swd_target_edges(dut, 0)
+    got1, err1, lag1 = await swd_target_edges(dut, 1)
+    assert err0 is None and err1 is None and got0 == got1 == (OK, IDCODE), (got0, got1, err0, err1)
+    assert len(lag0) == 1 and lag1 == [lag0[0] + 1], (lag0, lag1)
+    got5, err5, _ = await swd_target_edges(dut, 5)
+    assert err5 is None and got5 == (OK, IDCODE), (got5, err5)
+    got8, err8, _ = await swd_target_edges(dut, 8)
+    assert got8 != (OK, IDCODE) or err8 is not None, (got8, err8)
+
+
 # ---- JTAG (R048 review: held-out model) ----
 
 JTAG_ID = 0x4BA00477
 
 
-async def jtag_setup(dut, hold=1, min_half=2, half=4, **host_kw):
+async def jtag_setup(dut, hold=1, min_half=2, half=4, out_delay=0, **host_kw):
     """Host on drive[2:0] (TCK, TMS, TDI) seen by the target on sense[2:0]; TDO from the target on drive[3]."""
     host = JtagHost(dut.clk, in_bit(dut, "drive", 0), in_bit(dut, "drive", 1), in_bit(dut, "drive", 2),
                     out_bit(dut, "sense", 3), half=half, **host_kw)
     await ClockCycles(dut.clk, 3)
     tgt = JtagTarget(dut.clk, out_bit(dut, "sense", 0), out_bit(dut, "sense", 1), out_bit(dut, "sense", 2),
-                     in_bit(dut, "drive", 3), idcode=JTAG_ID, hold=hold, min_half=min_half)
+                     in_bit(dut, "drive", 3), idcode=JTAG_ID, hold=hold, min_half=min_half, out_delay=out_delay)
     await ClockCycles(dut.clk, 2)
     return host, tgt
 
@@ -1276,6 +1321,39 @@ async def test_jtag_rejects_bad_hosts(dut):
 
     _, err = await swd_session(tgt, script())
     assert err is None and tgt.log == [("ir", 0b0101)], (err, tgt.log)
+
+
+@cocotb.test()
+async def test_jtag_output_delay(dut):
+    """R057 (C21): `out_delay` = 1 moves every TDO change exactly 1 clock later after TCK falls, and a host with
+    4-clock phases still reads IDCODE; with a delay of 4 (the whole low phase) the host reads it wrong (L7)."""
+    await start(dut)
+    tck, tdo = out_bit(dut, "sense", 0), out_bit(dut, "sense", 3)
+    results = {}
+    for d in (0, 1, 4):
+        host, tgt = await jtag_setup(dut, out_delay=d)
+        rec = []
+
+        async def record():
+            while True:
+                await FallingEdge(dut.clk)
+                rec.append((tck(), tdo()))
+
+        r = cocotb.start_soon(record())
+
+        async def script():
+            await host.reset()
+            return await host.shift_dr(0, 32)
+
+        got, err = await swd_session(tgt, script())
+        r.cancel()
+        assert err is None, err
+        falls = [i for i in range(1, len(rec)) if not rec[i][0] and rec[i - 1][0]]
+        changes = [i for i in range(1, len(rec)) if rec[i][1] != rec[i - 1][1]]
+        results[d] = (got, sorted({i - max(f for f in falls if f < i) for i in changes}))
+    assert results[0][0] == results[1][0] == JTAG_ID, results
+    assert len(results[0][1]) == 1 and results[1][1] == [results[0][1][0] + 1], results
+    assert results[4][0] != JTAG_ID, results
 
 
 # ---- DMX512 (R054 review: held-out model) ----

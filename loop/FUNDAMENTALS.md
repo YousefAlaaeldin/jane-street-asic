@@ -38,7 +38,9 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 
 Every fastest rate above was measured against bench targets with no output delay; reads at the synchroniser
 minimum have no margin for a real target's delay (R053: D1's JTAG read TDO exactly 3 clocks after TCK fell and failed
-with a target 1 clock slower). Quote rates with their margin **[evidence: R053; candidate C21]**.
+with a target 1 clock slower). Quote rates with their margin **[evidence: R053; candidate C21]**. Since R057 the SWD
+and JTAG targets take `out_delay` (clocks from the edge they see to their output change; default 0, self-tested at
+0, 1 and a value large enough to break a host), so the re-quote is a measurement, not a hand edit of the model.
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)
@@ -140,7 +142,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | SWD host (held-out, B2) | 29 (R047): ACK pushed, JMP PIN on its first bit; write data sent by the host after OK; 6 clocks per SWCLK cycle | 20 (R049) as a generic bit engine with every decision on the host (D1's split: about 33-36 on paper, over 32); 6 clocks per SWCLK cycle; 4-5 host round trips per transaction. D1 under the same split: 13, measured (R052) |
-| JTAG host (held-out, B2) | 27 (R050): the chip walks the TAP; 8 clocks per TCK cycle | 14 (R051) as a bit engine with the host walking the TAP (the chip walking it: about 49 on paper); 9 clocks per TCK cycle; 6 round trips per 32-bit scan. D1 as the same bit engine: 8, measured (R052) |
+| JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; 8 clocks per TCK cycle with 1 clock of margin (TDO read at the rise) | 14 (R051) as a bit engine with the host walking the TAP (the chip walking it: about 49 on paper); 9 clocks per TCK cycle; 6 round trips per 32-bit scan. D1 as the same bit engine: 8, measured (R052) |
 | DMX512 transmitter (held-out, B2) | 17 (R055): one bit per instruction, break by a loop; one word per slot | 20 (R056): 4 instructions per bit, break and mark after break as single DELAYs; chip-handled |
 | Held-out protocols passed | 8 (all chip-handled) | 8 (6 chip-handled + 2 host-assisted) |
 | Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
@@ -149,11 +151,19 @@ The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT mak
 faster; D2's simpler core is about a fifth smaller but deeper (its adder) and spends instructions on every pin move.
 After B1 (R027-R035) both pass the same 4 held-out protocols, but D2 needed all 32 instructions for two of them (NEC
 IR, PS/2), so its program memory is a hard ceiling now; D1's largest program is 26 **[evidence: R033, R035]**.
+After B2 (R037-R056) both designs pass all 8 held-out models with no RTL change since each freeze, but not in the
+same way: D1 handles all 8 on the chip (largest program 29, SWD); D2 handles 6 and passes SWD and JTAG only as a
+generic bit engine with the host making the protocol decisions (4-6 host round trips per transaction against 1-2),
+because the chip-handled split does not fit 32 words (about 33-36 and 49 on paper). Under the same split D1's
+programs are 0.57-0.65x D2's; the gap is widest for fast pin-moving transmitters (WS2812 9 vs 22) and narrowest for
+slow fixed-timing ones (DMX512 17 vs 20, UART TX 13 vs 14) **[evidence: R047-R056]**.
 
 ## Open questions [belief, to test]
 - Is an instruction set with "wait for pin" plus loops enough for every slow protocol? D1 says yes for the five
   tried (three designed, two held-out) **[evidence: R008-R016]**, and for receiving: UART RX on both designs and
-  SPI slave on D1 **[evidence: R027-R029]**. Data-dependent decisions beyond ACK/NACK and presence are untested.
+  SPI slave on D1 **[evidence: R027-R029]**. A three-way data-dependent decision (SWD's OK / WAIT / FAULT, acted on
+within one bit time) fits D1's chip-handled program, not D2's 32 words **[evidence: R047, R049]**. Still untested:
+receivers that recover a clock from data with bit stuffing (USB low speed), and anything faster than 6 clocks per bit.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell?

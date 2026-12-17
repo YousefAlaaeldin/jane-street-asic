@@ -26,7 +26,8 @@ pull-up). It logs every transaction as (rnw, apndp, addr, data, ack) in `log` (d
 raises AssertionError on a host error, phrased on the wire (L8): a first request after a line reset that is not a
 DPIDR read, a bad start, stop, park or parity bit, a write data parity error, SWDIO changing within `hold` design
 clocks after SWCLK rose while the host drives it, and the host driving SWDIO while the target does (contention, a
-missing turnaround). JTAG-to-SWD switching and the JTAG port are not modelled (the target speaks SWD only).
+missing turnaround). `out_delay` (default 0, added R057) delays every drive and release of SWDIO by that many
+clocks after the target sees SWCLK rise, as a real target's output delay does (C21). JTAG-to-SWD switching and the JTAG port are not modelled (the target speaks SWD only).
 SwdHost is its partner, used by the self-tests; flags make it a broken host.
 """
 from cocotb.triggers import FallingEdge
@@ -91,7 +92,7 @@ class SwdLine:
 
 class SwdTarget:
     def __init__(self, clk, get_swclk, line: SwdLine, idcode: int = 0x2BA01477, hold: int = 1,
-                 name: str = "swd"):
+                 name: str = "swd", out_delay: int = 0):
         self.clk, self.get_clk, self.line, self.name = clk, get_swclk, line, name
         self.idcode, self.hold = idcode, hold
         self.acks: list[int] = []
@@ -101,6 +102,8 @@ class SwdTarget:
         self.sticky = False
         self.ap: dict[tuple[int, int], int] = {}
         self.posted = self.last_read = 0
+        self.out_delay = out_delay  # clocks from the SWCLK rise it sees to its SWDIO drive or release (R057, C21)
+        self._pending: list[list] = []  # [clocks left, (oe, level)]
         self._stopped = False
 
     def stop(self) -> None:
@@ -115,6 +118,11 @@ class SwdTarget:
         prev, hold_left, hold_v = self.get_clk(), 0, 0
         while not self._stopped:
             await FallingEdge(self.clk)
+            for p in self._pending:
+                p[0] -= 1
+                if p[0] == 0:
+                    self.line.target(*p[1])
+            self._pending = [p for p in self._pending if p[0] > 0]
             if self.line.target_oe() and self.line.host_oe():
                 self._err("contention: the host drove SWDIO while the target did (missing turnaround)")
             if hold_left:
@@ -129,11 +137,17 @@ class SwdTarget:
                 proto.send(v)
             prev = c
 
+    def _out(self, oe: int, v: int) -> None:
+        if self.out_delay:
+            self._pending.append([self.out_delay, (oe, v)])
+        else:
+            self.line.target(oe, v)
+
     def _drive(self, v: int) -> None:
-        self.line.target(1, v)
+        self._out(1, v)
 
     def _release(self) -> None:
-        self.line.target(0)
+        self._out(0, 1)
 
     def _ack(self, apndp: int, rnw: int, addr: int) -> int:
         if not apndp:

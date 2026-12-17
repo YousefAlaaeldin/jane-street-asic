@@ -17,6 +17,8 @@ register value at update) on Update-DR, and records every state it passes throug
 AssertionError on a host error, phrased on the wire (L8): TMS or TDI changing at a TCK rising edge (it samples the
 levels held in the clock before the edge, L6, and they must still hold at the edge: setup) or within `hold` clocks
 after it, and a TCK high or low phase shorter than `min_half` clocks. TRST and boundary scan are not modelled.
+`out_delay` (default 0, added R057) delays every TDO change by that many clocks after the target sees TCK fall, as a
+real target's output delay does; a host must still read the right bit (C21: check sample points with 1 clock).
 JtagHost is its partner, used by the self-tests; flags make it a broken host.
 """
 from cocotb.triggers import FallingEdge
@@ -39,7 +41,7 @@ NEXT = {
 
 class JtagTarget:
     def __init__(self, clk, get_tck, get_tms, get_tdi, set_tdo, idcode: int = 0x4BA00477, user: int = 0,
-                 hold: int = 1, min_half: int = 2, name: str = "jtag"):
+                 hold: int = 1, min_half: int = 2, name: str = "jtag", out_delay: int = 0):
         self.clk, self.get_tck, self.get_tms, self.get_tdi, self.set_tdo = clk, get_tck, get_tms, get_tdi, set_tdo
         self.idcode, self.user, self.hold, self.min_half, self.name = idcode, user, hold, min_half, name
         self.state = TLR
@@ -49,6 +51,8 @@ class JtagTarget:
         self.log: list[tuple] = []
         self.states: list[str] = []
         self._stopped = False
+        self.out_delay = out_delay
+        self._pending: list[list] = []  # [clocks left, TDO level]
         set_tdo(1)
 
     def stop(self) -> None:
@@ -89,13 +93,25 @@ class JtagTarget:
         self.states.append(NAMES[nxt])
 
     def _fall(self) -> None:
-        self.set_tdo(self.sr[0] if self.state in (SH_DR, SH_IR) else 1)
+        v = self.sr[0] if self.state in (SH_DR, SH_IR) else 1
+        if self.out_delay:
+            self._pending.append([self.out_delay, v])
+        else:
+            self.set_tdo(v)
+
+    def _tick_pending(self) -> None:
+        for p in self._pending:
+            p[0] -= 1
+            if p[0] == 0:
+                self.set_tdo(p[1])
+        self._pending = [p for p in self._pending if p[0] > 0]
 
     async def run(self) -> None:
         prev_tck, prev_tms, prev_tdi = self.get_tck(), self.get_tms(), self.get_tdi()
         hold_left, hold_v, phase = 0, (0, 0), self.min_half  # the first phase is not judged
         while not self._stopped:
             await FallingEdge(self.clk)
+            self._tick_pending()
             tck, tms, tdi = self.get_tck(), self.get_tms(), self.get_tdi()
             if hold_left:
                 if (tms, tdi) != hold_v:

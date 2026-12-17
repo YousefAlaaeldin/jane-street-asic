@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R057 · 2026-12-17 08:09 · REVIEW · B2 held-out breadth campaign (close) -> B3
+**Hypothesis:** If this review closes B2, adds an output-delay option to the SWD and JTAG targets (C21) and picks a
+next direction that pays off under either Converge choice, the remaining Explore steps measure robustness on both
+frozen designs instead of waiting on Yousef's D1/D2 decision.
+**Why a review now:** R057 is not a multiple of 6 and nothing stalled, but DIRECTIONS said B2 ends after R056, so a
+work run had no direction, and choosing the next one is a review decision. R060 is still a review (multiple of 6).
+**Did:** Preflight clean; CI green: every gds run for R047-R056 passed (49-71 min), recorded R056's (13f094a: 278
+cells, slack 11.379 ns, precheck 10/10, GL 3/3). Read R055-R056. Benchmark (review run, rule 5): `SwdTarget` and
+`JtagTarget` take `out_delay` (default 0; drive and release of SWDIO, and TDO, applied that many clocks after the
+edge the target saw); self-tests `test_swd_output_delay`, `test_jtag_output_delay`; `bench/CHANGELOG.md`.
+`FUNDAMENTALS.md`: B2's outcome under the D1/D2 table, JTAG row 27 -> 26, the open question on data-dependent
+decisions answered by SWD, the delay option noted. `DIRECTIONS.md`: B2 closed with its outcome; **B3 margins and
+start-up campaign** written (hypothesis, plan, budget 6, exit rule) before any work on it. `LESSONS.md`: C16, C21,
+C22 kept as candidates (no second case yet). STATUS rewritten: the Converge choice moved to "Needs you" with its
+2027-01-01 date; the stale rule-5 question removed; counts corrected to 8 and 6 + 2.
+**Measured:** bench self-tests 45/45 -> 47/47. The SWD test's first version asserted that a 5-clock delay breaks the
+partner host; it does not (the host reads just before its next rise, 8 clocks after the target saw the last one), so
+the test now shows 5 passing and 8 (a whole cycle) failing; JTAG fails at 4 (the low phase). At out_delay = 1 the
+target's changes land exactly 1 clock later than at 0 and DPIDR / IDCODE still read right. Default path unchanged:
+explore/pio 54/54, explore/pru 36/36, `src/` 3/3.
+**Result:** B2 done in 14 of 15 steps: held-out D1 4 -> 8 (all chip-handled), D2 4 -> 8 (6 + 2 host-assisted), no RTL
+change. Next direction B3 chosen because the D1/D2 choice is Yousef's (rule 14): it works on both frozen designs
+and improves the numbers the write-up will quote. D3-D5 not started: each would need a base design or more time than
+Explore has left.
+**Lesson:** none new; C21's tooling now exists, so B3 can judge it.
+**Inbox:** none open.
+**Next:** R058 (B3): SWD and JTAG RTL tests at `out_delay = 1` on D1 and D2, as new tests beside the old ones;
+re-quote the fastest rates with their margin.
+
+---
+
 ## R056 · 2026-12-17 05:22 · WORK · B2 held-out breadth campaign (step 14 of 15, DMX512 on D2)
 **Hypothesis:** D2's 14-bit DELAY makes the break and the mark after break one instruction each, and a data bit is 4
 one-clock instructions plus a DELAY, so a chip-handled DMX512 transmitter with D1's word format fits in about 20
