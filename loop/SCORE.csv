@@ -91,3 +91,5 @@ R078,2026-12-17,923bace,B4,bench/selftest,62,62,,,,,,,,,,open-drain check moved 
 R079,2026-12-17,304770e,B4,explore/pru,57,57,4,11,7120,,,,,,,"I2S controller held-out (25 instr, gap-free; host-port bound h=11 batched, h=13 unbatched, ~2.2x D1); git diff 11653de empty"
 R080,2026-12-17,099bba9,B4,explore/pio,81,81,5,11,9173,1437,,,,,,I2S pulls first frame before any SCK edge (17 instr); starts empty; git diff e1c89ef empty
 R080,2026-12-17,099bba9,B4,explore/pru,58,58,4,11,7120,,,,,,,I2S start needs first frame preloaded (fix ~33 words on paper); git diff 11653de empty
+R082,2026-12-17,b752e00,B5,explore/pio,82,82,5,11,9173,1437,,,,,,"1-Wire presence corners all pass; read margin hold 10us ok, 9us fails; git diff e1c89ef empty"
+R082,2026-12-17,b752e00,B5,explore/pru,59,59,4,11,7120,,,,,,,"1-Wire presence corners all pass; read margin hold 10us ok, 9us fails; git diff 11653de empty"

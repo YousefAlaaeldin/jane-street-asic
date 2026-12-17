@@ -28,7 +28,7 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 |---|---|---|---|
 | UART 115200 | bit = 520 clocks | about +-2 % per frame | stop bit, 520 |
 | WS2812 | 0-high 15-33 clocks, 1-high 39-57 | bands 18 clocks wide; bit period 39-111 | reset >= 3000 (50 us) |
-| 1-Wire | write-1 low < 900 (15 us), sample at about 900 | a few us | reset 28,800 (480 us) |
+| 1-Wire | write-1 low < 900 (15 us), sample at about 900 | a few us; both designs' masters sample 9-10 us into a read slot, 5 us inside the spec's 15, and pass every presence-timing corner **[evidence: R082]** | reset 28,800 (480 us) |
 | SPI / I2C master | half period chosen by the program (>= 2) | edges must keep data stable across the sampling edge | clock stretching: unbounded, needs wait-on-pin |
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |

@@ -59,6 +59,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R082 | 59/59 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: 1-Wire at the slave's presence-timing corners (all pass) and its read margin (10 us passes, 9 fails, as D1) |
 | R080 | 58/58 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: I2S start needs the first frame preloaded (measured and tested; the pull-first fix is about 33 words on paper) |
 | R079 | 57/57 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: I2S controller held-out program (25 instructions, a gap-free stream; host-port rate measured) |
 | R075 | 53/53 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: start-up check (L25) of the CAN and MDIO programs (`test_startup_idle_levels_b4`) |

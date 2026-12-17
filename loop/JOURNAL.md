@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R082 · 2026-12-17 21:19 · WORK · B5 spec corners (step 1 of 5: 1-Wire)
+**Hypothesis:** If both designs' 1-Wire programs run Read ROM against slaves at every corner of the bench model's
+ranges (presence start 15/60 us, length 60/240 us, read-0 hold 1/15 us), all 8 pass with no program change, because
+the masters sample presence and read slots inside the windows the spec guarantees.
+**Did:** Both test files: `onewire_run` takes `slave_kw` for the slave's timings; `ow_read_rom_ok`; new
+`test_onewire_heldout_corners`. READMEs (measurement rows), DIRECTIONS, FUNDAMENTALS (1-Wire timing row), STATUS.
+**Measured:** presence corners: 4 of 4 pass on both designs. The hold dimension was wrong in my hypothesis: the
+model's `hold_us` is how long the slave holds a 0 after the master's edge (the master must release before it), and
+real slaves guarantee about 15 us, the model's maximum; below 15 is outside the spec, not a corner. So it became a
+margin measurement (L24), swept 15 down: 10 us passes, 9 reads every 0 as 1, on both designs (they sample 9-10 us
+into the slot). The test asserts the 4 corners and the measured pair. One harness slip on the way: D2's first sweep
+used D1's word helpers (D2 sends a reset as 0x8000 and bytes as they are). explore/pio 81/81 -> 82/82, explore/pru
+58/58 -> 59/59; `src/` 3/3; no RTL change.
+**Result:** worked: no corner fails, and both read points sit 5 us inside the spec.
+**Lesson:** none new (L24 applied: the margin measured, its limit seen to bite).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R083 (B5): PS/2 at 30 and 50 us clock half periods on both designs.
+
+---
+
 ## R081 · 2026-12-17 21:18 · REVIEW · B4 closed; B5 spec corners chosen
 **Hypothesis:** If this review scores B4 (its budget used up at R080) against its exit criteria, closes it, and picks
 the next direction from what pays off for either design, the remaining Explore days go to work that counts whichever

@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R081 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R082 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B5 spec corners** (from R082, 5 steps): run the open-drain programs (1-Wire and PS/2 on both designs, I2C on D1) against devices at the edges of their specs; the bench already models the ranges. **B4 done (R081):** CAN 2.0A transmit, MDIO and I2S pass on both frozen designs, held-out D1 8 -> 11 (all chip-handled), D2 8 -> 11 (9 + 2 host-assisted), zero RTL change. |
+| Working on | **B5 spec corners** (5 steps, 1 used; 1-Wire passes every presence corner on both designs, read margin 5 us inside the spec, R082): run the open-drain programs (1-Wire and PS/2 on both designs, I2C on D1) against devices at the edges of their specs; the bench already models the ranges. **B4 done (R081):** CAN 2.0A transmit, MDIO and I2S pass on both frozen designs, held-out D1 8 -> 11 (all chip-handled), D2 8 -> 11 (9 + 2 host-assisted), zero RTL change. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 62/62; open-drain discipline enforced by the bench itself (R078) |
@@ -13,17 +13,18 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R082 (work, B5): 1-Wire on both designs at the slave's 4 presence-timing corners, all pass with no program change; read margin measured: a 0 held 10 us reads right, 9 us fails (both designs); explore/pio 82/82, explore/pru 59/59.
 - R081 (review): B4 closed (done when met); B5 spec corners chosen; FUNDAMENTALS gains a one-page D1/D2 summary for the Converge choice; L26 gains R077/R079.
 - R080 (work, B4 spare): I2S started with an empty FIFO failed on both (lead before the first PULL); D1 fixed by pulling first (17 instructions), D2's fix is about 33 words, so its host must preload (tested); explore/pio 81/81, explore/pru 58/58.
 - R079 (work, B4): I2S controller on D2, 25 instructions, chip-handled: data and the WS pattern each shifted as a 32-bit register; gap-free down to 22 clocks per bit clock batched (26 unbatched), about 2.2x D1; explore/pru 57/57, no RTL change.
 - R078 (review): B4 continues (9 of 11); the open-drain check moved into the bench's `design_puller`, and the open-drain line fixed to ask the design while a device pulls (the check had never run in that case); C25; all suites pass in full.
 - R077 (work, B4): I2S controller on D1, 14 instructions, every bit clock exactly 2h; gap-free down to 10 clocks per bit clock with batched host writes (12 unbatched; the port binds, the program runs at 6); explore/pio 80/80, no RTL change.
-- R076 (review): B4 extended by 3 steps for I2S (`bench/protocols/i2s.py`: every bit clock period must equal the first; 3 self-tests, 4 mutations); L18 and L25 gain evidence; R075's mutation claim now holds on D1 too; FUNDAMENTALS reviewed.
 
 ## Next up
-1. **R082 (B5): 1-Wire at the slave's spec corners on both designs** (presence delay 15/60 us, presence 60/240 us,
-   read-0 hold 1/15 us), no program change expected.
-2. R083 (B5): PS/2 at 30 and 50 us half periods on both designs. R084 review: the I2C slave's data hold time (bench).
+1. **R083 (B5): PS/2 at 30 and 50 us clock half periods on both designs** (the device model's spec range), no
+   program change expected.
+2. **R084 review** (a multiple of 6): the I2C slave's data hold time (a bench option it does not have yet), C25, B5
+   so far. Then R085 I2C at the corners on D1, R086 spare.
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote

@@ -426,6 +426,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 5 steps (R082, R083, R085, R086, plus R084's bench addition).
 - **Exit / park rule:** a corner that fails is fixed in the program if that fits in 32 words and one step; otherwise
   it is written up with its cause, and B5 moves on.
+- **Progress:** step 1 (R082): 1-Wire on both designs passes Read ROM at all 4 presence-timing corners (start 15/60
+  us, length 60/240 us), no program change. The model's `hold_us` (1-15) turned out not to be a spec range but how
+  long the slave holds a 0 after the master's edge (real slaves guarantee about 15 us), so it is measured as the read
+  margin instead: 10 us passes and 9 fails on both designs, so both sample 9-10 us into the slot, 5 us inside the
+  spec's 15.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

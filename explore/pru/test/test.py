@@ -604,12 +604,12 @@ def onewire_program(write0_release=3900):
     ]
 
 
-async def onewire_run(dut, words, rom=None, program=None, device=True):
+async def onewire_run(dut, words, rom=None, program=None, device=True, slave_kw=None):
     host = await reset(dut)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
                          observers=[in_bit(dut, "uio_in", 0)])
     cocotb.start_soon(line.run())
-    slave = OneWireSlave(dut.clk, line, us=60, rom=rom) if device else None
+    slave = OneWireSlave(dut.clk, line, us=60, rom=rom, **(slave_kw or {})) if device else None
     prog = program or onewire_program()
     assert len(prog) <= 32
     await load(host, prog)
@@ -2693,3 +2693,38 @@ async def test_i2s_heldout_start_needs_preload(dut):
     assert err and "stream stalled" in err and not rcv.frames, (err, rcv.frames)
     rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES, preload=2)
     assert err is None and rcv.frames == I2S_TEST_FRAMES, (err, len(rcv.frames))
+
+
+# ---- R082 (B5): 1-Wire at the slave's spec corners (no program change) ----
+
+OW_ROM_B5 = make_rom(0x28, 0x0000_00AB_CDEF)
+
+
+async def ow_read_rom_ok(dut, **slave_kw):
+    """Reset + Read ROM against a slave with these timings: (ok, detail). ok = presence seen and the ROM read exactly
+    with a valid CRC."""
+    words = [0x8000, 0x33] + [0xFF] * 8
+    try:
+        log, rx = await onewire_run(dut, words, rom=OW_ROM_B5, slave_kw=slave_kw)
+    except AssertionError as e:
+        return False, str(e)
+    got = [ow_byte_of(w) for w in rx[2:10]]
+    ok = ow_presence(rx[0]) and got == OW_ROM_B5 and crc8(got) == 0
+    return ok, (ow_presence(rx[0]), [hex(b) for b in got])
+
+
+@cocotb.test()
+async def test_onewire_heldout_corners(dut):
+    """B5 (R082): the 1-Wire program, unchanged, against slaves at the corners of the presence timing (the pulse
+    starting 15 or 60 us after the reset pulse ends, lasting 60 or 240 us): Read ROM at each, presence seen and the
+    ROM exact with a valid CRC. And the read margin, measured (L24): a slave that holds a 0 for 10 us after the
+    master's edge reads right, 9 us reads every 0 as 1, so the program samples 9-10 us into the slot, 5 us inside the
+    15 us the spec guarantees (the same on both designs; the limit is seen to bite, L7)."""
+    for pd in (15, 60):
+        for pl in (60, 240):
+            ok, d = await ow_read_rom_ok(dut, presence_delay_us=pd, presence_us=pl)
+            assert ok, (pd, pl, d)
+    ok, d = await ow_read_rom_ok(dut, hold_us=10)
+    assert ok, d
+    ok, d = await ow_read_rom_ok(dut, hold_us=9)
+    assert not ok, "a slave holding a 0 for only 9 us still read right"
