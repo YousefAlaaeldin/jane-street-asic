@@ -33,7 +33,7 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out, model R054) | bit 240 (250 kbaud, 8N2 slots of 11 bits) | +-2 % on every edge of a slot | break >= 88 us = 5,280, mark after break >= 8 us = 480 |
-| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin for the target's output delay **[evidence: R047, R053]** | WAIT retries, unbounded |
+| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin for the target's output delay; D2 6 with 2 clocks of margin **[evidence: R047, R053, R058]** | WAIT retries, unbounded |
 | JTAG host (held-out, model R048) | TCK chosen by the host (model minimum: 2 clocks per phase); a scan's last bit carries TMS = 1 | TMS/TDI stable from the clock before TCK rises until `hold` after; TDO changes after TCK falls, read before the next rise (synchroniser: 3 clocks) | Run-Test/Idle, unbounded |
 
 Every fastest rate above was measured against bench targets with no output delay; reads at the synchroniser
@@ -41,6 +41,11 @@ minimum have no margin for a real target's delay (R053: D1's JTAG read TDO exact
 with a target 1 clock slower). Quote rates with their margin **[evidence: R053; candidate C21]**. Since R057 the SWD
 and JTAG targets take `out_delay` (clocks from the edge they see to their output change; default 0, self-tested at
 0, 1 and a value large enough to break a host), so the re-quote is a measurement, not a hand edit of the model.
+R058 measured it: every D1 program reads a target-driven bit on the instruction that raises the clock, so its margin
+is h - 3 clocks (h = clocks per half cycle): SWD and the SWD bit engine 0 at 6 clocks per cycle, 1 at 8; JTAG and the
+JTAG bit engine 1 at 8. D2's bit engines read later in the cycle: SWD 2 clocks of margin at 6 clocks per cycle, JTAG
+5 at 9. So with at least 1 clock of margin SWD runs at 8 clocks per cycle on D1 and 6 on D2, JTAG at 8 on D1 and 9
+on D2 **[evidence: R058]**.
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)

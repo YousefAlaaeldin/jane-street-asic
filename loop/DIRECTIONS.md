@@ -249,6 +249,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Exit / park rule:** if the first two steps find nothing to fix, C21/C22 are judged in R060 and the rest of the
   budget is cut to what still measures something new.
 - **Rule 6 still holds:** no RTL change in `explore/pio/src` or `explore/pru/src`; a fix is a program change.
+- **Progress:** step 1 (R058): SWD and JTAG margins measured on both designs with the target late (7 new tests, each
+  with its failing limit). D1: h - 3 clocks in all four programs (SWD and SWD bit engine 0 at 6 clocks per cycle,
+  1 at 8; JTAG and JTAG bit engine 1 at 8). D2: SWD 2 at 6, JTAG 5 at 9. No program needed a fix: every quoted
+  rate already had a known margin except D1's SWD bit engine at 6 (R052), now quoted as zero margin.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

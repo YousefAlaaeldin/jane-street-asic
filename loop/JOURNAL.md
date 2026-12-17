@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R058 · 2026-12-17 08:22 · WORK · B3 margins and start-up campaign (step 1 of 6, SWD/JTAG margins)
+**Hypothesis:** If the SWD and JTAG programs on both designs run against targets whose output is 1 clock late
+(`out_delay`, R057), D1's programs will show a margin of exactly h - 3 clocks (each reads on the instruction that
+raises the clock, R053), so R052's SWD bit engine at 6 clocks per cycle fails at 1 clock late, while D2's bit
+engines, which read later in the cycle, keep at least 1 clock at their fastest rates.
+**Did:** Plumbed `out_delay` through the SWD and JTAG harnesses of both designs (default 0) and turned R052's two
+bit-engine tests into session helpers with the tests calling them (`swd_bit_session`, `jtag_bit_session`). First a
+throwaway matrix test per design (scratch, removed before commit) over h and delay. Then new tests, each with its
+failing limit (L7): D1 `test_swd_heldout_margin` (h 4: 1 late passes, 2 fails), `test_swd_heldout_margin_limit` (h 3:
+1 late fails), `test_jtag_heldout_margin` (h 4: 1 passes, 2 fails), `test_swd_bit_engine_margin` (h 4 passes 1; h 3
+fails 1, contention), `test_jtag_bit_engine_margin` (h 4: 1 passes, 2 fails); D2 `test_swd_heldout_margin` (SWCLK
+high 1: 2 late passes, 3 fails by contention), `test_jtag_heldout_margin` (TCK high 2: 5 passes, 6 fails). READMEs of
+both designs, FUNDAMENTALS (the margins), DIRECTIONS (progress), STATUS.
+**Measured:** matrix, D1: SWD h 4 / 1 late pass, h 3 / 1 fail, h 4 / 2 fail, h 5 / 2 pass; JTAG h 4 / 1 pass, h 4 / 2
+fail, h 5 / 2 pass, h 5 / 3 fail; SWD bit engine h 3 / 1 fail, h 4 / 1 pass, h 4 / 2 fail; JTAG bit engine h 4 / 1
+pass, h 4 / 2 fail, h 5 / 2 pass: margin h - 3 in all 4 programs. D2: SWD high 1 / 1 and 2 pass, 3 fail; JTAG high
+2 / 1-5 pass, 6 and 7 fail. Suites: explore/pio 54/54 -> 59/59, explore/pru 36/36 -> 38/38, `src/` 3/3. `git diff
+e1c89ef -- explore/pio/src` and `git diff 11653de -- explore/pru/src`: empty.
+**Result:** worked as predicted, and no program needed a fix: R053 had already moved D1's JTAG read; the one rate
+quoted with no margin was R052's D1 SWD bit engine at 6 clocks per cycle (now quoted 8 with 1 clock). With at least
+1 clock of margin: SWD 8 clocks per cycle on D1, 6 on D2; JTAG 8 on D1, 9 on D2. D2's bit-engine split costs host
+round trips but leaves its reads later in the cycle; the table now says so.
+**Lesson:** evidence for C21 (a second program family measured: the R052 SWD bit engine had the same zero margin
+R053 found in R047's SWD). Candidate refinement: on a design that samples on the clock-raising instruction, the
+margin is h - 3 by construction, so the fastest rate with margin is one clock per half period slower.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R059 (B3): C22 start-up check of every program that drives an idle-high pin, both designs, model first.
+
+---
+
 ## R057 · 2026-12-17 08:09 · REVIEW · B2 held-out breadth campaign (close) -> B3
 **Hypothesis:** If this review closes B2, adds an output-delay option to the SWD and JTAG targets (C21) and picks a
 next direction that pays off under either Converge choice, the remaining Explore steps measure robustness on both

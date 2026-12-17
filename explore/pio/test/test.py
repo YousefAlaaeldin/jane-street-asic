@@ -2054,13 +2054,13 @@ class SwdProbe:
         return SWD_WAIT, None, None, tries
 
 
-async def swd_setup(dut, program, hold=1):
+async def swd_setup(dut, program, hold=1, out_delay=0):
     """Load the program, connect SWDIO (uio 1) and SWCLK (uio 0) to the bench target; returns (probe, target, line,
     rise counter)."""
     host = await reset(dut)
     line = SwdLine(dut.clk, design_oe=lambda: (int(dut.uio_oe.value) >> 1) & 1,
                    design_out=lambda: (int(dut.uio_out.value) >> 1) & 1, observers=[in_bit(dut, "uio_in", 1)])
-    tgt = SwdTarget(dut.clk, out_bit(dut, "uio_out", 0), line, hold=hold)
+    tgt = SwdTarget(dut.clk, out_bit(dut, "uio_out", 0), line, hold=hold, out_delay=out_delay)
     cocotb.start_soon(line.run())
     await load(host, program, **SWD_CFG)
 
@@ -2087,9 +2087,9 @@ async def swd_setup(dut, program, hold=1):
     return SwdProbe(dut, host, served), tgt, line, counter
 
 
-async def swd_session(dut, h):
+async def swd_session(dut, h, out_delay=0):
     """The full script; returns (probe, target, counter, results)."""
-    probe, tgt, line, counter = await swd_setup(dut, swd_program(h))
+    probe, tgt, line, counter = await swd_setup(dut, swd_program(h), out_delay=out_delay)
     r = {}
     r["no_reply"] = await probe.xfer(0, 1, 0x0)        # before any line reset the target does not answer
     await probe.raw(SWD_LINE_RESET)
@@ -2243,10 +2243,10 @@ def jtag_scan_word(ir: bool, n: int) -> int:
 JTAG_RESET_WORD = 0
 
 
-async def jtag_setup(dut, program):
+async def jtag_setup(dut, program, out_delay=0):
     host = await reset(dut)
     tgt = JtagTarget(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
-                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477)
+                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477, out_delay=out_delay)
     await load(host, program, **JTAG_CFG)
 
     async def guarded():  # an exception left in a cocotb task would fail the test before we could look at it
@@ -2296,8 +2296,8 @@ class JtagProbe:
         raise AssertionError("timeout waiting for a scan's TDO word")
 
 
-async def jtag_session(dut, h, program=None):
-    host, tgt, served, counter = await jtag_setup(dut, program or jtag_program(h))
+async def jtag_session(dut, h, program=None, out_delay=0):
+    host, tgt, served, counter = await jtag_setup(dut, program or jtag_program(h), out_delay=out_delay)
     p = JtagProbe(dut, host, served)
     await p.reset()
     got = [await p.scan(False, 0, 32),                 # IDCODE after reset
@@ -2423,12 +2423,9 @@ class SwdBitProbe(SwdProbe):
         return ack, None, None
 
 
-@cocotb.test()
-async def test_swd_bit_engine(dut):
-    """D1 as D2's SWD bit engine (13 instructions, h = 3: 6 clocks per SWCLK cycle) passes D1's SWD script with every
-    decision on the host: the same target log, results and hand-counted SWCLK rises as D2's (ACK 0b111 gets only a
-    turnaround)."""
-    probe, tgt, line, counter = await swd_setup(dut, swd_bit_program(3))
+async def swd_bit_session(dut, h, out_delay=0):
+    """R052's script for the SWD bit engine; returns (probe, target, counter, results)."""
+    probe, tgt, line, counter = await swd_setup(dut, swd_bit_program(h), out_delay=out_delay)
     probe = SwdBitProbe(dut, probe.host, probe.served)
     r = {}
     r["no_reply"] = await probe.xfer(0, 1, 0x0)
@@ -2457,7 +2454,15 @@ async def test_swd_bit_engine(dut):
     assert not probe.served.done(), probe.served.result()
     tgt.stop()
     line.stop()
-    swd_check(probe, tgt, counter, r, no_reply=(0b111, None, None))
+    return probe, tgt, counter, r
+
+
+@cocotb.test()
+async def test_swd_bit_engine(dut):
+    """D1 as D2's SWD bit engine (13 instructions, h = 3: 6 clocks per SWCLK cycle) passes D1's SWD script with every
+    decision on the host: the same target log, results and hand-counted SWCLK rises as D2's (ACK 0b111 gets only a
+    turnaround)."""
+    swd_check(*(await swd_bit_session(dut, 3)), no_reply=(0b111, None, None))
 
 
 def jtag_bit_program(h: int):
@@ -2491,15 +2496,12 @@ def jtag_cycles(op):
     return head + [(int(i == n - 1), (value >> i) & 1, True) for i in range(n)] + [(1, 0, False), (0, 0, False)]
 
 
-@cocotb.test()
-async def test_jtag_bit_engine(dut):
-    """D1 as D2's JTAG bit engine (8 instructions, h = 4: 8 clocks per TCK cycle) passes D1's JTAG script with the host
-    walking the TAP: the same TAP log, results and final state; each operation is padded to whole words with TMS 0
-    cycles, which keep the TAP in Run-Test/Idle, and the TCK rises equal 16 per word."""
+async def jtag_bit_session(dut, h, out_delay=0):
+    """R052's script for the JTAG bit engine; returns jtag_check's arguments."""
     host = await reset(dut)
     tgt = JtagTarget(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
-                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477)
-    await load(host, jtag_bit_program(4), **JTAG_BIT_CFG)
+                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477, out_delay=out_delay)
+    await load(host, jtag_bit_program(h), **JTAG_BIT_CFG)
     counter = {"rises": 0}
 
     async def count():
@@ -2545,8 +2547,15 @@ async def test_jtag_bit_engine(dut):
     await ClockCycles(dut.clk, 100)
     assert not served.done(), served.result()
     tgt.stop()
-    p = type("P", (), {"rises": 16 * words})()
-    jtag_check(p, tgt, counter, got)
+    return type("P", (), {"rises": 16 * words})(), tgt, counter, got
+
+
+@cocotb.test()
+async def test_jtag_bit_engine(dut):
+    """D1 as D2's JTAG bit engine (8 instructions, h = 4: 8 clocks per TCK cycle) passes D1's JTAG script with the host
+    walking the TAP: the same TAP log, results and final state; each operation is padded to whole words with TMS 0
+    cycles, which keep the TAP in Run-Test/Idle, and the TCK rises equal 16 per word."""
+    jtag_check(*(await jtag_bit_session(dut, 4)))
 
 
 # ---- R055 (B2): held-out DMX512 transmitter (ISA frozen at e1c89ef; no RTL change) ----
@@ -2648,3 +2657,75 @@ async def test_dmx_heldout_negative(dut):
         except AssertionError as e:
             err = str(e)
         assert err and reason in err, f"expected '{reason}', got {err}"
+
+
+# ---- R058 (B3): sample margins with the target's output 1-2 clocks late (bench `out_delay`, R057; C21) ----
+# Each test runs a program at its quoted fastest rate against a target whose outputs change 1 clock after the edge it
+# saw, then shows the limit: 1 clock more delay breaks it. Every D1 program reads the target's bit on the instruction
+# that raises the clock, so its margin is h - 3 clocks (h = clocks per half cycle, 3 = the input synchroniser).
+
+async def expect_fail(coro):
+    """Runs a session that should fail; returns its error text (an AssertionError from the target or a check)."""
+    try:
+        await coro
+    except AssertionError as e:
+        return str(e) or "check failed"
+    return None
+
+
+async def swd_margin_case(dut, h, d):
+    swd_check(*(await swd_session(dut, h, out_delay=d)))
+
+
+@cocotb.test()
+async def test_swd_heldout_margin(dut):
+    """SWD host (R047) at h = 4 (8 clocks per SWCLK cycle, 7.5 MHz) passes the whole script with the target 1 clock
+    late; with 2 clocks late it fails (margin h - 3 = 1). At h = 3 (6 clocks, R047's fastest) the margin is 0: see
+    the limit test."""
+    await swd_margin_case(dut, 4, 1)
+    err = await expect_fail(swd_margin_case(dut, 4, 2))
+    assert err, "SWD at h = 4 passed with the target 2 clocks late: the margin is larger than h - 3"
+
+
+@cocotb.test()
+async def test_swd_heldout_margin_limit(dut):
+    """At h = 3, R047's quoted fastest rate (6 clocks per cycle), a target 1 clock late breaks the SWD host: that
+    rate has zero margin and is quoted as such."""
+    err = await expect_fail(swd_margin_case(dut, 3, 1))
+    assert err, "SWD at h = 3 passed with the target 1 clock late"
+
+
+@cocotb.test()
+async def test_jtag_heldout_margin(dut):
+    """JTAG host (R053: TDO read at the rise) at h = 4 (8 clocks per TCK cycle) passes with the target 1 clock late
+    and fails with 2 (margin h - 3 = 1)."""
+    jtag_check(*(await jtag_session(dut, 4, out_delay=1)))
+
+    async def late2():
+        jtag_check(*(await jtag_session(dut, 4, out_delay=2)))
+    err = await expect_fail(late2())
+    assert err, "JTAG at h = 4 passed with the target 2 clocks late"
+
+
+@cocotb.test()
+async def test_swd_bit_engine_margin(dut):
+    """The SWD bit engine (R052) at h = 4 passes with the target 1 clock late; at h = 3 (R052's quoted 6 clocks per
+    cycle) 1 clock late breaks it (contention: the target's late release meets the engine's next drive), so that
+    rate had zero margin."""
+    swd_check(*(await swd_bit_session(dut, 4, out_delay=1)), no_reply=(0b111, None, None))
+
+    async def fast():
+        swd_check(*(await swd_bit_session(dut, 3, out_delay=1)), no_reply=(0b111, None, None))
+    err = await expect_fail(fast())
+    assert err, "the SWD bit engine at h = 3 passed with the target 1 clock late"
+
+
+@cocotb.test()
+async def test_jtag_bit_engine_margin(dut):
+    """The JTAG bit engine (R052) at h = 4 passes with the target 1 clock late and fails with 2 (margin h - 3)."""
+    jtag_check(*(await jtag_bit_session(dut, 4, out_delay=1)))
+
+    async def late2():
+        jtag_check(*(await jtag_bit_session(dut, 4, out_delay=2)))
+    err = await expect_fail(late2())
+    assert err, "the JTAG bit engine at h = 4 passed with the target 2 clocks late"

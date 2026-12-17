@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R057 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R058 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B3 margins and start-up campaign** (from R058, 6 steps): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
+| Working on | **B3 margins and start-up campaign** (step 1 of 6 done: R058 SWD/JTAG margins on both designs): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (13f094a = R056): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets take an output delay (R057); self-tests 47/47 |
@@ -13,6 +13,7 @@
 | CI on `main` | green: every gds run R047-R056 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3) |
 
 ## Last runs
+- R058 (work, B3): SWD and JTAG margins with the bench target 1-6 clocks late, 7 new tests on both designs. D1: margin h - 3 clocks everywhere (SWD 0 at 6 clocks per cycle, 1 at 8; JTAG 1 at 8). D2: SWD 2 at 6, JTAG 5 at 9. No program needed a fix; explore/pio 54 -> 59, explore/pru 36 -> 38; no RTL change.
 - R057 (review): B2 closed (D1 8 chip-handled, D2 6 + 2, no RTL change); `out_delay` option on the SWD and JTAG targets with 2 self-tests that see it bite (bench 47/47; explore/pio 54/54, explore/pru 36/36, `src/` 3/3 unchanged at the default); B3 written; FUNDAMENTALS updated; gds runs R047-R056 recorded (all pass, unchanged).
 - R056 (work, B2): DMX512 transmitter on D2's frozen ISA in 20 instructions, chip-handled; 36/36. Every held-out model now passes on both designs.
 - R055 (work, B2): DMX512 transmitter on D1's frozen ISA in 17 instructions; the model check caught a start-up glitch (pin driven before its value was set), fixed in the program; 54/54.
@@ -20,9 +21,8 @@
 - R053 (work, B2 fix): D1's JTAG read TDO at the synchroniser minimum and failed a 1-clock-late target; now reads at the rise, 26 instructions.
 
 ## Next up
-1. R058 (B3): SWD and JTAG tests at `out_delay = 1` on D1 and D2 (new, stronger tests beside the old ones); re-quote the fastest rates with their margin.
-2. R059 (B3): C22 start-up check of every idle-high program on both designs (model first).
-3. R060: review (judge C21, C22; B3 budget).
+1. R059 (B3): C22 start-up check of every idle-high program on both designs (model first).
+2. R060: review (judge C21, C22; B3 budget).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
 | | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |
@@ -41,8 +41,8 @@
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041), branch-free (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
-| SWD host (held-out, B2) | 29 (R047): request byte and parities built by the host; ACK pushed, JMP PIN on its first bit picks the 33-bit read; the host sends write data only after seeing OK; 1-2 host round trips per transaction; down to 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin (R053) | 20 (R049), but only as a generic bit engine (write n bits / read n bits) with every SWD decision on the host: 4-5 round trips per transaction. D1's split counts 33-36 words on paper, over 32. Down to 6 clocks per SWCLK cycle. (D1 as the same bit engine: 13, R052) |
-| JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; one command word and one TDI word per scan; down to 8 clocks per TCK cycle with 1 clock of margin for the target's output delay | 14 (R051), only as a bit engine: the host walks the TAP with (TMS, TDI) pairs, 6 round trips per 32-bit scan; the chip walking it counts about 49 on paper (D1 as the same bit engine: 8, R052). Down to 9 clocks per TCK cycle |
+| SWD host (held-out, B2) | 29 (R047): request byte and parities built by the host; ACK pushed, JMP PIN on its first bit picks the 33-bit read; the host sends write data only after seeing OK; 1-2 host round trips per transaction; down to 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin (R053) | 20 (R049), but only as a generic bit engine (write n bits / read n bits) with every SWD decision on the host: 4-5 round trips per transaction. D1's split counts 33-36 words on paper, over 32. Down to 6 clocks per SWCLK cycle, with 2 clocks of margin for the target's output delay (R058). (D1 as the same bit engine: 13, R052; 0 margin at 6, 1 at 8) |
+| JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; one command word and one TDI word per scan; down to 8 clocks per TCK cycle with 1 clock of margin for the target's output delay | 14 (R051), only as a bit engine: the host walks the TAP with (TMS, TDI) pairs, 6 round trips per 32-bit scan; the chip walking it counts about 49 on paper (D1 as the same bit engine: 8, R052). Down to 9 clocks per TCK cycle, with 5 clocks of margin (R058) |
 | DMX512 transmitter (held-out, B2) | 17 (R055): one bit per instruction's delay, break by a loop, one TX word per slot | 20 (R056): 4 instructions per bit; break and mark after break as single DELAYs; chip-handled |
 | Held-out protocols passed | 8 (all chip-handled) | 8 (6 chip-handled + 2 host-assisted) |
 | Real (IHP) build, 8x4, 60 MHz | **meets 60 MHz**: setup slack +4.40 ns (path 12.2 ns), hold +0.056 ns; 10995 cells after P&R (8346 synth, 1436 flip-flops), 16.0 % of the core; precheck 10/10 (R046, frozen RTL). R045's depth fit predicted +5.9 ns | **meets 60 MHz**: setup slack +2.79 ns (path 13.8 ns), hold +0.115 ns; 8835 cells after P&R (6693 synth, 1241 flip-flops), 13.1 % of the core; precheck 10/10 (R045, frozen RTL) |
