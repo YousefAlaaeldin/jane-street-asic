@@ -164,9 +164,9 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; 8 clocks per TCK cycle with 1 clock of margin (TDO read at the rise) | 14 (R051) as a bit engine with the host walking the TAP (the chip walking it: about 49 on paper); 9 clocks per TCK cycle; 6 round trips per 32-bit scan. D1 as the same bit engine: 8, measured (R052) |
 | DMX512 transmitter (held-out, B2) | 17 (R055): one bit per instruction, break by a loop; one word per slot | 20 (R056): 4 instructions per bit, break and mark after break as single DELAYs; chip-handled |
 | MDIO station (held-out, B4) | 26 (R073): MDC on side-set at 2.5 MHz, MDIO released for TA by pin direction, read by IN as MDC rises; one word per frame each way; PHY may be 21 clocks late | 32 of 32 (R074), chip-handled: one shared bit loop shifts r1:r3 as one 32-bit register while it samples the line into r7, a phase counter picks the exit, the read/write decision is what is left of the header word after 14 bits; two words per frame each way; PHY may be 20 clocks late |
-| I2S controller (held-out, B4) | 14 (R077): SCK and WS on side-set, SD by OUT; one word per stereo frame; every bit clock exactly 2h; PULL in the frame's last high phase; gap-free down to h = 5 with batched host writes (the host port binds; the program runs at h = 3) | not yet (R079) |
+| I2S controller (held-out, B4) | 14 (R077): SCK and WS on side-set, SD by OUT; one word per stereo frame; every bit clock exactly 2h; PULL in the frame's last high phase; gap-free down to h = 5 with batched host writes (the host port binds; the program runs at h = 3) | 25 (R079): one loop over two 32-bit shifts (data r1:r5, WS pattern r3:r4 = 0x0001FFFE); two words per frame; gap-free down to h = 11 batched, 13 unbatched (about 2.2x D1: two host words per frame); the program runs at h = 9 |
 | CAN 2.0A transmitter (held-out, B4) | 30 (R067): bit stuffing on the chip (the last bit is the program counter, Y counts the run), every bit exactly 480 clocks, ACK read back; CRC on the host | 32 of 32 (R068): stuffing on the chip with no register for the last bit (the bus is read before driving: RX still shows it); every bit exactly 480 clocks; CRC on the host |
-| Held-out protocols passed | 11 (all chip-handled) | 10 (8 chip-handled + 2 host-assisted) |
+| Held-out protocols passed | 11 (all chip-handled) | 11 (9 chip-handled + 2 host-assisted) |
 | Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges
@@ -213,7 +213,10 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
   and 16 on D2 (about 234 and 117 kHz sample rates); 48 kHz (about 39) is far from either. **[belief, to test in
   B4]** D1 (R077): yes, in 14 instructions with every bit clock exact; measured with the bench host the fastest
   gap-free bit clock is 10 clocks (batched writes; 12 with one word per write and a poll), against the 8 the port
-  alone would allow, so the port plus the host's polling bind, not the engine (h = 3) **[evidence: R077]**.
+  alone would allow, so the port plus the host's polling bind, not the engine (h = 3) **[evidence: R077]**. D2
+  (R079): yes, in 25 instructions; gap-free down to 22 clocks per bit clock batched (26 unbatched), about 2.2x D1,
+  as the arithmetic said: a 16-bit PULL halves the host bandwidth per frame. So for streams the width of the
+  host-to-engine word matters as much as the engine **[evidence: R079]**.
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

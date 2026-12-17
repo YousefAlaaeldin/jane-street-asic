@@ -363,6 +363,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   benchmark work: open-drain discipline moved into the bench's `design_puller`, and the open-drain line fixed to
   ask the design's puller while a device pulls (it did not, so the check never ran in the fight it exists for;
   candidate C25). Deferred to the next review (R084): output-delay options for 1-Wire, PS/2 and I2C devices.
+- **Progress:** step 10 (R079): I2S controller on D2, 25 instructions, chip-handled (held-out D2 10 -> 11: 9
+  chip-handled + 2 host-assisted). Model first (L21): the RTL passed at once. One loop over two 32-bit shifts, the
+  WS pattern shifted like data. Host-port bound as predicted: about 2.2x D1's slowest gap-free bit clock (h = 11
+  batched, 13 unbatched). **I2S done on both designs: B4's third model, so B4 has met its "done when" (3 models
+  on both designs).** 1 spare step left (R080).
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

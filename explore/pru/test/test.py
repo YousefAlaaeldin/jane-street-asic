@@ -2532,3 +2532,151 @@ async def test_startup_idle_levels_b4(dut):
         if faults:
             bad[name] = faults[:3]
     assert not bad, f"start-up pulses: {bad}"
+
+
+# ---- R079 (B4): held-out I2S controller, Philips format (ISA frozen at 11653de; no RTL change) ----
+# SCK on uio pin 0, WS on pin 1, SD on pin 2, as on D1 (R077). Two TX words per stereo frame (PULL takes 16 bits):
+# left, then right, each sent MSB first.
+from bench.protocols.i2s import I2sReceiver
+
+SCK, WS, SD = 0, 1, 2
+
+
+def i2s2_program(h: int = 20, left_justified: bool = False):
+    """I2S controller, 25 instructions, chip-handled. One bit loop serves the whole frame: it shifts the data out of
+    r1:r5 (left, then right) as one 32-bit register and WS out of r3:r4, a second 32-bit register holding the frame's
+    WS pattern 0x0001FFFE (WS 1 at the left word's LSB, 0 at the right word's LSB: the Philips one-bit delay), so 0s,
+    1s and both WS changes share one code path. SCK falls, then WS and SD change; SCK rises h clocks after it fell and
+    is high h clocks. After the frame's last rise (DJNZ falls through) the high phase pulls both words, reloads the
+    pattern by two ADDIs (the shifts left r3 and r4 at 0) and the count, so every bit clock is exactly 2h while the
+    host keeps up; a late host stalls PULL with SCK high (the last frame is complete). Start: a 4-bit lead whose WS
+    bits are 0 0 1 0 (r3 = 0x2000), so the first frame's left MSB follows a WS change to 0 like every other.
+    Negative variant: left_justified (WS pattern 0x0000FFFF: WS changes with the MSB). h >= 9."""
+    assert 9 <= h <= 8000
+    B, HI = 6, 23
+    pat_hi, pat_lo = (0, -1) if left_justified else (1, -2)
+    prog = [
+        ldi(6, 1 << WS),                      # 0: WS 1, SCK 0, SD 0
+        pinw(6, W_PINS),                      # 1: values first (L25)
+        ldi(6, 0b111),                        # 2
+        pinw(6, W_DIRS),                      # 3: then drive all three
+        ldi(3, 0x2000),                       # 4: lead WS bits 0 0 1 0
+        ldi(2, 4),                            # 5
+        pin_set(SCK, CLR),                    # 6 B: SCK falls
+        shift(4, left=True),                  # 7: WS pattern r3:r4, MSB first
+        shift(3, left=True, bit_in=IN_C),     # 8: C = this bit clock's WS
+        pin_set(WS, EQ_C),                    # 9
+        shift(5, left=True),                  # 10: data r1:r5, MSB first
+        shift(1, left=True, bit_in=IN_C),     # 11: C = this bit clock's SD
+        pin_set(SD, EQ_C),                    # 12
+        delay(h - 8),                         # 13: low = 7 + (h - 7) = h
+        pin_set(SCK, SET),                    # 14: SCK rises
+        djnz(2, HI),                          # 15
+        pull(1),                              # 16: frame done: left word (stalls with SCK high if the host is late)
+        pull(5),                              # 17: right word
+        addi(3, pat_hi),                      # 18: WS pattern (r3, r4 are 0 after 32 shifts)
+        addi(4, pat_lo),                      # 19
+        ldi(2, 32),                           # 20
+        delay(h - 9),                         # 21: high = 8 + (h - 8) = h
+        bra(B),                               # 22
+        delay(h - 4),                         # 23 HI: high = SET, DJNZ, DELAY, BRA = h
+        bra(B),                               # 24
+    ]
+    assert len(prog) == 25 and prog[B] == pin_set(SCK, CLR) and prog[HI] == delay(h - 4)
+    return prog
+
+
+I2S_TEST_FRAMES = [(0x0000, 0xFFFF), (0x8000, 0x0001), (0x7FFF, 0x8001), (0x1234, 0xFEDC), (0x8003, 0x4006)] + \
+    [((i * 0x9E37 + 0x51) & 0xFFFF, (i * 0x7F4A + 0x1C3) & 0xFFFF) for i in range(15)]   # D1's frames (R077)
+
+
+async def i2s2_session(dut, frames, h=20, program=None, batch=1, **rcv_kw):
+    """Streams `frames` as two TX words each, topping up the TX FIFO whenever it has room (L26: up to `batch` words per
+    WRITE_FIFO frame, 4 preloaded before the start), while the bench receiver checks the wire. Returns (receiver,
+    error or None)."""
+    host = await reset(dut)
+    bit = lambda n: (lambda: (int(dut.uio_out.value) >> n) & 1 if (int(dut.uio_oe.value) >> n) & 1 else 0)
+    rcv = I2sReceiver(dut.clk, bit(SCK), bit(WS), bit(SD), **rcv_kw)
+
+    async def guarded():
+        try:
+            await rcv.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(guarded())
+    words = [w for f in frames for w in f]
+    await load(host, program or i2s2_program(h), fifo=words[:4])
+    words = words[4:]
+    await start(host)
+    while words and not task.done():
+        st = await status(host)
+        room = 4 - ((st >> 2) & 7)
+        if room:
+            n = min(room, batch, len(words))
+            await host.transfer(pa.write_fifo(*words[:n]))
+            words = words[n:]
+    for _ in range(400):
+        if len(rcv.frames) >= len(frames) or task.done():
+            break
+        await ClockCycles(dut.clk, 100)
+    await ClockCycles(dut.clk, 4 * h)
+    rcv.stop()
+    err = await task
+    return rcv, err
+
+
+@cocotb.test()
+async def test_i2s_heldout(dut):
+    """Held-out protocol I2S from a program alone, judged by the bench receiver with D1's frames (R077): 20 stereo
+    frames streamed by the host at 40 clocks per bit clock (1.5 MHz, 46.9 kHz 16-bit stereo), every bit clock period
+    exactly 40 (0 clocks of jitter allowed), no wire errors."""
+    rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES)
+    assert err is None, err
+    assert rcv.frames == I2S_TEST_FRAMES, [(hex(a), hex(b)) for a, b in rcv.frames]
+    assert rcv.period == 40, rcv.period
+
+
+@cocotb.test()
+async def test_i2s_heldout_exact(dut):
+    """The pins equal the reference model clock for clock for 2 preloaded frames (4 words), and the hand count holds:
+    after the start every SCK phase is exactly 20 clocks, 4 + 2 x 32 rises, and WS and SD change only while SCK is low
+    (never in the clock SCK rises or while it is high)."""
+    host = await reset(dut)
+    words = [w for f in I2S_TEST_FRAMES[:2] for w in f]
+    tr = await run_and_compare(dut, host, i2s2_program(20), 68 * 40 + 100, fifo=words)
+    sck = widths(tr, SCK)
+    assert all(n == 20 for v, n in sck[1:-1]), sck[:6]
+    assert sum(1 for v, n in sck if v == 1) == 68, len(sck)
+    for i in range(1, len(tr)):
+        if (tr[i][0] ^ tr[i - 1][0]) & 0b110:
+            assert not (tr[i][0] & 1), f"WS or SD changed at clock {i} with SCK high"
+
+
+@cocotb.test()
+async def test_i2s_heldout_negative(dut):
+    """Checks seen to fail (L7): a left-justified variant (WS pattern 0x0000FFFF: WS changes with the MSB) is caught on
+    the wire, because the lead's WS change to 0 locks the receiver one bit clock before the left-justified frame's
+    first MSB, so WS then changes one bit clock late (on D1 the same variant decodes wrong instead); and a host that
+    cannot keep up (two words per frame at h = 9, the program's minimum) stalls PULL with SCK high, which the receiver
+    rejects as a stalled stream."""
+    rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES[:6], program=i2s2_program(20, left_justified=True))
+    assert err and "WS did not change after 16" in err, (err, rcv.frames)
+    rcv, err = await i2s2_session(dut, I2S_TEST_FRAMES, h=9)
+    assert err and "stream stalled" in err, err
+
+
+@cocotb.test()
+async def test_i2s_heldout_host_rate(dut):
+    """The fastest gap-free stream is set by the host port (L26), not the program (which runs at h = 9), measured in
+    R079 over 40 frames: with one word per WRITE_FIFO frame and a status poll before each, h = 13 (832 clocks per frame,
+    2.3 MHz bit clock, 72 kHz 16-bit stereo) streams with no gap and h = 12 stalls; with up to 4 words per frame,
+    h = 11 streams and h = 10 (640 clocks per frame, 320 per word) stalls. About 2.2x D1's (R077: 6 / 5 and 5 / 4),
+    because PULL takes 16 bits: two host words per stereo frame against one. Each limit is seen to bite (L7)."""
+    frames = I2S_TEST_FRAMES * 2
+    for batch, ok_h, bad_h in ((1, 13, 12), (4, 11, 10)):
+        rcv, err = await i2s2_session(dut, frames, h=ok_h, batch=batch)
+        assert err is None and rcv.frames == frames, (batch, ok_h, err)
+        rcv, err = await i2s2_session(dut, frames, h=bad_h, batch=batch)
+        assert err and "stream stalled" in err, (batch, bad_h, err)

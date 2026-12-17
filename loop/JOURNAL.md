@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R079 · 2026-12-17 20:58 · WORK · B4 held-out breadth (step 10 of 11: I2S controller on D2)
+**Hypothesis:** If one bit loop shifts the data out of r1:r5 and WS out of a second 32-bit register r3:r4 holding
+the frame's WS pattern (0x0001FFFE), both WS changes share the data path and the frame's end (two PULLs, the pattern
+reloaded by two ADDIs, the count) fits one high phase: about 25 instructions, every bit clock exactly 2h with
+h >= 9, chip-handled. With two 16-bit host words per frame the host port should stop D2 at about twice D1's slowest
+gap-free bit clock. Held-out D2 10 -> 11, no RTL change.
+**Did:** `explore/pru/test/test.py`: `i2s2_program` (25 instructions), `i2s2_session` (two words per frame, 4
+preloaded, topped up whenever the TX FIFO has room, up to `batch` per WRITE_FIFO frame), and D1's 4 tests on D1's
+frames: streamed and judged with 0 jitter; exact (pins = model for 2 frames, every phase 20, 68 rises, WS and SD
+change only while SCK is low); negatives; host rate. Ran the program on the model first (L21): 100 rises, every
+phase exactly h at h = 20 and 9, words decoded. README rows, FUNDAMENTALS, DIRECTIONS, STATUS.
+**Measured:** 25 instructions (paper listing 25). RTL: heldout and exact passed on the first run. The left-justified
+negative did not decode wrong as on D1 but raised "WS did not change after 16" (the lead's WS change locks the
+receiver one bit clock before a left-justified frame's MSB): a wire error is still the check failing, so the test
+asserts that reason. Host rate, swept h = 9-14 over 40 frames: one word per WRITE_FIFO frame, h = 13 passes and 12
+stalls; batched, h = 11 passes and 10 stalls (D1: 6 / 5 and 5 / 4): about 2.2x. explore/pru 53/53 -> 57/57; `src/`
+3/3; `git diff 11653de -- explore/pru/src` empty.
+**Result:** worked. Held-out D2 10 -> 11 (9 chip-handled + 2 host-assisted); D1 11. B4 has now tried 3 new models
+on both designs, its "done when".
+**Lesson:** none new; L21 (model first, passed at once, against R077's skipped model), L26 measured on both designs:
+for a stream, the host-to-engine word width matters as much as the engine.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R080, B4's last spare step, then the R084 review (B4's close, output-delay options, C25).
+
+---
+
 ## R078 · 2026-12-17 20:47 · REVIEW · B4 held-out breadth (continue; open-drain check into the bench)
 **Hypothesis:** If the open-drain check that both designs' harnesses add as a local wrapper (R064) moves into the
 bench's `design_puller`, every future design and the Converge entry inherit it from the benchmark itself, with no
