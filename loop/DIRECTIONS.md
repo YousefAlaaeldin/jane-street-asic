@@ -495,6 +495,30 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   and with Y spent and X packing words D1 has no counter for it; R089 counts on paper first (L18) whether X can place
   the ACK (for example the host sends the wire-bit count once it has the DLC, X counts down, words pushed on a fixed
   pattern), and builds it only if the count fits.
+- **R089 (step 2 of 5, paper count, L18): D1 cannot do a full node; the gap is written up.** A full CAN receiver
+  needs four jobs at once: (a) the last bit, (b) the run (destuffing, and 6 recessive = frame end), (c) an edge-search
+  timeout (resync), (d) a place for the ACK. Packing RX words needs (e) a bit count. D1 has the PC (a) and two
+  counters, so a program gets two of {b, c, d} with X on (e), or (d) with X if it gives up packing:
+  | Program | X | Y | Gets | Misses |
+  |---|---|---|---|---|
+  | R071 | bits per word | run | destuff, frame end on chip | resync (0.5 % offset), ACK |
+  | R088 | bits per word | edge search | resync (4.5 %) | destuff and frame end (host), ACK |
+  | ACK, paper | chunk length, fed by the host | run | destuff, frame end, ACK | resync |
+  The ACK row, counted on R071's listing: the host feeds one control word per chunk (PULL; OUT X; X = 0 means "the
+  ACK slot is next"), prefilled 19 (SOF..DLC) and 8, then, once it has read the DLC, the chunks up to the CRC
+  delimiter. The ACK always follows the recessive CRC delimiter, so only the "last bit 1" copy needs the ACK test.
+  Count: R071's 31, + 2 (PULL, OUT X in the "last bit 0" copy's word reload), + 3 (PULL, OUT X, JMP X == 0 in the other),
+  + 3 (the ACK path: drive TX dominant one bit, release, back to the run code), - 2 (END no longer pushes X: the host
+  set the chunks) = **about 37 words, over 32** even before timing trampolines; structural savings found on paper
+  (sharing the two reload paths costs a tick of timing in one copy, so its trampoline grows) do not recover 5 words.
+  It also asks the host to answer within 8 bit times (about 10 us of SPI for a write and a read at clk/8: under
+  500 kbit/s only). A packed receiver that does all three (b, c, d) needs a third counter.
+  **The assist that closes it:** a third down-counter with its own JMP condition (D1 has two free condition codes, 6
+  and 7) and a load from SET/OUT, plus about 40-45 words of program (so the 64-word memory, about 3.3k cells by R017's
+  103 cells per word). The counter's own cost is not measured (a 16-bit register, a decrement and a zero test, small
+  next to the memory; an 8-bit one would do for CAN's 1-108 bits). **Verdict under the exit rule:** D1's receiver
+  does not fit after 2 steps (R088, R089); B6 moves to D2 after the R090 review. Not built: the ACK variant without
+  resync (it would show only that the host-fed chunk scheme works, at 0.5 %).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R089 · 2026-12-18 00:34 · WORK · B6 receive with clock recovery (step 2 of 5: D1's ACK, paper count)
+**Hypothesis:** If the ACK slot is counted on paper on top of the two D1 receivers (L18) before any code, the count
+shows whether a third CAN job fits D1's counters and 32 words; expected: it does not, since R088 already traded
+destuffing for resync.
+**Did:** Paper count only, written in DIRECTIONS (B6, R089) as a table of which job each counter does in each
+program: R071 (destuff, no resync), R088 (resync, no destuff), and an ACK variant on R071 where the host feeds a
+chunk length per word (X = 0 means the ACK slot is next), counted against R071's listing; the assist that would close
+the gap; the verdict under B6's exit rule. STATUS. No code or test change.
+**Measured (paper):** a full node needs four jobs (last bit, run, edge search, ACK place) plus a bit count for
+packing; D1 has the PC and two counters. ACK variant: about 37 words (31 + 2 + 3 + 3 - 2), over 32, and no resync;
+its host must answer within 8 bit times (about 10 us of SPI at clk/8, so under 500 kbit/s). All three need a third
+counter (a JMP condition is free: codes 6 and 7) and about 40-45 words (the 64-word memory, about 3.3k cells, R017);
+the counter's own cost is not measured.
+**Result:** as expected: D1's receiver does not fit after 2 steps (R088, R089), so by B6's exit rule it is written
+up and B6 moves to D2 after the R090 review. Not built: the ACK variant (over 32 words; it would only show the chunk
+scheme works, at 0.5 % offset).
+**Lesson:** none new (L18 applied; supports R070's "on D1 the limit is counters").
+**Inbox:** none open (checked at the start of this step).
+**Next:** R090 review (a multiple of 6).
+
+---
+
 ## R088 · 2026-12-18 00:09 · WORK · B6 receive with clock recovery (step 1 of 5: D1 resync)
 **Hypothesis:** If D1's CAN receiver spends a counter on a timed search for recessive-to-dominant edges and
 re-centres the sample on each, it takes a rate offset near the 5 % a mid-bit sample allows over CAN's 10-bit edge gap
