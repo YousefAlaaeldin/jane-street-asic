@@ -121,3 +121,9 @@
   change lands exactly 1 clock later at out_delay = 1 and the partner host still reads DPIDR / IDCODE; a delay of a
   whole cycle (SWD 8, JTAG 4 = the low phase) makes the host read wrong, so the option is seen to bite (L7). Why:
   candidate C21 (R053), every fastest rate so far was measured at zero output delay. Review-run addition (rule 5).
+- 2026-12-17 (R060 review): `SpiSlave` takes `out_delay` (clocks, default 0): every MISO change (the first bit at
+  CS fall in CPHA 0, then each shift edge) is applied that many clocks after the event the slave saw. At 0 nothing
+  changes (D1 and D2 SPI suites rerun). Self-test `test_spi_slave_output_delay`: in all 4 modes at half period 5,
+  every MISO change lands exactly 1 clock later at out_delay = 1 and the partner master still reads both bytes; a
+  delay of a whole SCK period (10) makes it read wrong (L7). Why: L24 (was C21); the SPI master's minimum half
+  periods (D1 3, D2 5 clocks) were measured against a zero-delay slave. Review-run addition (rule 5).

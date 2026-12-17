@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R060 · 2026-12-17 08:42 · REVIEW · B3 margins and start-up campaign (after step 2)
+**Hypothesis:** If this review promotes the two candidates B3 has now measured and gives the SPI slave model the same
+output-delay option, the remaining B3 steps can check the designed protocols (SPI master first) the way R058 checked
+the held-out ones.
+**Did:** Read R057-R059. `LESSONS.md`: C21 -> **L24** (device 1 clock late; quote rates with margin; R053, R058),
+C22 -> **L25** (value before driver; check every program from reset; the harness that waits for idle hid it, which
+refines L13); C16 stays a candidate (B3 step R063 measures it). `FUNDAMENTALS.md`: two consequences (output delay
+eats into every read; start-up is part of the protocol). `DIRECTIONS.md`: B3 verdict and the plan for its last 4
+steps. Benchmark (review run, rule 5): `SpiSlave` takes `out_delay`; self-test `test_spi_slave_output_delay`;
+`bench/CHANGELOG.md`. STATUS.
+**Measured:** bench self-tests 47/47 -> 48/48 (the new test passed on its first run: MISO changes exactly 1 clock
+later at out_delay = 1 in all 4 modes, both bytes still read; a whole SCK period of delay reads wrong). Default path:
+explore/pio 61/61, explore/pru 40/40, `src/` 3/3 rerun after the change. CI: gds runs of R057 and R058 building
+(R056's recorded in R057); nothing new to record.
+**Result:** B3 continues: both work steps found faults the existing tests hid (R058: two quoted rates with zero
+margin; R059: start-up pulses in 5 programs), each fixed or re-quoted with no RTL change. Not stalled; budget
+unchanged (4 steps left, R061-R064).
+**Lesson:** L24 and L25 promoted; none new.
+**Inbox:** none open.
+**Next:** R061 (B3): SPI master margins on both designs with `SpiSlave(out_delay=1)`, each with its failing limit;
+re-quote the minimum half periods (D1 3, D2 5 clocks at zero delay).
+
+---
+
 ## R059 · 2026-12-17 08:31 · WORK · B3 margins and start-up campaign (step 2 of 6, start-up levels, C22)
 **Hypothesis:** If every program that drives a line with a defined idle level is started from reset with no host
 data and its pins are checked whenever driven, 1-3 programs older than C22 will show R055's start-up pulse (direction

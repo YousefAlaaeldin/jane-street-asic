@@ -259,6 +259,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   by reordering (value before direction), no size change, SPI frames 1 clock longer between CS. New finding for a
   later step: both SPI slave programs drive MISO from reset whether CS is high or low (a second slave on the bus
   would see contention).
+- **R060 review: continue.** 2 of 6 steps used; both found real faults the tests had hidden (zero-margin rates, start-up
+  pulses in 5 programs), so B3 is far from stalled; C21 -> L24, C22 -> L25. Benchmark (review run, rule 5):
+  `SpiSlave` takes `out_delay` (self-tested at 0, 1 and a whole SCK period) because the SPI master, a designed
+  protocol, quotes minimum half periods (D1 3, D2 5) that were measured at zero delay. Plan for the 4 steps left:
+  R061 SPI master margins on both designs (the minimum half period with the slave 1 clock late, each with its
+  failing limit); R062 SPI slave programs release MISO while CS is high (both designs, if they fit; else write the
+  overflow); R063 C16: the sustained host-port rate measured once per design (UART TX back to back from the host);
+  R064 spare, or delay options for the 1-Wire, PS/2 and I2C slave models in a review if R061 shows margins matter
+  for designed protocols. B3 ends after R064 or on 2026-12-31; the R066 review plans the run-up to Converge.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

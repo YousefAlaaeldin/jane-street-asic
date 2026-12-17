@@ -56,6 +56,11 @@ Consequences **[belief, from the table]**:
   or a program cannot hit an 18-clock WS2812 band.
 - Clock stretching and slave-driven bits (I2C, 1-Wire, PS/2) need **wait for pin level** with no fixed bound,
   ideally with a timeout so a dead bus does not hang the engine.
+- A device's output delay eats into every read: a program that samples a device-driven pin needs its read placed
+  at least 1 clock after the synchroniser minimum, and its fastest rate is quoted with that margin (L24)
+  **[evidence: R053, R058]**.
+- Start-up is part of the protocol: from reset, a pin must be driven only once it holds its idle level (L25); the
+  benchmark checks this for every program from reset **[evidence: R055, R059]**.
 
 ## Primitives every protocol is built from [belief]
 1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A clock pin

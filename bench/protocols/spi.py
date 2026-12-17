@@ -3,6 +3,8 @@
 SpiSlave  is the benchmark model: the design is the SPI master, the model plays the peripheral. It watches SCLK, CS
           and MOSI on every falling edge of the design clock (so it also works on the gate-level netlist) and drives
           MISO. It raises AssertionError on a protocol error, which is what makes a wrong mode fail a test.
+          `out_delay` (clocks, default 0, added R060) applies every MISO change that many clocks after the edge (or CS
+          fall) the slave saw, as a real peripheral's output delay (C21).
 SpiMaster is its partner, used by the self-tests and by designs that act as an SPI slave.
 
 Modes: mode = CPOL * 2 + CPHA. CPOL is the idle level of SCLK. The leading edge is the first SCLK edge after CS falls,
@@ -40,8 +42,9 @@ def _pack(bitlist, bits: int, msb_first: bool):
 
 class SpiSlave:
     def __init__(self, clk, get_sclk, get_mosi, get_cs, set_miso, mode: int = 0, bits: int = 8,
-                 msb_first: bool = True, idle_miso: int = 1):
+                 msb_first: bool = True, idle_miso: int = 1, out_delay: int = 0):
         assert mode in (0, 1, 2, 3)
+        self.out_delay = out_delay
         self.clk = clk
         self.get_sclk, self.get_mosi, self.get_cs, self.set_miso = get_sclk, get_mosi, get_cs, set_miso
         self.cpol, self.cpha = mode >> 1, mode & 1
@@ -60,8 +63,14 @@ class SpiSlave:
 
         out = _bits_of(miso_words, self.bits, self.msb_first)
 
+        pending = []  # [clocks left, MISO level] while out_delay > 0
+
         def shift_out():
-            self.set_miso(next(out, self.idle))
+            v = next(out, self.idle)
+            if self.out_delay:
+                pending.append([self.out_delay, v])
+            else:
+                self.set_miso(v)
 
         if self.cpha == 0:
             shift_out()  # first bit must be valid before the leading edge
@@ -70,6 +79,11 @@ class SpiSlave:
         mosi_before = self.get_mosi()
         while True:
             await FallingEdge(self.clk)
+            for p in pending:
+                p[0] -= 1
+                if p[0] == 0:
+                    self.set_miso(p[1])
+            pending[:] = [p for p in pending if p[0] > 0]
             s = self.get_sclk()
             mosi_now = self.get_mosi()
             if s != prev:

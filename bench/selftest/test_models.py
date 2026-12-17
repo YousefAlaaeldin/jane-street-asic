@@ -121,6 +121,39 @@ async def test_spi_loopback_all_modes(dut):
                     assert got_miso == miso, (tag, got_miso, miso)
 
 
+@cocotb.test()
+async def test_spi_slave_output_delay(dut):
+    """R060 (C21): with `out_delay` = 1 every MISO change lands exactly 1 clock later than with 0 and the partner master
+    (half period 5) still reads every byte in all 4 modes; a delay of a whole SCK period (10) makes it read wrong (L7)."""
+    await start(dut)
+    miso_pin = out_bit(dut, "sense", 3)
+    for mode in range(4):
+        lags, got = {}, {}
+        for d in (0, 1, 10):
+            master = SpiMaster(dut.clk, in_bit(dut, "drive", 0), in_bit(dut, "drive", 1), in_bit(dut, "drive", 2),
+                               out_bit(dut, "sense", 3), mode=mode, half_period=5)
+            slave = SpiSlave(dut.clk, out_bit(dut, "sense", 0), out_bit(dut, "sense", 1), out_bit(dut, "sense", 2),
+                             in_bit(dut, "drive", 3), mode=mode, out_delay=d)
+            await ClockCycles(dut.clk, 3)
+            rec = []
+
+            async def record():
+                while True:
+                    await FallingEdge(dut.clk)
+                    rec.append(miso_pin())
+
+            r = cocotb.start_soon(record())
+            task = cocotb.start_soon(slave.transaction([0x5A, 0xC3], timeout_cycles=100))
+            got[d] = await master.transfer([0x00, 0x00])
+            await task
+            r.cancel()
+            lags[d] = [i for i in range(1, len(rec)) if rec[i] != rec[i - 1]]
+        assert got[0] == got[1] == [0x5A, 0xC3], (mode, got)
+        assert len(lags[0]) == len(lags[1]) > 4 and all(b == a + 1 for a, b in zip(lags[0][:-1], lags[1][:-1])), (
+            mode, lags[0][:6], lags[1][:6])
+        assert got[10] != [0x5A, 0xC3], (mode, got)
+
+
 async def hand_frame(dut, mode, bits):
     """Drive SCLK/MOSI/CS by hand (no SpiMaster). MOSI holds the right value only around the edge where a
     correct slave samples it and is inverted around the other edge, so a slave sampling on the wrong edge reads

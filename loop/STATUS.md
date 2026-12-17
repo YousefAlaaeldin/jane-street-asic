@@ -1,18 +1,19 @@
 # Status
 
-*Updated by run R059 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R060 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B3 margins and start-up campaign** (steps 1-2 of 6 done: R058 SWD/JTAG margins, R059 start-up levels, both designs): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
+| Working on | **B3 margins and start-up campaign** (steps 1-2 of 6 done: R058 SWD/JTAG margins, R059 start-up levels, both designs; R060 review: continue): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (13f094a = R056): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets take an output delay (R057); self-tests 47/47 |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 48/48 |
 | Flexibility score | **D1: 8 held-out, all chip-handled**; **D2: 8 = 6 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
 | CI on `main` | green: every gds run R047-R056 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3) |
 
 ## Last runs
+- R060 (review): B3 continues (2 of 6 steps found faults the tests had hidden). Lessons: C21 -> L24 (quote rates with a 1-clock-late device), C22 -> L25 (value before driver; check every program from reset). `SpiSlave` output-delay option (bench 48/48). Plan: R061 SPI master margins, R062 SPI slave releases MISO while deselected, R063 sustained host-port rate, R064 spare.
 - R059 (work, B3): start-up check from reset on both designs' RTL (`test_startup_idle_levels`). It failed first: UART TX (both designs) drove its idle-high pin low for 1 clock at start (D1's divider version for a whole 130-clock tick), SPI master drove CS low at start (D1 1 clock, D2 2; on D2 in modes 2-3 SCK also rose inside that pulse). Fixed by reordering, no size change. explore/pio 59 -> 61, explore/pru 38 -> 40; no RTL change.
 - R058 (work, B3): SWD and JTAG margins with the bench target 1-6 clocks late, 7 new tests on both designs. D1: margin h - 3 clocks everywhere (SWD 0 at 6 clocks per cycle, 1 at 8; JTAG 1 at 8). D2: SWD 2 at 6, JTAG 5 at 9. No program needed a fix; explore/pio 54 -> 59, explore/pru 36 -> 38; no RTL change.
 - R057 (review): B2 closed (D1 8 chip-handled, D2 6 + 2, no RTL change); `out_delay` option on the SWD and JTAG targets with 2 self-tests that see it bite (bench 47/47; explore/pio 54/54, explore/pru 36/36, `src/` 3/3 unchanged at the default); B3 written; FUNDAMENTALS updated; gds runs R047-R056 recorded (all pass, unchanged).
@@ -22,9 +23,9 @@
 - R053 (work, B2 fix): D1's JTAG read TDO at the synchroniser minimum and failed a 1-clock-late target; now reads at the rise, 26 instructions.
 
 ## Next up
-1. R060: review (judge C21, promote C22; B3 budget and the rest of its plan).
-2. B3: SPI slave programs (both designs) drive MISO from reset even while CS is high; release it while deselected
-   if the program has room (a shared bus would see contention).
+1. R061 (B3): SPI master minimum half period with the slave 1 clock late, both designs, each with its failing limit.
+2. R062 (B3): SPI slave programs (both designs) drive MISO from reset even while CS is high; release it while
+   deselected if the program has room (a shared bus would see contention).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
 | | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |

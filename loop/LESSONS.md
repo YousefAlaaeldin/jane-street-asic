@@ -157,25 +157,30 @@ Confidence: medium.*
 timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild of an unchanged `src/`.
 *Evidence: R022, R026, R044. Confidence: medium.*
 
+**L24. A bench model that answers with zero output delay hides sample points at the synchroniser minimum: run every
+read of a device-driven pin with the device 1 clock late, and quote the fastest rate with its margin.** D1's JTAG
+program read TDO exactly 3 clocks after TCK fell and passed; a target 1 clock slower broke every scan (R053). With
+the targets' `out_delay` (R057) the margins are measured, not argued: every D1 program that samples on the
+instruction raising the clock has h - 3 clocks (SWD and its bit engine 0 at 6 clocks per cycle, so their quoted
+fastest rates had none), while D2's bit engines, which read later in the cycle, keep 2 (SWD) and 5 (JTAG) at their
+fastest (R058). Each test keeps its failing limit, so the margin cannot shrink unnoticed.
+*Evidence: R053, R057, R058. Confidence: medium-high (two designs, four programs; the reason is the synchroniser, L1).*
+
+**L25. Set an output pin's value before enabling its driver, and check every program from reset with no host data.**
+The other order drives the pin at its reset value (0) for an instruction: a 1-clock low on an idle-high line, which a
+UART or DMX receiver takes as a start bit and an SPI slave as a chip select. Found first by `DmxMonitor` (R055), then
+by a from-reset check of every program (R059) in UART TX on both designs (D1's divider version low for a whole
+130-clock tick), the SPI master's CS on both, and D2's SCK rising inside that CS pulse in modes 2-3; all passed their
+tests, because each harness waits for the idle level before its model listens (L13), so the harness hid the bug.
+A harness that waits for a start condition must also check what the pins did before it.
+*Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change). Confidence: high.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
 - **C16 (R043).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per 256 clocks at
   best (SCK <= clk/8), so a program's word format sets its sustained rate (8 bit times per word with one byte per
   word, 16 with host-encoded Manchester); pack words densely. Arithmetic only, not measured.
-- **C21 (R053).** A bench model with zero output delay hides sample points at the synchroniser minimum: D1's JTAG
-  program read TDO exactly 3 clocks after TCK fell and passed; with the target 1 clock slower every scan read wrong.
-  Check every read of a target-driven pin with the model's output 1 clock late, and quote the fastest rate with its
-  margin (D1 SWD: 6 clocks per cycle at zero margin, 8 with 1). R057: the option exists (`out_delay` on `SwdTarget`
-  and `JtagTarget`, self-tested); judged in R060 after B3 runs the programs with it.
-- **C22 (R055).** Set an output pin's value before enabling its driver: the other order puts a 1-clock pulse on the
-  line at start-up, which a receiver of an idle-high line (UART, DMX) takes as a start bit. The model check against
-  `DmxMonitor` caught it in D1's first DMX program. R059 found it in 4 more programs, every one older than the lesson
-  and every one passing its tests (the harnesses wait for the idle level before listening, L13): UART TX on both
-  designs (and D1's divider variant, a whole 130-clock tick low), SPI master CS on both, and on D2 modes 2-3 SCK
-  rising while CS was low. Fixed by reordering only. The check that finds it is cheap: drive each program from reset
-  with no host data and require every listed pin to be at its idle level whenever driven (`test_startup_idle_levels`).
-  For the R060 review: promote.
-- Earlier candidates: none open. (R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
+- Earlier candidates: none open. (R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
   stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
