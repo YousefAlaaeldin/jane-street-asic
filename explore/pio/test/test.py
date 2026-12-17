@@ -3069,25 +3069,24 @@ async def read_words(host, n):
     return pa.words_from_read(await host.transfer(pa.read_fifo(n)))
 
 
-@cocotb.test()
-async def test_can_heldout_exact(dut):
-    """The program's pins equal the reference model clock for clock for one frame with heavy stuffing (ID 0x000, data
-    0x00 0xFF), and the bus equals the frame's wire bits from the bench encoder, every bit exactly 480 clocks: SOF
-    through the stuffed CRC, the CRC delimiter, the receiver's ACK, then recessive. The program pushes the ACK."""
+async def can_exact(dut, ident, data):
+    """One frame, preloaded: the pins equal the reference model clock for clock, and the bus equals the bench
+    encoder's wire bits, every bit exactly 480 clocks, the receiver's ACK included; the program reports the ACK.
+    Returns the wire bits."""
     host = await reset(dut)
     rcv = CanReceiver(dut.clk, can_tx(dut), in_bit(dut, "uio_in", 1), cpb=CAN_CPB)
     task = cocotb.start_soon(rcv.run())
     await ClockCycles(dut.clk, 12 * CAN_CPB)
-    words = can_words(0x000, [0x00, 0xFF])
-    n_bits = len(can_wire_bits(0x000, [0x00, 0xFF]))
+    words = can_words(ident, data)
+    n_bits = len(can_wire_bits(ident, data))
     eng = CanEngine(can_program(), fifo=words, **CAN_CFG)
     tr = await run_and_compare(dut, host, can_program(), (n_bits + 4) * CAN_CPB, engine=eng, fifo=words, **CAN_CFG)
     assert len(tr) >= (n_bits + 3) * CAN_CPB
     await ClockCycles(dut.clk, 6 * CAN_CPB)
     rcv.stop()
     await task
-    assert rcv.frames() == [(0x000, 0, 2, [0x00, 0xFF])] and rcv.acked == [True]
-    wire = can_wire_bits(0x000, [0x00, 0xFF])
+    assert rcv.frames() == [(ident, 0, len(data), list(data))] and rcv.acked == [True]
+    wire = can_wire_bits(ident, data)
     wire[-9] = 0                                   # the ACK slot, driven by the receiver
     want = []
     for b in wire:
@@ -3107,6 +3106,24 @@ async def test_can_heldout_exact(dut):
     assert runs[-1][0] == 1 and runs[-1][1] >= want[-1][1]
     ack = await read_words(host, 1)
     assert ack == [0], ack                         # bit 31 = 0: the bus was dominant in the ACK slot
+    return wire
+
+
+@cocotb.test()
+async def test_can_heldout_exact(dut):
+    """The program's pins equal the reference model clock for clock for one frame with heavy stuffing (ID 0x000, data
+    0x00 0xFF), and the bus equals the frame's wire bits from the bench encoder, every bit exactly 480 clocks: SOF
+    through the stuffed CRC, the CRC delimiter, the receiver's ACK, then recessive. The program pushes the ACK."""
+    await can_exact(dut, 0x000, [0x00, 0xFF])
+
+
+@cocotb.test()
+async def test_can_heldout_exact_stuff_after_crc(dut):
+    """R069: the stuff bit after the last CRC bit, clock for clock. ID 0x009, DLC 0 has CRC 0x7C20, whose last 5 bits
+    are dominant, so a recessive stuff bit follows them and the CRC delimiter comes 1 bit later; the bus equals the
+    encoder's bits (which carry that stuff bit) exactly, so the stuff path into the frame's end is on the grid too."""
+    wire = await can_exact(dut, 0x009, [])
+    assert wire[-16:-10] == [0, 0, 0, 0, 0, 1], wire[-16:]   # 5 dominant CRC bits, the stuff bit, then the delimiter
 
 
 @cocotb.test()

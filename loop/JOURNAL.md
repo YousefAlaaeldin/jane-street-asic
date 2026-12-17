@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R069 · 2026-12-17 18:00 · WORK · B4 held-out breadth (step 3 of 8: CAN's spare, the end-of-CRC stuff bit exact)
+**Hypothesis:** If the exact (clock-for-clock) CAN test is run on ID 0x009, whose CRC ends in 5 dominant bits, the
+stuff bit after the last CRC bit and the path from it into the CRC delimiter are on the 480-clock grid on both
+designs, as the paper timing says; until now only the receiver's 2 % grid judged that path (in `test_can_heldout`).
+**Did:** Both test files: the exact test's body became `can_exact(dut, ident, data)`; new
+`test_can_heldout_exact_stuff_after_crc` runs it on ID 0x009, DLC 0 and asserts the encoder's last 6 stuffed bits
+are 5 dominant CRC bits and the recessive stuff bit. READMEs, DIRECTIONS, STATUS.
+**Measured:** both new tests pass on the first run: pins equal the reference model clock for clock, the bus equals
+the encoder's bits with every bit exactly 480 clocks, ACK reported. explore/pio 68/68 -> 69/69, explore/pru 47/47 ->
+48/48; `src/` 3/3; no RTL change (`git diff e1c89ef`, `git diff 11653de` empty). No mutation specific to this path
+was tried: every instruction on it is also on the paths of the existing exact test, so a timing mutation there
+fails both.
+**Result:** worked as expected; the one CAN path that was only judged within tolerance is now exact on both designs.
+**Lesson:** none new.
+**Inbox:** none open (checked at the start of this step).
+**Next:** CAN receive on D1 (destuffing and clock recovery, judged by the bench's `CanSender`), paper count first.
+
+---
+
 ## R068 · 2026-12-17 17:50 · WORK · B4 held-out breadth (step 2 of 8: CAN 2.0A transmit on D2)
 **Hypothesis:** If D2 reads the last bit back from the bus (RX still shows it before the new bit is driven) instead
 of keeping it in a register or in the program counter, a two-level branch on (C, RX) decides "same" or "changed",

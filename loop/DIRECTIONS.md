@@ -303,6 +303,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   clocks (held-out D2 8 -> 9: 7 chip-handled + 2 host-assisted). The hypothesis that stuffing would overflow D2's 32
   words is refuted: reading the last bit back from the bus instead of storing it made it fit exactly. CAN is done on
   both designs; the spare step for it is unused. Next model (MDIO) comes from the R072 review.
+- **Progress:** step 3 (R069, CAN's spare): the stuff bit after the last CRC bit (ID 0x009) is checked clock for
+  clock on both designs (pins = model, bus = encoder, every bit 480 clocks), where before only the receiver's 2 %
+  grid judged it.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R068 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R069 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B4 held-out breadth, second round** (from R066, 8 steps; CAN model R066; 2 work steps used: CAN on D1 (R067) and D2 (R068), both chip-handled): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
+| Working on | **B4 held-out breadth, second round** (from R066, 8 steps; CAN model R066; 3 work steps used: CAN on D1 (R067) and D2 (R068), both chip-handled; R069 its exact end-of-CRC check): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 54/54 |
@@ -13,6 +13,7 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R069 (work, B4): the stuff bit after the last CRC bit checked clock for clock on both designs (new exact test each); explore/pio 69/69, explore/pru 48/48.
 - R068 (work, B4): CAN 2.0A transmit on D2 from a program alone: 32 of 32 instructions, stuffing on the chip (the last bit read back from the bus, no register), every bit exactly 480 clocks; explore/pru 47/47, no RTL change.
 - R067 (work, B4): CAN 2.0A transmit on D1 from a program alone: 30 instructions, bit stuffing on the chip, every bit exactly 480 clocks (pins equal the reference model), ACK read back and reported; explore/pio 68/68, no RTL change.
 - R066 (review): CAN 2.0A transmit model (`bench/protocols/can.py`): online receiver that ACKs after a correct CRC, 6 self-tests (CRC two ways, hand-checked wire, stuff bit after the last CRC bit), 4 mutation checks; bench 54/54.
@@ -24,9 +25,9 @@
 - Earlier this session: R057 review (B2 closed, `out_delay` option), R058 SWD/JTAG margins, R059 start-up pulses fixed in 5 programs, R060 review (L24, L25).
 
 ## Next up
-1. **R069 (B4 spare, or a small step):** CAN is done on both designs with no spare needed. Candidates: the exact test
-   of the stuff bit after the last CRC bit (ID 0x009) clock for clock on both designs, or the C23 harness fix
-   pattern applied to older sessions that wait on "TX FIFO empty".
+1. **R070-R071:** CAN receive (the design destuffs, recovers the bit clock on recessive-to-dominant edges and drives
+   the ACK) on D1, paper count first, judged by the bench's existing `CanSender` (it reads the ACK back). It tests
+   FUNDAMENTALS' open question (a receiver that destuffs and recovers the clock) without a benchmark change.
 2. **R072 review:** the MDIO model; the open-drain check into the bench's `design_puller`; output-delay options for
    1-Wire, PS/2 and I2C (both need the explore suites rerun); judge C23 and C24.
 
