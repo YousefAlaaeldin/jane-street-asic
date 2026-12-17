@@ -212,6 +212,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   `JtagTarget` and re-quoting the fastest rates with it (C21), because this review's time went to the DMX512 model,
   which gates the last held-out protocol. B2 ends after R056 or on 2026-12-31.
 - **Progress:** step 13 (R055): DMX512 transmitter on D1, 17 instructions, chip-handled (held-out D1 7 -> 8).
+- **Progress:** step 14 (R056): DMX512 transmitter on D2, 20 instructions, chip-handled (held-out D2 7 -> 8). Every
+  held-out model in the benchmark now passes on both frozen designs: D1 8 chip-handled, D2 6 + 2 host-assisted. B2's
+  goal is met with 1 step of its budget left; the R060 review closes it and plans the run-up to Converge.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R056 · 2026-12-17 05:22 · WORK · B2 held-out breadth campaign (step 14 of 15, DMX512 on D2)
+**Hypothesis:** D2's 14-bit DELAY makes the break and the mark after break one instruction each, and a data bit is 4
+one-clock instructions plus a DELAY, so a chip-handled DMX512 transmitter with D1's word format fits in about 20
+words (D1: 17), the first held-out protocol since SWD on which D2 needs no host help.
+**Did:** State read: R046's gds run finished (b447a32: 278 cells, slack 11.379 ns, precheck and GL pass, unchanged;
+66 minutes with 9 gds runs queued), recorded; R047-R055's still building. `explore/pru/test/test.py`: `dmx_program`
+(20 words), `dmx_words`, `dmx_run`, `test_dmx_heldout_exact` (RTL = model; break 5633, mark 768, slot runs from the
+slot format with 2 clocks of mark between slots), `test_dmx_heldout`, `test_dmx_heldout_negative` (77 us break, short
+stop bits). Model first: the program on `pruasm.Core`, its line decoded by `DmxMonitor`; the pin's value is set
+before its direction from the start (C22). README, FUNDAMENTALS, DIRECTIONS, STATUS. No RTL change.
+**Measured:** model: both packets decoded, both mutants caught, runs as planned. RTL: the three tests passed on the
+first run; explore/pru 33/33 -> 36/36; `src/` 3/3. `git diff 11653de -- explore/pru/src`: 0 lines. 20 words against
+D1's 17 (1.18x, the smallest D1/D2 gap of any transmitter: long fixed waits favour D2's wide DELAY).
+**Result:** worked. D2 held-out 7 -> 8 (6 chip-handled + 2 host-assisted). Every held-out model in the benchmark now
+passes on both frozen designs with no RTL change since each freeze. B2's goal is met with 1 budget step left.
+**Lesson:** evidence for L17's shape: the D1/D2 size gap is widest for fast pin-moving protocols (WS2812 9 vs 22,
+SPI 11 vs 20) and narrowest for slow fixed-timing ones (DMX512 17 vs 20, UART TX 13 vs 14).
+**Inbox:** none open (checked at the start of this step).
+**Next:** a review (R057): close B2, output-delay option for the bench targets (C21), check idle-high programs for
+C22's start-up glitch, record the gds runs, plan the run-up to Converge on 2027-01-01.
+
+---
+
 ## R055 · 2026-12-17 05:17 · WORK · B2 held-out breadth campaign (step 13 of 15, DMX512 on D1)
 **Hypothesis:** D1's 8-bit delay field reaches DMX512's 240-clock bit in one instruction, so a transmitter with
 framing on the chip (start bit, data, two stop bits, break and mark after break) fits in about 15-17 words with one
