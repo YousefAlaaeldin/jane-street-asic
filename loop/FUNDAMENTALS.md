@@ -69,7 +69,9 @@ Consequences **[belief, from the table]**:
 1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A clock pin
    must be able to move in the same instruction that shifts data without disturbing other pins: side-set
    **[evidence: R010, R011; L12]**.
-2. **Release a pin**: open-drain behaviour for I2C, 1-Wire, PS/2: drive low or let it float (use `uio_oe`).
+2. **Release a pin**: open-drain behaviour for I2C, 1-Wire, PS/2: drive low or let it float (use `uio_oe`). The
+   bench enforces it: a driver turned on with value 1 on an open-drain line fails the test, also while a device
+   pulls the line low **[evidence: R064, R078]**.
 3. **Sample a pin** at a precise time, and synchronise inputs (2 flops) before using them (L1). A pin the engine drives
    and reads back is seen 3 clocks after the driving instruction (1 to the pin, 2 in the synchroniser)
    **[evidence: R010 loopback]**; an SPI master at a half period of 2 reads MISO wrong, at 3 it works

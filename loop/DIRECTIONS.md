@@ -359,6 +359,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   count 14, the same; the first RTL run found the PULL in the wrong phase (in the last bit's low phase, a stream
   that ends never clocks its last LSB), which the model showed at once (L21 skipped, then applied). The host port
   binds as predicted: gap-free down to h = 5 batched (h = 4, 256 clocks per word, stalls), h = 6 unbatched.
+- **R078 review: continue** (9 of 11 steps used; I2S passes on D1; next R079 I2S on D2, R080 spare). This review's
+  benchmark work: open-drain discipline moved into the bench's `design_puller`, and the open-drain line fixed to
+  ask the design's puller while a device pulls (it did not, so the check never ran in the fight it exists for;
+  candidate C25). Deferred to the next review (R084): output-delay options for 1-Wire, PS/2 and I2C devices.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

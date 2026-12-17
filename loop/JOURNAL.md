@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R078 · 2026-12-17 20:47 · REVIEW · B4 held-out breadth (continue; open-drain check into the bench)
+**Hypothesis:** If the open-drain check that both designs' harnesses add as a local wrapper (R064) moves into the
+bench's `design_puller`, every future design and the Converge entry inherit it from the benchmark itself, with no
+change in what the current suites check.
+**Why a review now:** R078 is a multiple of 6. The R076 review split its agenda: B4's verdict was there, the bench
+items here.
+**Did:** Read R076-R077. CI: `test` and `docs` green for R075-R077; gds rebuilds the unchanged `src/`. Bench:
+`i2c.design_puller` raises on a driver on with value 1 (the wrappers' message); reading `OpenDrainLine.level()` for
+that showed it returned "low" as soon as a device pulled **without calling the design's puller**, so the check never
+ran in the fight it exists for, in the bench or in the R064 wrappers. `level()` now asks every puller every time.
+Both test files import the bench's `design_puller` in place of their wrappers. New self-test
+`test_design_puller_open_drain`. `bench/CHANGELOG.md`; LESSONS: candidate C25, L21 gains R074 and R077; FUNDAMENTALS
+primitive 2; DIRECTIONS (B4 continues: R079 I2S on D2, R080 spare; output-delay options deferred to R084); STATUS.
+**Measured:** bench self-tests 61/61 -> 62/62; mutations (not committed): the old `level()` and a puller with no
+raise each fail the new self-test. explore/pio 80/80 and explore/pru 53/53 in full with the stricter line (no program
+fights a device); `src/` 3/3; no RTL change.
+**Result:** worked; and a hole found in a check that had been "seen to fail" (R064) only in the easy case (the
+design driving high on an idle line), not the case it exists for.
+**Lesson:** candidate C25 (a check inside a short-circuiting expression runs only when it cannot matter).
+**Inbox:** none open.
+**Next:** R079 (B4): I2S controller on D2, paper count first.
+
+---
+
 ## R077 · 2026-12-17 20:39 · WORK · B4 held-out breadth (step 9 of 11: I2S controller on D1)
 **Hypothesis:** If SCK and WS ride on side-set (2 pins) and SD on OUT, an I2S controller is a 2-instruction loop per
 word plus an LSB pair with WS changed, about 14 instructions with one 32-bit TX word per stereo frame, and every bit

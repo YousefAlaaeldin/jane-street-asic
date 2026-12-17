@@ -9,7 +9,7 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge
 
-from bench.protocols.i2c import I2cMaster, I2cSlave, OpenDrainLine
+from bench.protocols.i2c import I2cMaster, I2cSlave, OpenDrainLine, design_puller
 from bench.protocols.onewire import OneWireMaster, OneWireSlave, crc8, make_rom
 from bench.protocols.pins import in_bit, out_bit
 from bench.protocols.spi import SpiMaster, SpiSlave
@@ -1868,3 +1868,44 @@ async def test_i2s_rejects_bad_senders(dut):
     await snd.send(I2S_FRAMES[:6], msb_delay=0)
     assert await i2s_done(rcv, task, dut) is None
     assert rcv.frames and rcv.frames != I2S_FRAMES[:6][:len(rcv.frames)], rcv.frames
+
+
+@cocotb.test()
+async def test_design_puller_open_drain(dut):
+    """R078: the design puller pulls the line low only while the driver is on with value 0, leaves it to the pull-up
+    when the driver is off (either value), and raises the first time the driver is on with value 1 (open-drain
+    discipline, L7: seen to fail), also while a device pulls the line low (the fight the check exists for; before
+    R078 the line did not ask the design's puller while a model pulled)."""
+    await start(dut)
+    state = {"out": 0, "oe": 0}
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: state["out"], lambda: state["oe"])])
+
+    async def guarded():
+        try:
+            await line.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    task = cocotb.start_soon(guarded())
+    levels = []
+    for out, oe in ((0, 0), (1, 0), (0, 1), (0, 0)):
+        state["out"], state["oe"] = out, oe
+        await ClockCycles(dut.clk, 3)
+        levels.append(line.level())
+    assert levels == [1, 1, 0, 1], levels
+    state["out"], state["oe"] = 1, 1
+    await ClockCycles(dut.clk, 3)
+    line.stop()
+    err = await task
+    assert err and "driven high" in err, err
+    state["out"], state["oe"] = 0, 0
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: state["out"], lambda: state["oe"])])
+    task = cocotb.start_soon(guarded())
+    line.pull("device", 1)
+    await ClockCycles(dut.clk, 3)
+    state["out"], state["oe"] = 1, 1
+    await ClockCycles(dut.clk, 3)
+    line.stop()
+    err = await task
+    assert err and "driven high" in err, f"a design driving high against a device pulling low: {err}"

@@ -146,7 +146,8 @@ Share the host-side encoding and decoding between the model check and the RTL te
 the host driver does not cover the RTL test's driver. *Evidence: R040 (a transmitter that sent zeros forever; the RTL
 run was stopped after 10 minutes), R041, R047, R050 (checked on the model first, the RTL passed at once), R049 (the RTL
 test's own driver awaited one RX word per bit, which the model's separate driver could not show), R051 (shared
-encoding, passed at once). Confidence: medium-high.*
+encoding, passed at once), R074 (model first, passed at once), R077 (model skipped: the first RTL run failed 2 of 3
+on a missing last rise that the model then showed at once). Confidence: medium-high.*
 
 **L22. Fix the host/engine split before comparing programs or ISAs: who encodes, who computes parity or CRC, and
 which decisions wait for the host move program size more than the ISA does.** Manchester transmit on D1 is 29
@@ -205,7 +206,12 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- None open. (R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
+- **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
+  open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
+  open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
+  against a device pulling low. Evaluate every party's check unconditionally, then combine; and give each check a
+  self-test of the exact case it exists for, not only the easy one. *Evidence: R078 (one case). Confidence: low.*
+- (R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

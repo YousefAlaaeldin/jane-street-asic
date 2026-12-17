@@ -42,9 +42,10 @@ class OpenDrainLine:
         self._stopped = True
 
     def level(self) -> int:
+        design = [p() for p in self.pullers]    # every puller is asked every time, so its own checks run (R078)
         if any(self._models.values()):
             return 0
-        return 0 if any(p() for p in self.pullers) else 1
+        return 0 if any(design) else 1
 
     def pull(self, owner: str, low: int) -> None:
         self._models[owner] = 1 if low else 0
@@ -63,8 +64,14 @@ class OpenDrainLine:
 
 def design_puller(get_out, get_oe):
     """Puller for a design pin with an output enable: it pulls low when enabled and driving 0.
-    A design that drives the pin high with the output enabled is not open-drain; that is not modelled here."""
-    return lambda: 1 if (get_oe() == 1 and get_out() == 0) else 0
+    Open-drain discipline (R064 in both designs' harnesses, moved here in the R078 review): a design must never turn
+    its driver on with value 1, which would fight a party pulling the line low; the puller raises AssertionError the
+    first time the line resolves while that is so."""
+    def puller():
+        if get_oe() == 1 and get_out() == 1:
+            raise AssertionError("open-drain pin driven high (driver on with value 1)")
+        return 1 if (get_oe() == 1 and get_out() == 0) else 0
+    return puller
 
 
 class I2cSlave:

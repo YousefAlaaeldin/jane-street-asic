@@ -87,3 +87,4 @@ R075,2026-12-17,876fc05,B4,explore/pio,76,76,5,10,9173,1437,,,,,,start-up check 
 R075,2026-12-17,876fc05,B4,explore/pru,53,53,4,10,7120,,,,,,,start-up check (L25) of CAN and MDIO programs; git diff 11653de empty
 R076,2026-12-17,04cbbe7,B4,bench/selftest,61,61,,,,,,,,,,"I2S controller model (i2s.py): 3 self-tests, 4 mutation checks"
 R077,2026-12-17,878fdd8,B4,explore/pio,80,80,5,11,9173,1437,,,,,,"I2S controller held-out (14 instr, gap-free, every bit clock exact; host-port bound h=5 batched, h=6 unbatched); git diff e1c89ef empty"
+R078,2026-12-17,923bace,B4,bench/selftest,62,62,,,,,,,,,,open-drain check moved into bench design_puller; OpenDrainLine asks every puller (fight case was unchecked)

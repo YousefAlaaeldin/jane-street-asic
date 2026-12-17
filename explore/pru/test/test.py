@@ -23,7 +23,7 @@ from bench.protocols.ps2 import Ps2Device, odd_parity
 from bench.protocols.manchester import ManchesterSource, ManchesterSink, manchester_bits
 from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
-from bench.protocols.i2c import OpenDrainLine, design_puller as _bench_design_puller
+from bench.protocols.i2c import OpenDrainLine, design_puller  # raises on an open-drain pin driven high (R064, R078)
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
 from bench.protocols.dmx import DmxMonitor
 from bench.protocols.can import CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
@@ -31,19 +31,6 @@ from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
-
-
-def design_puller(get_out, get_oe):
-    """The bench's open-drain puller (pulls low while the driver is on with value 0), plus open-drain discipline
-    (R064): a program must never turn the driver on with value 1, which would fight a device pulling the line low.
-    The bench's own `design_puller` does not model that case, so every I2C, 1-Wire and PS/2 harness here uses this."""
-    bench = _bench_design_puller(get_out, get_oe)
-
-    def puller():
-        if get_oe() == 1 and get_out() == 1:
-            raise AssertionError("open-drain pin driven high (driver on with value 1)")
-        return bench()
-    return puller
 
 
 async def reset(dut):
@@ -2112,7 +2099,7 @@ async def test_host_port_word_rate(dut):
     assert polled == [408] * 11, polled
 
 
-# ---- R064 (B3): open-drain discipline. `design_puller` above fails a test if an open-drain pin (I2C, 1-Wire, PS/2)
+# ---- R064 (B3): open-drain discipline. `design_puller` (the bench's since R078) fails a test if an open-drain pin (I2C, 1-Wire, PS/2)
 # is ever driven high; every existing I2C, 1-Wire and PS/2 test now runs with it.
 
 @cocotb.test()

@@ -179,3 +179,13 @@
   3 of 3; no period check and no setup check each fail the broken-sender test; LSB first fails 2 of 3, and failed only
   1 until the hand-checked frame stopped using bit palindromes (0x8001, 0x4002 -> 0x8003, 0x4006). Review-run
   addition (GUARDRAILS rule 5).
+- 2026-12-17 (R078 review): open-drain discipline moved into the bench. `i2c.design_puller` now raises
+  AssertionError ("open-drain pin driven high (driver on with value 1)") whenever the design's driver is on with value
+  1, the check both designs' harnesses added as a local wrapper in R064 (the wrappers are now plain imports of the
+  bench's, equal strength). And `OpenDrainLine.level()` now asks every puller every time: before, it returned 0 as
+  soon as a model pulled the line low without calling the design's puller, so a design driving high *against a
+  device pulling low* (the fight the check exists for) went unseen in both the bench and the old wrappers. New
+  self-test `test_design_puller_open_drain` (levels for every driver state; raises on a high drive, also while a
+  device pulls low). Mutation checks (not committed): the old `level()` fails it (no error on the fight); no raise in
+  the puller fails it. Both designs' suites still pass in full (D1 80/80, D2 53/53): no existing program fights a
+  device. A stricter check, no assertion loosened (GUARDRAILS rule 1); review-run change (rule 5).
