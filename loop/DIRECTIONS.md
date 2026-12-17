@@ -224,7 +224,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   comparing), evidence for L17's shape; candidates C21 (output delay) and C22 (start-up glitch) open into B3.
 
 ## B3 margins and start-up campaign: make every passing program robust on both frozen designs
-- **Status:** active from R058 (decided in the R057 review).
+- **Status:** **done (R065 review): 6 of 6 steps (R058, R059, R061-R064).** Active from R058 (decided in the R057
+  review).
 - **Why now, and why this:** Explore has 14 days left and the Converge choice (D1 or D2) is Yousef's (rule 14), so the
   next work must pay off under either choice. B2 showed that a passing test can hide a real bug when the bench model
   is more forgiving than hardware: D1's JTAG read at the synchroniser minimum (R053), D1's DMX512 start-up pulse
@@ -283,6 +284,36 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 6 (R064, the last): open-drain discipline on both designs. The tests' `design_puller` now fails
   a test whenever an open-drain pin (I2C, 1-Wire, PS/2) is driven high; a new test sees it fail on a program that
   does. B3's budget is used up: the next step is a review.
+- **R065 review: closed.** Outcome against the exit criteria: every program that reads a device-driven pin has a
+  measured margin with its failing limit (SWD, JTAG and both bit engines, SPI master; D1 h - 3 clocks, D2 2-5 at its
+  fastest), and STATUS quotes the rates with it; every program that drives an idle-level pin is checked from reset
+  (5 start-up pulses found and fixed by reordering); plus three properties now checked that were assumed (SPI slave
+  MISO free until selected, the host port's word rate, open-drain discipline). The hypothesis predicted 1-3 hidden
+  faults; B3 found 7 (2 zero-margin rates, 5 start-up pulses), all fixed in programs or re-quoted, with no RTL change
+  on either design. Lessons L24, L25, L26. Left open, for the benchmark (R066): the open-drain check inside the
+  bench's `design_puller`, output-delay options for the 1-Wire, PS/2 and I2C models.
+
+## B4 held-out breadth, second round: new held-out models on both frozen designs
+- **Status:** active from R066 (decided in the R065 review). R066 is a review (multiple of 6) and adds the first model.
+- **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
+  whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
+  choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test
+  primitives nothing has tested yet (FUNDAMENTALS: bit stuffing, a stream bound by the host port, a two-wire
+  management bus), not more of the same.
+- **Hypothesis:** if each review adds one held-out model that exercises an untested primitive, D1 passes it
+  chip-handled within 32 instructions and D2 passes it at least host-assisted, so the held-out counts rise by one per
+  model on both designs with zero RTL change; bit stuffing is the most likely to overflow D2's 32 words.
+- **Candidate models, in order:** (1) CAN 2.0A transmitter (bit stuffing after 5 equal bits, CRC-15, an ACK slot read
+  back; 125 kbit/s = 480 clocks per bit, so time is plentiful and program size is the test); (2) MDIO (IEEE 802.3
+  clause 22 management: preamble, turnaround like SWD's, 16-bit read and write); (3) I2S transmitter (a continuous
+  stream, the first protocol bound by the host port, L26). The model, its self-tests and its mutations are written in
+  a review (rule 5, unless Yousef extends the work-run exception: STATUS question).
+- **Inherits:** the bench and harness patterns of B2 and B3, L17-L26, the counting rule (chip-handled vs
+  host-assisted), the paper count first (L18), model first (L21).
+- **Done when:** 2026-12-31 (end of Explore), or 3 new models each tried on both designs.
+- **Budget:** 8 steps (2 work steps per model plus one spare each for a follow-up; models come from reviews).
+- **Exit / park rule:** a model that fits neither design within 2 steps is written up with its overflow on paper
+  (what would make it fit) and B4 moves to the next model.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

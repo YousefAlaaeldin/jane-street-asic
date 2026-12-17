@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R065 · 2026-12-17 09:28 · REVIEW · B3 margins and start-up campaign (close) -> B4
+**Hypothesis:** If this review closes B3 against its exit criteria, promotes C16 and writes a next direction that
+pays off under either Converge choice, the last two weeks of Explore go to the top score item (held-out protocols)
+without waiting on Yousef's D1/D2 decision.
+**Why a review now:** B3 used its whole budget (R058, R059, R061-R064), which triggers a review (PROTOCOL 3.3). This
+review changes no bench or test code (no time left this session for full suite runs); the benchmark work goes to
+R066, which is a review anyway (a multiple of 6).
+**Did:** Read R061-R064. CI: every `test` and `docs` run of R057-R064 green; their gds runs are still queued or
+building (the oldest, R057's, at 67 min with 8 queued behind it), so nothing new to record. `LESSONS.md`: C16 ->
+**L26** (the host port bounds every sustained rate: 256 clocks per word; the 332 and 408 figures labelled as bench-host
+numbers, since they include the bench host's 12-clock frame gap); no candidates left. `DIRECTIONS.md`: B3 closed with
+its outcome; **B4 held-out breadth, second round** written (why, hypothesis, candidate models CAN 2.0A transmit, MDIO,
+I2S, budget 8, exit rule) before any work on it. `FUNDAMENTALS.md`: the open questions (bit stuffing untested; B3's
+point that a passing suite is not robustness). STATUS trimmed to one screen; the rule-5 question about held-out
+models in work runs is back (it was dropped in R057 as moot and is live again with B4).
+**Measured:** nothing new (documentation only). B3's totals: 7 hidden faults (2 zero-margin rates, 5 start-up pulses)
+fixed or re-quoted; explore/pio 54 -> 65 tests, explore/pru 36 -> 44, bench 45 -> 48 this session; no RTL change on
+either design (`git diff` against `e1c89ef` and `11653de` empty after every step).
+**Result:** B3 done; B4 next. B4 needs a model before its first work step, and models are written in reviews, so
+R066 (review) writes the CAN 2.0A transmit model; R067-R068 run it on D1 and D2.
+**Lesson:** L26 promoted; none new.
+**Inbox:** none open.
+**Next:** R066 review: CAN 2.0A transmit model (bit stuffing, CRC-15, ACK slot) with self-tests and mutations; the
+open-drain check moved into the bench's `design_puller`; output-delay options for the 1-Wire, PS/2 and I2C models.
+
+---
+
 ## R064 · 2026-12-17 09:18 · WORK · B3 margins and start-up campaign (step 6 of 6, open-drain discipline)
 **Hypothesis:** The bench's `design_puller` treats a design pin as pulling low only when its driver is on with
 value 0 and says outright that driving it high "is not modelled". If the I2C, 1-Wire and PS/2 harnesses of both

@@ -175,13 +175,18 @@ tests, because each harness waits for the idle level before its model listens (L
 A harness that waits for a start condition must also check what the pins did before it.
 *Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change). Confidence: high.*
 
+**L26. The host port, not the engine, bounds every sustained transmit rate: one 32-bit word per 256 clocks at best,
+so a stream needs (bit times per word) x (clocks per bit) >= 256; pack words densely and batch them.** Measured on the
+pins of both designs (one shared port RTL): words in one WRITE_FIFO frame arrive exactly 256 clocks apart (32 bits at
+the port's limit of clk/8). With the bench's host model, one word per frame costs 332 clocks and a status poll per
+word 408; those two include the bench host's 12-clock gap between frames, so they are host numbers, not chip
+numbers. A stream with no flow control also needs a head start: the first streamed word lands about 320 clocks
+after its frame begins. *Evidence: R043 (arithmetic), R063 (measured). Confidence: high for the 256; the other two
+depend on the host.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C16 (R043; measured R063).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per
-  256 clocks at best (measured exactly on the pins of both designs: one WRITE_FIFO frame; 332 with one word per
-  frame, 408 with a status poll per word), so a program's word format sets its sustained rate (bit times per word x
-  clocks per bit >= 256); pack words densely. Measured now, so the next review can promote it.
-- Earlier candidates: none open. (R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
+- None open. (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
   stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing

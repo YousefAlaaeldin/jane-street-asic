@@ -181,7 +181,11 @@ within one bit time) fits D1's chip-handled program, not D2's 32 words **[eviden
 receivers that recover a clock from data with bit stuffing (USB low speed), and anything faster than 6 clocks per bit.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
-- Which line-coding assists give the most new protocols per cell?
+- Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;
+  B4's first new model (CAN 2.0A transmit, R066) tests whether a program can do it at all within 32 instructions.
+- B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
+  pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
+  **[evidence: R058-R064]**.
 - Program memory: registers (big, simple) or an SRAM macro (dense, but more flow risk)? Registers are now most of the
   area (L4), so the question is live: shared memory between engines, shallower FIFOs, or a macro.
 - Answered: tile count stays 8x4 (Yousef, 2026-12-15).
