@@ -45,7 +45,8 @@ R058 measured it: every D1 program reads a target-driven bit on the instruction 
 is h - 3 clocks (h = clocks per half cycle): SWD and the SWD bit engine 0 at 6 clocks per cycle, 1 at 8; JTAG and the
 JTAG bit engine 1 at 8. D2's bit engines read later in the cycle: SWD 2 clocks of margin at 6 clocks per cycle, JTAG
 5 at 9. So with at least 1 clock of margin SWD runs at 8 clocks per cycle on D1 and 6 on D2, JTAG at 8 on D1 and 9
-on D2 **[evidence: R058]**.
+on D2 **[evidence: R058]**. The SPI master is the same (R061): D1 half - 3 clocks of margin (none at its minimum
+half period 3, 1 at 4), D2 3 clocks at its minimum 5 **[evidence: R061]**.
 
 Consequences **[belief, from the table]**:
 - Waits must span 1 clock to about 540,000 clocks (20 bits). A short delay field in each instruction (PIO has 5 bits)
@@ -142,7 +143,7 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
 | UART TX | 13 instructions (9 with the divider) | 14 |
 | UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | 12 (9 without right-justifying), same tests, same sampling |
-| SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
+| SPI master, modes 0-3 | 11, minimum half period 3 clocks with a zero-delay slave, 4 with 1 clock of margin (R061) | 20, minimum half period 5 clocks, with 3 clocks of margin (R061) |
 | I2C master | 23 | not written |
 | SPI slave, modes 0-3 (B1) | 14 (CPHA 0) / 11 (CPHA 1); minimum half period 7 / 6 clocks | 12 in every mode; minimum half period 10 / 6 clocks |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |

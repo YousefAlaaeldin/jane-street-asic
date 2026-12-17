@@ -531,10 +531,10 @@ def spi_master_program(mode: int, half: int, check: bool = True):
     ]
 
 
-async def spi_run(dut, mode, half, mosi_bytes, miso_bytes, slave_mode=None, check=True):
+async def spi_run(dut, mode, half, mosi_bytes, miso_bytes, slave_mode=None, check=True, out_delay=0):
     host = await reset(dut)
     slave = SpiSlave(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
-                     in_bit(dut, "uio_in", 3), mode=mode if slave_mode is None else slave_mode)
+                     in_bit(dut, "uio_in", 3), mode=mode if slave_mode is None else slave_mode, out_delay=out_delay)
 
     async def serve():
         # Undriven pins read 0 (CS low) until the program drives CS high: wait for that, as a board pull-up would.
@@ -2796,3 +2796,24 @@ async def test_startup_check_catches_pulse(dut):
     prog[0], prog[1] = set_(PINDIRS, 1), set_(PINS, 1)
     faults = await startup_levels(dut, prog, dict(out_count=1), {0: 1})
     assert faults and faults[0][1:] == (0, 0) and len(faults) == 1, faults
+
+
+
+# ---- R061 (B3): SPI master sample margin with the slave's MISO 1-2 clocks late (bench `SpiSlave(out_delay)`, R060;
+# L24). IN reads MISO on the sampling edge's instruction, as it was 3 clocks before (the synchroniser), so the margin
+# is half - 3 clocks: the quoted minimum half period of 3 has none.
+
+async def spi_margin_ok(dut, mode, half, d):
+    mosi, miso = [0xA5, 0x3C, 0x81], [0x5A, 0xC3, 0x7E]
+    got_mosi, rx, _ = await spi_run(dut, mode, half, mosi, miso, out_delay=d)
+    return got_mosi == mosi and [w & 0xFF for w in rx] == miso and all(w >> 8 == 0 for w in rx)
+
+
+@cocotb.test()
+async def test_spi_master_margin(dut):
+    """In all 4 modes, half period 4 (7.5 MHz SCK) reads every byte with the slave 1 clock late and fails with 2;
+    the quoted minimum half period 3 fails with 1 clock: the fastest SPI master with 1 clock of margin is half 4."""
+    for mode in range(4):
+        assert await spi_margin_ok(dut, mode, 4, 1), f"mode {mode}: half 4 failed with the slave 1 clock late"
+        assert not await spi_margin_ok(dut, mode, 4, 2), f"mode {mode}: half 4 passed with the slave 2 clocks late"
+        assert not await spi_margin_ok(dut, mode, 3, 1), f"mode {mode}: half 3 passed with the slave 1 clock late"

@@ -268,6 +268,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   overflow); R063 C16: the sustained host-port rate measured once per design (UART TX back to back from the host);
   R064 spare, or delay options for the 1-Wire, PS/2 and I2C slave models in a review if R061 shows margins matter
   for designed protocols. B3 ends after R064 or on 2026-12-31; the R066 review plans the run-up to Converge.
+- **Progress:** step 3 (R061): SPI master margins, all 4 modes on both designs (`test_spi_master_margin`). D1: half -
+  3 clocks (0 at the quoted minimum 3, 1 at 4); D2: 3 at its minimum 5. Margins matter for designed protocols too;
+  delay options for the 1-Wire, PS/2 and I2C slave models are benchmark changes, so they wait for the R066 review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

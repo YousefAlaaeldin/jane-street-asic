@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R060 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R061 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B3 margins and start-up campaign** (steps 1-2 of 6 done: R058 SWD/JTAG margins, R059 start-up levels, both designs; R060 review: continue): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
+| Working on | **B3 margins and start-up campaign** (steps 1-3 of 6 done: R058 SWD/JTAG margins, R059 start-up levels, R061 SPI master margins, both designs): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (13f094a = R056): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 48/48 |
@@ -13,6 +13,7 @@
 | CI on `main` | green: every gds run R047-R056 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3) |
 
 ## Last runs
+- R061 (work, B3): SPI master margins with the bench slave's MISO late, all 4 modes on both designs. D1: margin half - 3 clocks (none at its quoted minimum half period 3; 1 at 4, 7.5 MHz SCK). D2: 3 clocks at its minimum 5 (6 MHz). With 1 clock of margin the D1/D2 gap in SCK rate narrows from 3 vs 5 to 4 vs 5. No program change; explore/pio 61 -> 62, explore/pru 40 -> 41.
 - R060 (review): B3 continues (2 of 6 steps found faults the tests had hidden). Lessons: C21 -> L24 (quote rates with a 1-clock-late device), C22 -> L25 (value before driver; check every program from reset). `SpiSlave` output-delay option (bench 48/48). Plan: R061 SPI master margins, R062 SPI slave releases MISO while deselected, R063 sustained host-port rate, R064 spare.
 - R059 (work, B3): start-up check from reset on both designs' RTL (`test_startup_idle_levels`). It failed first: UART TX (both designs) drove its idle-high pin low for 1 clock at start (D1's divider version for a whole 130-clock tick), SPI master drove CS low at start (D1 1 clock, D2 2; on D2 in modes 2-3 SCK also rose inside that pulse). Fixed by reordering, no size change. explore/pio 59 -> 61, explore/pru 38 -> 40; no RTL change.
 - R058 (work, B3): SWD and JTAG margins with the bench target 1-6 clocks late, 7 new tests on both designs. D1: margin h - 3 clocks everywhere (SWD 0 at 6 clocks per cycle, 1 at 8; JTAG 1 at 8). D2: SWD 2 at 6, JTAG 5 at 9. No program needed a fix; explore/pio 54 -> 59, explore/pru 36 -> 38; no RTL change.
@@ -23,8 +24,7 @@
 - R053 (work, B2 fix): D1's JTAG read TDO at the synchroniser minimum and failed a 1-clock-late target; now reads at the rise, 26 instructions.
 
 ## Next up
-1. R061 (B3): SPI master minimum half period with the slave 1 clock late, both designs, each with its failing limit.
-2. R062 (B3): SPI slave programs (both designs) drive MISO from reset even while CS is high; release it while
+1. R062 (B3): SPI slave programs (both designs) drive MISO from reset even while CS is high; release it while
    deselected if the program has room (a shared bus would see contention).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
@@ -35,7 +35,7 @@
 | Local logic depth (generic gates) | 46 | 66 (16-bit two-register adder) |
 | UART TX | 13 instructions (9 with the divider) | 14 |
 | UART RX (B1) | 10, samples within 1 clock of mid-bit, glitch and framing checks | 12 (9 without right-justifying), same tests, same sampling |
-| SPI master, modes 0-3 | 11, minimum half period 3 clocks | 20, minimum half period 5 clocks |
+| SPI master, modes 0-3 | 11, minimum half period 3 clocks with a zero-delay slave, 4 with 1 clock of margin (R061) | 20, minimum half period 5 clocks, with 3 clocks of margin (R061) |
 | I2C master | 23 | not written |
 | SPI slave, modes 0-3 (B1) | 14 (CPHA 0) / 11 (CPHA 1); minimum half period 7 / 6 clocks | 12 in every mode; minimum half period 10 / 6 clocks |
 | WS2812 (held-out) | 9, one word per LED | 22, two words per LED |

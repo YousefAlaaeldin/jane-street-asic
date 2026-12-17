@@ -65,3 +65,5 @@ R058,2026-12-17,4fad335,B3,explore/pru,38,38,4,8,7120,,,,,,,"margin tests: SWD 2
 R059,2026-12-17,331c609,B3,explore/pio,61,61,5,8,9173,1437,,,,,,"start-up check from reset (C22): UART TX, UART TX div, SPI master CS had a start-up pulse; fixed by reordering, sizes unchanged; git diff e1c89ef empty"
 R059,2026-12-17,331c609,B3,explore/pru,40,40,4,8,7120,,,,,,,"start-up check (C22): UART TX 1 clk low, SPI CS 2 clk low and SCK rise inside it (modes 2-3); fixed by reordering; git diff 11653de empty"
 R060,2026-12-17,499367c,B3,bench/selftest,48,48,,,,,,,,,,"SpiSlave out_delay option + self-test (all 4 modes; whole SCK period breaks the master); default path unchanged (pio 61/61, pru 40/40, src 3/3)"
+R061,2026-12-17,c540b7a,B3,explore/pio,62,62,5,8,9173,1437,,,,,,"SPI master margin with slave late: half-3 (0 at min half 3, 1 at 4), all modes; git diff e1c89ef empty"
+R061,2026-12-17,c540b7a,B3,explore/pru,41,41,4,8,7120,,,,,,,"SPI master margin: 3 clocks at min half 5 (4 fails), all modes; git diff 11653de empty"

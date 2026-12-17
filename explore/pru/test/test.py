@@ -315,10 +315,10 @@ def spi_master_program(mode, half):
     return head + loop + [push(3), delay(half - 1), bra(3)]
 
 
-async def spi_run(dut, mode, half, mosi_bytes, miso_bytes, slave_mode=None):
+async def spi_run(dut, mode, half, mosi_bytes, miso_bytes, slave_mode=None, out_delay=0):
     host = await reset(dut)
     slave = SpiSlave(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
-                     in_bit(dut, "uio_in", 3), mode=mode if slave_mode is None else slave_mode)
+                     in_bit(dut, "uio_in", 3), mode=mode if slave_mode is None else slave_mode, out_delay=out_delay)
 
     async def serve():
         while not ((int(dut.uio_oe.value) >> 2) & 1 and (int(dut.uio_out.value) >> 2) & 1):
@@ -2002,3 +2002,23 @@ async def test_startup_check_catches_pulse(dut):
     prog[0], prog[1] = pin_set(0, SET, direction=True), pin_set(0, SET)
     faults = await startup_levels(dut, prog, {0: 1})
     assert faults and faults[0][1:] == (0, 0) and len(faults) == 1, faults
+
+
+
+# ---- R061 (B3): SPI master sample margin with the slave's MISO late (bench `SpiSlave(out_delay)`, R060; L24).
+# MISO is shifted in by the instruction after the sampling edge, so at the minimum half period 5 the slave may answer
+# up to 3 clocks late.
+
+async def spi_margin_ok(dut, mode, half, d):
+    mosi, miso = [0xA5, 0x3C, 0x81], [0x5A, 0xC3, 0x7E]
+    got_mosi, rx, _ = await spi_run(dut, mode, half, mosi, miso, out_delay=d)
+    return got_mosi == mosi and [w & 0xFF for w in rx] == miso
+
+
+@cocotb.test()
+async def test_spi_master_margin(dut):
+    """In all 4 modes, at the minimum half period 5 (6 MHz SCK), every byte is read with the slave 3 clocks late and
+    read wrong with 4: 3 clocks of margin at the fastest rate (D1 has 0 at its minimum 3 and 1 at 4)."""
+    for mode in range(4):
+        assert await spi_margin_ok(dut, mode, 5, 3), f"mode {mode}: half 5 failed with the slave 3 clocks late"
+        assert not await spi_margin_ok(dut, mode, 5, 4), f"mode {mode}: half 5 passed with the slave 4 clocks late"

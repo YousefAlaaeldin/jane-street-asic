@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R061 · 2026-12-17 08:50 · WORK · B3 margins and start-up campaign (step 3 of 6, SPI master margins)
+**Hypothesis:** D1's SPI master reads MISO with IN on the sampling edge's instruction, the same placement as its SWD
+and JTAG reads (R058), so with the slave's MISO late its margin should be half - 3 clocks: none at the quoted minimum
+half period 3. D2 shifts MISO in on the instruction after the edge, so it should keep a few clocks at its minimum 5.
+**Did:** `spi_run` on both designs takes `out_delay` for the bench slave (default 0). A throwaway matrix test per
+design (removed before commit) over mode, half period and delay. Then `test_spi_master_margin` on both: D1, all 4
+modes: half 4 passes with the slave 1 clock late, fails with 2, and half 3 fails with 1; D2, all 4 modes: half 5
+passes 3 late, fails 4. READMEs, FUNDAMENTALS and STATUS rows re-quoted with their margin; DIRECTIONS progress.
+**Measured:** matrix, D1 (every mode the same): half 3 / 0 late pass, 3 / 1 wrong, 4 / 1 pass, 4 / 2 wrong, 5 / 2
+pass, 5 / 3 wrong: margin half - 3. D2 (every mode the same): half 5 / 0-3 pass, 5 / 4 wrong, 6 / 1 pass. Suites:
+explore/pio 61/61 -> 62/62, explore/pru 40/40 -> 41/41. `git diff e1c89ef -- explore/pio/src`, `git diff 11653de --
+explore/pru/src`: empty. No program change.
+**Result:** worked as predicted. With 1 clock of margin the SPI master runs at half period 4 on D1 (7.5 MHz SCK) and
+5 on D2 (6 MHz, with 3 clocks to spare): the table's 3 vs 5 becomes 4 vs 5. Margins matter for designed protocols
+too, so the R066 review should give the 1-Wire, PS/2 and I2C slave models a delay option.
+**Lesson:** evidence for L24 (a third D1 program with margin h - 3; a third D2 program that reads later and keeps
+margin at its fastest). A D1 program could buy margin back at the same rate only by sampling on a later instruction,
+which needs a free instruction in the half period: a trade-off for the Converge write-up, not a new lesson yet.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R062 (B3): both SPI slave programs drive MISO from reset whatever CS is; release it while CS is high, if
+it fits (paper count first), with a test that a second slave on the bus would see no contention.
+
+---
+
 ## R060 · 2026-12-17 08:42 · REVIEW · B3 margins and start-up campaign (after step 2)
 **Hypothesis:** If this review promotes the two candidates B3 has now measured and gives the SPI slave model the same
 output-delay option, the remaining B3 steps can check the designed protocols (SPI master first) the way R058 checked
