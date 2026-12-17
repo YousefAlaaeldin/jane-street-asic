@@ -79,3 +79,4 @@ R067,2026-12-17,51d9bcd,B4,explore/pio,68,68,5,9,9173,1437,,,,,,"CAN 2.0A transm
 R068,2026-12-17,09fe0e4,B4,explore/pru,47,47,4,9,7120,,,,,,,"CAN 2.0A transmit held-out (32/32 instr, stuffing on chip via bus read-back, every bit exact 480 clk); git diff 11653de empty"
 R069,2026-12-17,2482e35,B4,explore/pio,69,69,5,9,9173,1437,,,,,,CAN stuff bit after last CRC bit exact clock for clock; git diff e1c89ef empty
 R069,2026-12-17,2482e35,B4,explore/pru,48,48,4,9,7120,,,,,,,CAN stuff bit after last CRC bit exact clock for clock; git diff 11653de empty
+R071,2026-12-17,c6afeed,B4,explore/pio,71,71,5,9,9173,1437,,,,,,"CAN listen-only receiver measurement (31 instr, destuff on chip; hard sync: 0.5% ok, 0.7% fails); not a held-out pass; git diff e1c89ef empty"

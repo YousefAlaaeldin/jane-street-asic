@@ -23,7 +23,7 @@ from bench.protocols.nec import NecReceiver
 from bench.protocols.ps2 import Ps2Device, odd_parity
 from bench.protocols.manchester import ManchesterSource, ManchesterSink, manchester_bits
 from bench.protocols.dmx import DmxMonitor
-from bench.protocols.can import CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
+from bench.protocols.can import CanSender, CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
 from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
@@ -3160,3 +3160,156 @@ async def test_can_heldout_negative(dut):
     assert acks == [1 << 31], [hex(a) for a in acks]
     rcv, acks = await can_session(dut, [(0x321, [0x11, 0x22], {})], receiver_ack=False)
     assert rcv.frames() == [(0x321, 0, 2, [0x11, 0x22])] and acks == [1 << 31], (rcv.frames(), acks)
+
+
+# ---- R071 (B4, measurement): listen-only CAN 2.0A receiver (ISA frozen at e1c89ef; no RTL change) ----
+# Not a held-out pass: the benchmark lists CAN in the transmitter role only (adding a role is a review decision). The
+# stimulus is the bench's CanSender; nothing ACKs. It measures what R070 only estimated on paper: the word count of a
+# receiver that destuffs on the chip, and the rate tolerance of hard sync on SOF alone (no resync).
+
+CANRX_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=True, in_base=1, in_right=True, jmp_pin=0,
+                 clkdiv=16)
+
+
+def canrx_program(hold: int = 24):
+    """Listen-only CAN receiver, 31 instructions, CLKDIV = 16 (30 ticks per bit). WAIT for SOF, then sample every bit
+    at its middle by IN PINS (into the ISR, pushed every 32 bits, X counting) and read it again by JMP PIN to pick the
+    next copy of the bit code (L1: the last bit was 1, L0: it was 0); Y counts the run. On the 5th equal bit the next
+    sample is the stuff bit: not stored; if it equals the run, that is 6 equal bits: after the CRC this happens in the
+    recessive delimiter / ACK / EOF, so it ends the frame. END pushes the partial ISR, then X (the partial word holds
+    31 - X bits, at the top), and waits for the next SOF. Every path from one sample to the next is 30 ticks; no
+    resync after SOF."""
+    h = hold
+    return [
+        set_(X, 31),                            # 0 START
+        wait(1, 0),                             # 1: bus recessive
+        wait(0, 0, delay=14),                   # 2: SOF edge, then to its middle
+        in_(SRC_PINS, 1),                       # 3 L1 (last bit 1): sample
+        jmp(25, X_DEC),                         # 4: word not full
+        push(),                                 # 5
+        set_(X, 31),                            # 6
+        jmp(10, PIN),                           # 7 D1: 1 = same
+        set_(Y, 3),                             # 8: changed to 0
+        jmp(13, delay=h - 1),                   # 9 -> L0          1+1+2+1+1+h = 30
+        jmp(3, Y_DEC, delay=h),                 # 10 S1: same, run < 5 -> L1   1+1+2+1+1+h = 30
+        jmp(27, PIN),                           # 11: stuff bit (its middle): 1 = 6 recessive: end
+        set_(Y, 3, delay=28),                   # 12: stuff 0 ok, a new run of 1 -> L0 (1 + 29 = 30)
+        in_(SRC_PINS, 1),                       # 13 L0 (last bit 0): sample
+        jmp(26, X_DEC),                         # 14
+        push(),                                 # 15
+        set_(X, 31),                            # 16
+        jmp(23, PIN),                           # 17 D0: 1 = changed
+        jmp(13, Y_DEC, delay=h),                # 18: same, run < 5 -> L0
+        jmp(21, PIN),                           # 19: stuff bit: 1 = ok
+        jmp(27),                                # 20: 6 dominant: end (an error frame; not sent by the bench)
+        set_(Y, 3),                             # 21 OK0: a new run of 1
+        jmp(3, delay=27),                       # 22 -> L1                 1 + 1 + 28 = 30
+        set_(Y, 3),                             # 23 C0: changed to 1
+        jmp(3, delay=h - 1),                    # 24 -> L1
+        jmp(7, delay=1),                        # 25 P1: as PUSH + SET X (2 ticks)
+        jmp(17, delay=1),                       # 26 P0
+        push(),                                 # 27 END: the partial word
+        in_(SRC_X, 32),                         # 28: ISR = X (32 bits)
+        push(),                                 # 29
+        jmp(0),                                 # 30
+    ]
+
+
+async def canrx_session(dut, frames, cpb=CAN_CPB):
+    """CanSender drives RX (pin 1); the design listens. Returns the RX words read while the frames were sent."""
+    host = await reset(dut)
+    bus = in_bit(dut, "uio_in", 1)
+    snd = CanSender(dut.clk, bus, lambda: (int(dut.uio_in.value) >> 1) & 1, cpb=cpb)
+    await load(host, canrx_program(), **CANRX_CFG)
+    await start(host)
+    words, driven = [], []
+
+    async def reader():
+        while True:
+            if (await status(host)) & 0x20:
+                words.extend(await read_words(host, 1))
+            driven.append(int(dut.uio_oe.value))
+            await ClockCycles(dut.clk, 100)
+
+    task = cocotb.start_soon(reader())
+    await snd.idle(12)
+    for ident, data, kw in frames:
+        await snd.send(ident, data, **kw)
+        await snd.idle(3)
+    await snd.idle(20)
+    task.cancel()
+    assert not any(driven), "a listen-only receiver drove a pin"
+    return words
+
+
+def canrx_frames(words, lengths):
+    """Split the RX words into frames of known destuffed lengths (from SOF): each frame is full words, then the
+    partial word and X. Returns the bit lists (all bits the program stored)."""
+    out, k = [], 0
+    for n in lengths:
+        bits = []
+        while True:
+            assert k < len(words), f"missing words after {len(out)} frames"
+            # a frame's words: floor(stored / 32) full words, then partial and X; stored is n + extra 1s (1-5)
+            if k + 1 < len(words) and words[k + 1] <= 31 and len(bits) + (31 - words[k + 1]) >= n:
+                part, x = words[k], words[k + 1]
+                j = 31 - x
+                bits += [(part >> (32 - j + b)) & 1 for b in range(j)]
+                k += 2
+                break
+            bits += [(words[k] >> b) & 1 for b in range(32)]
+            k += 1
+        out.append(bits)
+    assert k == len(words), f"{len(words) - k} spurious words"
+    return out
+
+
+def can_expected_bits(ident, data=(), rtr=False, dlc=None):
+    body = can_frame_bits(ident, data, rtr, dlc)
+    crc = can_crc15(body)
+    return body + [(crc >> (14 - k)) & 1 for k in range(15)]
+
+
+def canrx_check(got, frames):
+    for bits, (ident, data, kw) in zip(got, frames):
+        want = can_expected_bits(ident, data, **kw)
+        n = len(want)
+        assert bits[:n] == want, (hex(ident), bits[:n], want)
+        tail = bits[n:]
+        assert 1 <= len(tail) <= 5 and all(b == 1 for b in tail), (hex(ident), tail)
+
+
+CANRX_FRAMES = [(0x123, [0xDE, 0xAD], {}), (0x7FF, [], {}), (0x000, [0x00] * 8, {}), (0x555, [0xFF] * 8, {}),
+                (0x009, [], {}), (0x2AA, [0x01, 0x80, 0x7E, 0x3C, 0x5A], {}), (0x456, [], dict(rtr=True, dlc=4))]
+
+
+@cocotb.test()
+async def test_canrx_listen_only(dut):
+    """R071 measurement: the listen-only receiver stores exactly SOF..CRC destuffed (then 1-5 recessive bits before it
+    sees 6 and ends the frame) for R067's frames sent back to back at 480 clocks per bit, pushes nothing else, and
+    never drives a pin."""
+    words = await canrx_session(dut, CANRX_FRAMES)
+    got = canrx_frames(words, [len(can_expected_bits(i, d, **kw)) for i, d, kw in CANRX_FRAMES])
+    canrx_check(got, CANRX_FRAMES)
+
+
+@cocotb.test()
+async def test_canrx_rate_tolerance(dut):
+    """R071 measurement: hard sync on SOF only, sampling at the middle, so a sender off by e lands the last sample of
+    an n-bit frame n * e bits off the middle. The frame here (8 bytes of 0x55: 98 bits SOF..CRC, no stuff bits, about 103 samples to its end) is
+    received from senders 0.5 % slow and fast and lost at 1 % (measured in R071; 0.7 % is logged). CAN allows up to
+    1.58 %, so a receiver for real buses needs resync on recessive-to-dominant edges, which this program has no
+    counter left for."""
+    frame = [(0x2A5, [0x55] * 8, {})]
+    n = [len(can_expected_bits(0x2A5, [0x55] * 8))]
+    results = {}
+    for e in (0.005, -0.005, 0.007, -0.007, 0.01, -0.01):
+        words = await canrx_session(dut, frame, cpb=CAN_CPB * (1 + e))
+        try:
+            canrx_check(canrx_frames(words, n), frame)
+            results[e] = True
+        except AssertionError:
+            results[e] = False
+    dut._log.info(f"CAN RX rate tolerance (hard sync only): {results}")
+    assert results[0.005] and results[-0.005], results           # measured in R071
+    assert not results[0.01] and not results[-0.01], results     # the limit is seen to bite (L7)

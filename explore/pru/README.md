@@ -57,6 +57,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R069 | 48/48 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: CAN stuff bit after the last CRC bit checked clock for clock |
 | R068 | 47/47 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: CAN 2.0A transmitter held-out program (32 instructions, stuffing on the chip) |
 | R064 | 44/44 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: open-drain discipline checked in every 1-Wire and PS/2 test |
 | R063 | 43/43 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: host-port word rate on the pins, the same as D1 (one port) |

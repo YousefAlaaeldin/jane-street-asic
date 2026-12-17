@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R071 · 2026-12-17 18:13 · WORK · B4 held-out breadth (step 5 of 8: CAN listen-only receiver on D1, a measurement)
+**Hypothesis:** If D1 receives CAN with the transmitter's structure (the last bit in the program counter, Y the
+run, X packing the ISR) and ends a frame on 6 recessive bits instead of a length, a listen-only receiver that
+destuffs on the chip fits 32 words; with hard sync on SOF only, its rate tolerance is about 0.3 % (R070's paper
+guess). This replaces R070's estimate for D1 with a listing and a measured number.
+**Did:** `explore/pio/test/test.py`: `canrx_program` (31 instructions), `canrx_session` (the bench's `CanSender`
+drives RX; a reader drains the RX FIFO every 100 clocks and records that no pin is driven), `canrx_frames` (host
+unpacking: full words, then the partial word and X), and two tests: R067's 7 frames back to back stored exactly as
+SOF..CRC plus 1-5 recessive bits with no extra words; and a rate sweep on a 98-bit frame (8 bytes, SOF..CRC). Not counted as a held-out
+pass: the benchmark lists CAN in the transmitter role only, and adding a role is a review decision (rule 5). DIRECTIONS
+(R070 reworded from "conclusion" to "estimate"; R071 result), FUNDAMENTALS, README rows (R069 rows added to both
+READMEs, missing since R069), STATUS.
+**Measured:** 31 of 32 instructions. Frames: exact on the first data run (one assembler-call bug first: IN's count is
+1-32, not 0 for 32). Rate tolerance, hard sync only: +-0.5 % pass, +-0.7 % and +-1 % fail (R070 guessed 0.3 %; CAN
+allows 1.58 %). explore/pio 69/69 -> 71/71; `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty.
+**Result:** worked as a measurement. A destuffing receiver fits D1; what does not fit is everything that needs a
+third counter or an XOR: resync on recessive-to-dominant edges (for CAN's 1.58 %), the ACK at the right bit (the
+frame length), and the CRC check before it.
+**Lesson:** none new; supports C24 (the receiver also keeps the last bit in the program counter).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R072 review (a multiple of 6): whether CAN receive becomes a benchmark role and what counts; D4 and the
+64-word question in the light of R070-R071; the MDIO model.
+
+---
+
 ## R070 · 2026-12-17 18:10 · WORK · B4 held-out breadth (step 4 of 8: CAN receive, paper count only)
 **Hypothesis:** If CAN receive with an on-time ACK is counted on paper first (L18), it shows whether a second CAN
 step on the frozen designs can pass, or whether it is the case that marks the limit of 32-word programs; expected:

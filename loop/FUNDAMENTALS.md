@@ -187,7 +187,9 @@ receivers that recover a clock from data with bit stuffing (USB low speed), and 
   on D1 it fits in 30 with no assist (R067: the last bit's value is held in the program counter by two copies of
   the bit code, so one counter suffices for the run) **[evidence: R067]**; on D2 in exactly 32 (R068: the last bit
   is read back from the bus before the next is driven, so no register holds it) **[evidence: R068]**. Both keep the
-  state the line already shows out of storage. Still untested: a receiver that destuffs and recovers the clock.
+  state the line already shows out of storage. A receiver that destuffs fits D1 (R071, 31 words, listen-only),
+  but with hard sync only: 0.5 % rate tolerance against CAN's 1.58 %, because no counter is left for a resync
+  timeout **[evidence: R071]**. Still untested: a receiver that also recovers the clock and ACKs on time.
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.
