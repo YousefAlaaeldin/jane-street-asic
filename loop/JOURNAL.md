@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R075 · 2026-12-17 20:22 · WORK · B4 held-out breadth (step 8 of 8, the spare: start-up check of the B4 programs)
+**Hypothesis:** If R059's from-reset start-up check (L25) is run on the four B4 programs (CAN transmit and MDIO on
+both designs), which were written after it and are in no `STARTUP_CASES` list, it confirms CAN TX is recessive and
+MDC low from the first clock each is driven; both programs set the value before the driver by design, so I expect
+4 passes, each case seen to fail under a mutation.
+**Did:** `test_startup_idle_levels_b4` in both test files (after the programs it needs, so the R059 list is left as
+it is), reusing each file's `startup_levels`: CAN TX idle 1, MDC idle 0. MDIO is not listed: with no host data it is
+never driven. Mutations on D2, run once and not committed: CAN with the driver turned on before the value, and MDC
+driven high. READMEs (measurement rows), DIRECTIONS, STATUS.
+**Measured:** 4 of 4 cases pass. Mutations caught: CAN, a 1-clock dominant pulse (clock 197, the first driven
+clock); MDC, driven high from clock 198. explore/pio 75/75 -> 76/76 (270 s), explore/pru 52/52 -> 53/53 (229 s);
+`src/` 3/3; `git diff e1c89ef -- explore/pio/src` and `git diff 11653de -- explore/pru/src` empty.
+**Result:** worked as expected; the start-up check now covers every program with an idle level on both designs.
+**Lesson:** none new (L25 applied).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R076 review: B4's budget is used up (8 of 8).
+
+---
+
 ## R074 · 2026-12-17 20:10 · WORK · B4 held-out breadth (step 7 of 8: MDIO station on D2)
 **Hypothesis:** If one bit loop serves everything after the preamble (r1:r3 shifted out as one 32-bit register MSB
 first, the line sampled into r7 on every bit), the read/write decision is taken from what is left of the header

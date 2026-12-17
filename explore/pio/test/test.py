@@ -3466,3 +3466,19 @@ async def test_mdio_heldout_margin(dut):
     assert words == [0x1622], [hex(w) for w in words]
     _, words = await mdio_session(dut, [("read", 1, 3, 0)], phy_kw=dict(out_delay=22))
     assert words != [0x1622], [hex(w) for w in words]
+
+
+# ---- R075 (B4 spare): start-up levels (L25) of the programs written after R059 ----
+
+@cocotb.test()
+async def test_startup_idle_levels_b4(dut):
+    """R059's from-reset check (L25) on the B4 programs, which were written after it: from reset with no host data,
+    CAN TX is recessive (1) from the first clock it is driven (a dominant pulse is a start of frame to every node) and
+    MDC low (a pulse is a clock edge to the PHY). MDIO is not listed: it is driven only once a frame starts."""
+    bad = {}
+    for name, program, cfg, idle in (("CAN 2.0A transmit", can_program(), CAN_CFG, {0: 1}),
+                                      ("MDIO station", mdio_program(), MDIO_CFG, {0: 0})):
+        faults = await startup_levels(dut, program, cfg, idle)
+        if faults:
+            bad[name] = faults[:3]
+    assert not bad, f"start-up pulses: {bad}"

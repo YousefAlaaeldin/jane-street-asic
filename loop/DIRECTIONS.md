@@ -339,6 +339,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   header word after 14 bits, and a phase counter whose DJNZ falls through once and branches the second time.
   Read margin measured: the PHY may be 20 clocks late (D1 21). MDIO is done on both designs; 1 spare step left
   (8 of 8 after it), then the budget is used up and the next step is a review (PROTOCOL section 3).
+- **Progress:** step 8 (R075, the spare): R059's from-reset start-up check (L25) run on the four B4 programs,
+  written after it: CAN TX recessive and MDC low from the first driven clock on both designs, both passing; each
+  case seen to fail under a mutation (driver before value on CAN, MDC driven high). **Budget used up (8 of 8):**
+  R076 is a review.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

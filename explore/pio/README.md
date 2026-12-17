@@ -81,6 +81,7 @@ traces must match clock for clock.
 | R007 | 6/6 | 4600 / 930 | 26 (D0: 11) | 768 of the flip-flops are the 32 x 24-bit program memory |
 | R008 | 10/10 | 7022 / 1158 | 54 | + OSR, PULL/OUT, 4 x 32 TX FIFO, status; UART TX program (13 instructions) |
 | R009 | 11/11 | 6555 / 1177 | 37 | registered fetch; OUT count is a plain 5-bit field. Remaining depth: shared pin-window shifters and the 16-bit X decrement |
+| R075 | 76/76 | 9173 / 1437 | 46 | no RTL change since the freeze: start-up check (L25) of the CAN and MDIO programs (`test_startup_idle_levels_b4`) |
 | R073 | 75/75 | 9173 / 1437 | 46 | no RTL change since the freeze: MDIO station held-out program (26 instructions) |
 | R071 | 71/71 | 9173 / 1437 | 46 | no RTL change since the freeze: CAN listen-only receiver (31 instructions, destuffing on the chip; a measurement, not a held-out pass) |
 | R069 | 69/69 | 9173 / 1437 | 46 | no RTL change since the freeze: CAN stuff bit after the last CRC bit checked clock for clock |

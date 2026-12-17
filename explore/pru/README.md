@@ -58,6 +58,7 @@ The executable specification is `test/pruasm.py` (`Core`).
 
 | Step | Tests | Top cells (cmos2 / MUX-aware) | Core alone (cmos2 / MUX-aware) | Depth | Notes |
 |---|---|---|---|---|---|
+| R075 | 53/53 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: start-up check (L25) of the CAN and MDIO programs (`test_startup_idle_levels_b4`) |
 | R074 | 52/52 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: MDIO station held-out program (32 of 32 instructions, chip-handled) |
 | R069 | 48/48 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: CAN stuff bit after the last CRC bit checked clock for clock |
 | R068 | 47/47 | 7120 / 3847 | 5871 / 3102 | 66 | no RTL change since the freeze: CAN 2.0A transmitter held-out program (32 instructions, stuffing on the chip) |

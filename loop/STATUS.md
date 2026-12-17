@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R074 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R075 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B4 held-out breadth, second round** (8 steps, 7 used): one new held-out model per review, tried on both frozen designs with no RTL change. CAN 2.0A transmit passes on both (R067, R068); **MDIO** (clause 22 station, model R072) passes on both, chip-handled (D1 R073, 26 instructions; D2 R074, 32 of 32). CAN receive measured (R071) but not a benchmark role (R072). |
+| Working on | **B4 held-out breadth, second round** (8 steps, **all 8 used**: R076 is a review): one new held-out model per review, tried on both frozen designs with no RTL change. CAN 2.0A transmit passes on both (R067, R068); **MDIO** (clause 22 station, model R072) passes on both, chip-handled (D1 R073, 26 instructions; D2 R074, 32 of 32). CAN receive measured (R071) but not a benchmark role (R072). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 58/58 |
@@ -13,6 +13,7 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R075 (work, B4 spare): start-up check (L25) of CAN and MDIO on both designs: TX recessive and MDC low from the first driven clock; 4 of 4 pass, each seen to fail under a mutation; explore/pio 76/76, explore/pru 53/53.
 - R074 (work, B4): MDIO station on D2 from a program alone, chip-handled, 32 of 32 instructions: one bit loop shifts r1:r3 as a 32-bit register while it samples the line (a write reads itself back), read/write decided from what is left of the header word; 2 words each way per frame; read margin 20 clocks (D1 21); explore/pru 52/52, no RTL change.
 - R073 (work, B4): MDIO station on D1 from a program alone: 26 instructions, 2.5 MHz MDC, reads and writes judged by the bench PHY; read margin measured (PHY 21 clocks late passes, 22 fails); explore/pio 75/75, no RTL change.
 - R072 (review): B4 continues (5 of 8 steps used); MDIO model (`bench/protocols/mdio.py`, 4 self-tests, 4 mutation checks); C24 -> L27, C23 -> L28; CAN receive stays a measurement, not a benchmark role; FUNDAMENTALS: where 32-word programs stop (counters on D1, words on D2).
@@ -20,13 +21,11 @@
 - R068-R070: CAN 2.0A transmit on D2 (32 of 32, stuffing on the chip), the end-of-CRC stuff bit exact on both, CAN receive counted on paper.
 
 ## Next up
-1. **R075 (B4's spare, 8 of 8): start-up check (L25) of the CAN and MDIO programs on both designs.** From reset with
-   no host data, every pin they drive must sit at its idle level (CAN TX recessive 1, MDC 0) from the first clock it is
-   driven; none of the four programs is in `STARTUP_CASES` yet (they were written after R059).
-2. **R076 is a review**: B4's budget (8 steps) is then used up (PROTOCOL section 3), so the review comes before
-   R078. Its agenda: I2S as a third model (a budget extension or not, against the Explore phase ending 2026-12-31),
-   the open-drain check into the bench's `design_puller`, output-delay options for 1-Wire, PS/2 and I2C, and what
-   the D2 programs at 32 of 32 (NEC, PS/2, CAN, MDIO) say about program memory for the Converge choice.
+1. **R076 review** (B4's 8 steps are used up; PROTOCOL section 3). Agenda: score B4 against its exit criteria (2 of 3
+   models on both designs: CAN transmit, MDIO); I2S as the third model (extend the budget or not, against the
+   Explore phase ending 2026-12-31); the open-drain check into the bench's `design_puller`; output-delay options for
+   1-Wire, PS/2 and I2C; what D2's four programs at 32 of 32 (NEC, PS/2, CAN, MDIO) say about program memory for
+   the Converge choice; LESSONS from R073-R075.
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote
