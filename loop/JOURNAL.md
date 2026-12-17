@@ -17,6 +17,27 @@ Template:
 
 ---
 
+## R070 · 2026-12-17 18:10 · WORK · B4 held-out breadth (step 4 of 8: CAN receive, paper count only)
+**Hypothesis:** If CAN receive with an on-time ACK is counted on paper first (L18), it shows whether a second CAN
+step on the frozen designs can pass, or whether it is the case that marks the limit of 32-word programs; expected:
+D1 short of counters, D2 borderline.
+**Did:** Paper count for both designs, written in DIRECTIONS (B4, step 4) with the reasoning; STATUS. No code.
+What a receiver needs at once: a run counter (destuffing), the bits left to the end of the CRC (the ACK's place;
+host-supplied from the DLC, about 1.4 bits of host time), a resync timeout (falling edges come only on some bits),
+and a bits-per-word counter or one RX word per bit.
+**Measured (paper):** D1 about 28-32 words only without resync (hard sync on SOF; senders within about 0.3 %, where
+CAN allows 1.58 %), over 32 with resync: it has 2 counters for 3-4 jobs. D2 about 32-36 words. Neither checks the CRC
+before the ACK (D1 has no XOR; D2 about 9 more words), so either would ACK a bad frame.
+**Result:** partial, as expected: no CAN receiver is started this session. The finding is that a full CAN node is
+past what either instruction set does in 32 words, which bears on D4 (assists) and the 64-word question, both for
+the review and Yousef. A listen-only receiver probably fits both and is the cheap next try if the review wants it.
+**Lesson:** none new (L18 applied: the count saved a failed build). For the review: counters, not instructions, are
+D1's limit here, as for SWD's split on D2 it was words.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R071: listen-only CAN receive, or leave it to the R072 review to decide with D4 in view.
+
+---
+
 ## R069 · 2026-12-17 18:00 · WORK · B4 held-out breadth (step 3 of 8: CAN's spare, the end-of-CRC stuff bit exact)
 **Hypothesis:** If the exact (clock-for-clock) CAN test is run on ID 0x009, whose CRC ends in 5 dominant bits, the
 stuff bit after the last CRC bit and the path from it into the CRC delimiter are on the 480-clock grid on both

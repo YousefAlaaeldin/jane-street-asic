@@ -306,6 +306,21 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 3 (R069, CAN's spare): the stuff bit after the last CRC bit (ID 0x009) is checked clock for
   clock on both designs (pins = model, bus = encoder, every bit 480 clocks), where before only the receiver's 2 %
   grid judged it.
+- **Progress:** step 4 (R070, paper only, L18): CAN *receive* with an on-time ACK (destuff, recover the bit clock on
+  recessive-to-dominant edges, drive the ACK slot only at the right bit) counted on paper for both designs before any
+  code. It needs, at once: the run length (destuffing), the bits left to the end of the CRC (to place the ACK; the
+  host can supply it from the DLC: the program pushes SOF..DLC at bit 19 and the host has about 1.4 bits to answer,
+  so the program PULLs it a few bits later), a resync timeout (a falling edge may or may not come in a bit), and
+  either a bits-per-RX-word counter or one RX word per bit (the host port allows it at 480 clocks per bit, L26: 256).
+  **D1** has two counters (X, Y) and no autopush, so a full receiver needs a split: with one RX word per bit and hard
+  sync on SOF only (no resync) it is about 28-32 words, but then the sender must be within about 0.3 % (130 bits to
+  the ACK at less than half a bit of drift), against CAN's 1.58 %; with resync it is over 32. **D2** has the
+  registers, but at one clock per instruction every hold and branch leaf is its own word: about 32-36 on paper,
+  borderline. Neither checks the CRC before the ACK (no XOR on D1; on D2 about 9 more words, as for 1-Wire's CRC-8),
+  so either would ACK a frame with a bad CRC, which a real node must not do. **Conclusion for the R072 review:** a
+  full CAN receiver is where the instruction sets stop fitting in 32 words; it is evidence for D4's assists
+  (edge-tracking clock recovery, destuffing, CRC) or for the 64-word program memory question, more than a B4 work
+  item. A listen-only receiver (no ACK; another node ACKs) removes the length and CRC needs and would likely fit both.
 - **Why now, and why this:** held-out protocols are the top scoring item, and a pass on both frozen designs counts
   whichever design Yousef picks for Converge (rule 14), so this is the highest-value work that does not wait on his
   choice. B2 passed all 8 listed models on both designs, so the list itself is now the limit. New models should test

@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R069 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R070 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B4 held-out breadth, second round** (from R066, 8 steps; CAN model R066; 3 work steps used: CAN on D1 (R067) and D2 (R068), both chip-handled; R069 its exact end-of-CRC check): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
+| Working on | **B4 held-out breadth, second round** (from R066, 8 steps; CAN model R066; 3 work steps used: CAN on D1 (R067) and D2 (R068), both chip-handled; R069 its exact end-of-CRC check; R070 CAN receive on paper): one new held-out model per review, each tried on both frozen designs with no RTL change; first CAN 2.0A transmit (bit stuffing, CRC-15), then MDIO, then I2S. Chosen because held-out protocols are the top score item and a pass counts whichever design you pick. **B3 is done** (R065): 7 hidden faults found and fixed in programs (2 zero-margin rates, 5 start-up pulses), 3 assumed properties now checked, no RTL change. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 54/54 |
@@ -13,6 +13,7 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R070 (work, B4, paper): CAN receive with an on-time ACK does not fit 32 words with confidence on either design (D1 lacks counters: about 28-32 only without resync, so senders within 0.3 %; D2 about 32-36); neither can check the CRC before the ACK. Input for the R072 review (D4 assists, 64-word memory).
 - R069 (work, B4): the stuff bit after the last CRC bit checked clock for clock on both designs (new exact test each); explore/pio 69/69, explore/pru 48/48.
 - R068 (work, B4): CAN 2.0A transmit on D2 from a program alone: 32 of 32 instructions, stuffing on the chip (the last bit read back from the bus, no register), every bit exactly 480 clocks; explore/pru 47/47, no RTL change.
 - R067 (work, B4): CAN 2.0A transmit on D1 from a program alone: 30 instructions, bit stuffing on the chip, every bit exactly 480 clocks (pins equal the reference model), ACK read back and reported; explore/pio 68/68, no RTL change.
@@ -25,11 +26,11 @@
 - Earlier this session: R057 review (B2 closed, `out_delay` option), R058 SWD/JTAG margins, R059 start-up pulses fixed in 5 programs, R060 review (L24, L25).
 
 ## Next up
-1. **R070-R071:** CAN receive (the design destuffs, recovers the bit clock on recessive-to-dominant edges and drives
-   the ACK) on D1, paper count first, judged by the bench's existing `CanSender` (it reads the ACK back). It tests
-   FUNDAMENTALS' open question (a receiver that destuffs and recovers the clock) without a benchmark change.
-2. **R072 review:** the MDIO model; the open-drain check into the bench's `design_puller`; output-delay options for
-   1-Wire, PS/2 and I2C (both need the explore suites rerun); judge C23 and C24.
+1. **R071:** a listen-only CAN receiver (no ACK) on D2 or D1, or another B4 step that needs no new model; decide
+   from R070's paper count (DIRECTIONS, B4 step 4).
+2. **R072 review:** the MDIO model; judge C23 and C24; weigh R070 (a full CAN receiver does not fit 32 words)
+   against D4 and the program-memory size question; the open-drain check into the bench's `design_puller` and
+   output-delay options for 1-Wire, PS/2 and I2C (both need the explore suites rerun).
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote
