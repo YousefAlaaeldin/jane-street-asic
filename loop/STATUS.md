@@ -21,8 +21,13 @@
 - R068 (work, B4): CAN 2.0A transmit on D2 from a program alone: 32 of 32 instructions, stuffing on the chip (the last bit read back from the bus, no register), every bit exactly 480 clocks; explore/pru 47/47, no RTL change.
 
 ## Next up
-1. **R074 (B4): MDIO station on D2**, paper count first (L18): no side-set, so MDC and MDIO are separate PIN
-   instructions; one 16-bit PULL per header and one per write's data; L28 for the harness.
+1. **R074 (B4): MDIO station on D2**, paper count first (L18). Sketch from the end of the R067-R073 session (not
+   yet a listing): a generic per-bit loop (SHIFT value word -> PIN MDIO = C; SHIFT enable word -> PIN MDIO dir = C;
+   DELAY; MDC up; SHIFT r7 in from MDIO; DELAY; MDC down; DJNZ), 12 + 12 clocks per MDC cycle, PUSH r7 (the read
+   data) once per frame, is about 19 words, but the host would then build the preamble and the TA release mask: a
+   bit engine, host-assisted. Chip-handled (the program makes the preamble and picks the release from the OP bit,
+   0xFFFF / 0xFFFC masks by ADDI from r0) is about 32-34 on paper. Try chip-handled first; fall back to the bit
+   engine and count it host-assisted.
 2. R075 spare (8 of 8 after it). Then the R078 review: I2S (budget extension or not), the open-drain check into the
    bench's `design_puller`, output-delay options for 1-Wire, PS/2 and I2C.
 
