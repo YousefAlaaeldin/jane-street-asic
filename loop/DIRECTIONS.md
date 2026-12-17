@@ -633,6 +633,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 6 steps (R097-R101, plus R102's review).
 - **Exit / park rule:** if the GL job cannot take a subset through the Makefile (for example it overrides the
   variable), write in STATUS what workflow input would, as a question for Yousef, and move to the random tests.
+- **Progress:** R097 (step 1 of 5): D1's GL subset. `explore/pio/test/Makefile` sets `COCOTB_TESTCASE` to 14 tests
+  (one per program class: square wave, input latency, UART TX and RX, SPI master and slave, I2C NACK, WS2812,
+  Manchester TX, JTAG, DMX512, CAN TX, MDIO, I2S; all model-exact or bus-exact) only when GATES=yes or GL_SUBSET=yes.
+  A regex in `COCOTB_TEST_FILTER` broke the run (cocotb's make rules put the value on the shell line unquoted; `|`
+  is a pipe), so it is a comma-separated name list in `COCOTB_TESTCASE`, deprecated in cocotb 2 but honoured by 2.1.
+  `make GL_SUBSET=yes` at RTL: 14/14 in 7.8 s. The GL build is not triggered yet: Yousef's INBOX note (read at the
+  end of this step) grows D1's program memory to 64 words next, so the build waits for that RTL and then serves both
+  (one `gds_explore -f gl_test=true`).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

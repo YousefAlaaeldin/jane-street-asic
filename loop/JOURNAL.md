@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R097 · 2026-12-18 01:19 · WORK · V1 verification depth (step 1 of 5: D1's gate-level subset)
+**Hypothesis:** If D1's test Makefile selects a short subset only when GATES=yes, the `gds_explore` GL job runs one
+model-exact test per program class on the real netlist in well under an hour, adding gate-level checking to D1 with
+no workflow change and no change to the RTL runs.
+**Did:** `explore/pio/test/Makefile`: `GL_TESTS`, 14 tests (square wave, input latency, UART TX, UART RX, SPI master
+modes, SPI slave modes, I2C NACK, WS2812, Manchester TX encoded, JTAG, DMX512 exact, CAN TX exact, MDIO exact, I2S
+exact), given to `COCOTB_TESTCASE` when GATES=yes (unless set) or GL_SUBSET=yes. First try used a regex in
+`COCOTB_TEST_FILTER`: the run broke because cocotb's make rules put the value on the shell command line unquoted, so
+`|` became a pipe; a comma-separated list in `COCOTB_TESTCASE` (deprecated in cocotb 2, still honoured by 2.1, which
+`test/requirements.txt` pins) works. README (how the GL run is chosen), DIRECTIONS (V1 progress), STATUS. Not
+triggered: the GL build. Before committing I found a new INBOX item (Yousef: D1 is the Converge design and gets a
+64-word program memory, as one step before dependent D1 work, followed by one gds_explore build); building the
+32-word RTL now would be stale within a step, so the GL subset rides on that build instead.
+**Measured:** `make GL_SUBSET=yes` at RTL: 14/14 in 7.8 s (the full suite takes about 630 s). Full suite unchanged:
+explore/pio 88/88; `src/` 3/3; `git diff e1c89ef -- explore/pio/src` empty. GL result: pending (with the 64-word build).
+**Result:** partial until the build reports: the subset is in place and selects what it should at RTL; whether the
+GL action honours it is the open part (the exit rule covers it if not).
+**Lesson:** none yet (if the build ignores the subset, that is the lesson).
+**Inbox:** one new item arrived during this step (D1 chosen; 64 words); handled from R098 (INBOX runs first).
+**Next:** R098 (INBOX): D1's program memory to 64 words, a new freeze, then the gds_explore build with the GL subset.
+
+---
+
 ## R096 · 2026-12-18 01:18 · REVIEW · B7 closed; V1 verification depth chosen
 **Hypothesis:** If this review closes B7 with its limits stated plainly and picks a direction that adds kinds of
 checking (scoring item 4) to both designs, the remaining Explore days improve the entry whichever design Yousef

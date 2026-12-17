@@ -2,7 +2,9 @@
 
 Prototype for direction D1 (see `loop/DIRECTIONS.md`). Same top module and ports as `src/`, so it can be promoted
 unchanged. Tests: `bash loop/test.sh explore/pio/test` in WSL. Area: `bash loop/synth.sh explore/pio/src
-tt_um_yousefalaaeldin_protoemu`.
+tt_um_yousefalaaeldin_protoemu`. Gate level (R097): the GL job (`gds_explore -f gl_test=true`) runs only
+`GL_TESTS` from `test/Makefile`, 14 fast model-exact tests, one per program class (`make GL_SUBSET=yes` runs the
+same subset at RTL, about 8 s).
 
 **ISA frozen at `e1c89ef` (R014).** Held-out protocols count only while `git diff e1c89ef -- explore/pio/src` is
 empty (`loop/GUARDRAILS.md` rule 6).

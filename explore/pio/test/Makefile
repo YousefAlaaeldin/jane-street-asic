@@ -35,6 +35,18 @@ VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
 
 endif
 
+# R097 (V1): the gate-level run (GATES=yes, as the gds_explore GL job runs it) takes only this subset, one fast
+# model-exact test per program class (the whole suite is about 10 minutes at RTL, hours at gate level). RTL runs are
+# unchanged. `make GL_SUBSET=yes` runs the same subset at RTL, to check the selection.
+# (A comma-separated name list, not a regex: cocotb's make rules put the value on a shell command line unquoted.)
+GL_TESTS = test_square_wave_exact,test_input_latency_loopback,test_uart_tx_exact,test_uart_rx_exact,test_spi_master_modes,test_spi_slave_modes,test_i2c_master_nack,test_ws2812_heldout,test_manchester_tx_encoded,test_jtag_heldout,test_dmx_heldout_exact,test_can_heldout_exact,test_mdio_heldout_exact,test_i2s_heldout_exact
+ifeq ($(GATES),yes)
+COCOTB_TESTCASE ?= $(GL_TESTS)
+endif
+ifeq ($(GL_SUBSET),yes)
+COCOTB_TESTCASE = $(GL_TESTS)
+endif
+
 # Allow sharing configuration between design and testbench via `include`:
 COMPILE_ARGS 		+= -I$(SRC_DIR)
 
