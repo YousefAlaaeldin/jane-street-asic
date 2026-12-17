@@ -194,6 +194,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 9 (R050): JTAG host on D1, 27 instructions, the chip walking the TAP (held-out D1 6 -> 7).
 - **Progress:** step 10 (R051): JTAG host on D2 as a 14-word bit engine, the host walking the TAP (held-out D2
   6 -> 7). Both designs now pass all 7 written held-out models; on the last two D2 needed the bit-engine split.
+- **Progress:** step 11 (R052, the spare): D1 under D2's split, measured: SWD 13 words (D2 20), JTAG 8 (D2 14).
+  Under the same split D1's programs are 0.57-0.65x D2's, the L17 ratio; the gap between designs is the split D2
+  is forced into, not only the ISA.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

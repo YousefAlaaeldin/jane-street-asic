@@ -2120,9 +2120,9 @@ async def swd_session(dut, h):
     return probe, tgt, counter, r
 
 
-def swd_check(probe, tgt, counter, r):
+def swd_check(probe, tgt, counter, r, no_reply=(0b111, 0xFFFFFFFF, 1)):
     ok = lambda v: (SWD_OK, v, swd_parity(v))
-    assert r["no_reply"] == (0b111, 0xFFFFFFFF, 1), r["no_reply"]
+    assert r["no_reply"] == no_reply, r["no_reply"]
     assert r["dpidr"] == ok(0x2BA01477), r["dpidr"]
     assert r["ctrl_w"] == (SWD_OK, None, None) and r["select"] == (SWD_OK, None, None)
     assert r["ctrl_r"] == ok(0xF0000000), r["ctrl_r"]
@@ -2354,3 +2354,194 @@ async def test_jtag_heldout_fast_and_negative(dut):
     except AssertionError as e:
         err = str(e)
     assert err, "a program without TMS 1 on the last bit passed"
+
+
+# ---- R052 (B2): D1 under D2's split (L22): SWD and JTAG as bit engines, the host deciding (ISA frozen; no RTL
+# change). Not new held-out protocols: the same two, measured with the split D2 needed (R049, R051).
+
+def swd_bit_program(h: int):
+    """SWD bit engine, D2's split (R049): TX word bit 0 = 1: release SWDIO and read n bits (pushed in the top n of an
+    RX word), 0: drive n bits from bit 6; bits [5:1] = n - 1 (reads up to 32, writes up to 26). Pins as
+    `swd_program`. 13 instructions; h >= 3."""
+    assert h >= 3
+    return [
+        pull(),                                    # 0 IDLE
+        out(X, 1),                                 # X = 1: read
+        out(Y, 5),                                 # Y = n - 1
+        jmp(9, X_ZERO),
+        set_(PINDIRS, 0b01),                       # 4: release SWDIO
+        in_(SRC_PINS, 1, delay=h - 1),             # 5 R: sample, h clocks after the last rise
+        jmp(5, Y_DEC, delay=h - 1, side=1),
+        push(),                                    # 7
+        jmp(0),
+        set_(PINDIRS, 0b11),                       # 9 W: drive SWDIO
+        out(PINS, 1, delay=h - 1),                 # 10
+        jmp(10, Y_DEC, delay=h - 1, side=1),
+        jmp(0),                                    # 12
+    ]
+
+
+def swdb_write_words(bits):
+    return [((len(c) - 1) << 1) | sum(b << (6 + i) for i, b in enumerate(c))
+            for c in (bits[k:k + SWD_RAW_MAX] for k in range(0, len(bits), SWD_RAW_MAX))]
+
+
+def swdb_read_word(n):
+    assert 1 <= n <= 32
+    return 1 | ((n - 1) << 1)
+
+
+class SwdBitProbe(SwdProbe):
+    """Host side of the bit engine, as D2's `Swd2Probe` (R049): request, turnaround + ACK, then data or a turnaround."""
+
+    async def write(self, bits):
+        await self.host.transfer(pa.write_fifo(*swdb_write_words(bits)))
+        self.rises += len(bits)
+
+    async def read(self, n):
+        await self.host.transfer(pa.write_fifo(swdb_read_word(n)))
+        self.rises += n
+        w = (await self._rx(1))[0]
+        return [(w >> (32 - n + i)) & 1 for i in range(n)]
+
+    async def raw(self, bits):
+        await self.write(bits)
+
+    async def xfer(self, apndp, rnw, addr, data=0):
+        a2, a3 = (addr >> 2) & 1, (addr >> 3) & 1
+        await self.write([1, apndp, rnw, a2, a3, apndp ^ rnw ^ a2 ^ a3, 0, 1])
+        b = await self.read(4)
+        ack = b[1] | (b[2] << 1) | (b[3] << 2)
+        if ack == SWD_OK and rnw:
+            b = await self.read(32) + await self.read(2)
+            return ack, sum(v << i for i, v in enumerate(b[:32])), b[32]
+        await self.read(1)
+        if ack == SWD_OK:
+            await self.write(swd_data_bits(data))
+        return ack, None, None
+
+
+@cocotb.test()
+async def test_swd_bit_engine(dut):
+    """D1 as D2's SWD bit engine (13 instructions, h = 3: 6 clocks per SWCLK cycle) passes D1's SWD script with every
+    decision on the host: the same target log, results and hand-counted SWCLK rises as D2's (ACK 0b111 gets only a
+    turnaround)."""
+    probe, tgt, line, counter = await swd_setup(dut, swd_bit_program(3))
+    probe = SwdBitProbe(dut, probe.host, probe.served)
+    r = {}
+    r["no_reply"] = await probe.xfer(0, 1, 0x0)
+    await probe.write(SWD_LINE_RESET)
+    r["dpidr"] = await probe.xfer(0, 1, 0x0)
+    r["ctrl_w"] = await probe.xfer(0, 0, 0x4, 0x50000000)
+    r["ctrl_r"] = await probe.xfer(0, 1, 0x4)
+    r["select"] = await probe.xfer(0, 0, 0x8, 0x10)
+    tgt.acks = [SWD_WAIT, SWD_WAIT]
+    r["ap_w"] = await probe.retry(1, 0, 0x4, 0xDEADBEEF)
+    r["ap_r"] = await probe.xfer(1, 1, 0x4)
+    r["rdbuff"] = await probe.xfer(0, 1, 0xC)
+    tgt.acks = [SWD_FAULT]
+    r["fault1"] = await probe.xfer(1, 1, 0x4)
+    r["fault2"] = await probe.xfer(1, 1, 0x4)
+    r["ctrl_sticky"] = await probe.xfer(0, 1, 0x4)
+    r["abort"] = await probe.xfer(0, 0, 0x0, 0x4)
+    r["ap_r2"] = await probe.xfer(1, 1, 0x4)
+    r["rdbuff2"] = await probe.xfer(0, 1, 0xC)
+    await probe.write([0] * 8)
+    for _ in range(100):
+        if (await status(probe.host)) & 0x02 and counter["rises"] >= probe.rises:
+            break
+        await ClockCycles(dut.clk, 100)
+    await ClockCycles(dut.clk, 100)
+    assert not probe.served.done(), probe.served.result()
+    tgt.stop()
+    line.stop()
+    swd_check(probe, tgt, counter, r, no_reply=(0b111, None, None))
+
+
+def jtag_bit_program(h: int):
+    """JTAG bit engine, D2's split (R051): every TX word is 16 TCK cycles of (TMS, TDI) pairs (bits 2i, 2i + 1),
+    driven by OUT PINS, 2 on pins 1-2 as TCK falls; TDO (pin 3) is read at the rise, where it has been stable since
+    the fall; one RX word of 16 TDO bits ([31:16]) per TX word. TCK on side-set (pin 0). 8 instructions; h >= 4."""
+    assert h >= 4
+    return [
+        set_(PINDIRS, 0b111),                      # 0: drive TCK, TMS, TDI
+        pull(),                                    # 1 IDLE
+        set_(Y, 15),
+        out(PINS, 2, delay=h - 1),                 # 3 L: TMS, TDI as TCK falls
+        in_(SRC_PINS, 1, delay=h - 2, side=1),     # rise; TDO
+        jmp(3, Y_DEC, side=1),
+        push(),                                    # 6: TDO bits in [31:16]
+        jmp(1),
+    ]
+
+
+JTAG_BIT_CFG = dict(base=0, count=3, out_base=1, out_count=2, shift_right=True, in_base=3, in_right=True, side_base=0,
+                    side_count=1, jmp_pin=0)
+
+
+def jtag_cycles(op):
+    """The TCK cycles (tms, tdi, shifted) of ("reset",) or ("ir" / "dr", value, n), Run-Test/Idle to Run-Test/Idle
+    (the host's TAP walk; the same as D2's `jtag2_cycles`)."""
+    if op[0] == "reset":
+        return [(1, 0, False)] * 5 + [(0, 0, False)]
+    kind, value, n = op
+    head = [(1, 0, False)] + ([(1, 0, False)] if kind == "ir" else []) + [(0, 0, False), (0, 0, False)]
+    return head + [(int(i == n - 1), (value >> i) & 1, True) for i in range(n)] + [(1, 0, False), (0, 0, False)]
+
+
+@cocotb.test()
+async def test_jtag_bit_engine(dut):
+    """D1 as D2's JTAG bit engine (8 instructions, h = 4: 8 clocks per TCK cycle) passes D1's JTAG script with the host
+    walking the TAP: the same TAP log, results and final state; each operation is padded to whole words with TMS 0
+    cycles, which keep the TAP in Run-Test/Idle, and the TCK rises equal 16 per word."""
+    host = await reset(dut)
+    tgt = JtagTarget(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
+                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477)
+    await load(host, jtag_bit_program(4), **JTAG_BIT_CFG)
+    counter = {"rises": 0}
+
+    async def count():
+        prev = 0
+        while True:
+            await FallingEdge(dut.clk)
+            c = int(dut.uio_out.value) & 1
+            counter["rises"] += c and not prev
+            prev = c
+
+    async def guarded():
+        try:
+            await tgt.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    served = cocotb.start_soon(guarded())
+    cocotb.start_soon(count())
+    await start(host)
+    script = [("reset",), ("dr", 0, 32), ("ir", USER_IR, 4), ("dr", 0xCAFEF00D, 32), ("dr", 0x12345678, 32),
+              ("ir", BYPASS_IR, 4), ("dr", 0b1011, 4), ("reset",), ("dr", 0, 32)]
+    got, words = [], 0
+    for op in script:
+        cyc = jtag_cycles(op)
+        cyc += [(0, 0, False)] * (-len(cyc) % 16)
+        tdo = []
+        for k in range(0, len(cyc), 16):
+            await host.transfer(pa.write_fifo(sum((tms << (2 * j)) | (tdi << (2 * j + 1))
+                                                  for j, (tms, tdi, _) in enumerate(cyc[k:k + 16]))))
+            words += 1
+            for _ in range(400):
+                assert not served.done(), served.result()
+                if (await status(host)) & 0x20:
+                    w = (await read_words(host, 1))[0]
+                    tdo += [(w >> (16 + j)) & 1 for j in range(16)]
+                    break
+                await ClockCycles(dut.clk, 50)
+            else:
+                raise AssertionError("timeout waiting for a TDO word")
+        if op[0] != "reset":
+            got.append(sum(b << i for i, b in enumerate(b for b, c in zip(tdo, cyc) if c[2])))
+    await ClockCycles(dut.clk, 100)
+    assert not served.done(), served.result()
+    tgt.stop()
+    p = type("P", (), {"rises": 16 * words})()
+    jtag_check(p, tgt, counter, got)

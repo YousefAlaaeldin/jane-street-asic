@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R052 · 2026-12-17 05:00 · WORK · B2 held-out breadth campaign (step 11 of 13, the spare: D1 under D2's split)
+**Hypothesis:** If D1 runs the same bit-engine split D2 needed for SWD and JTAG (R049, R051: the host decides), its
+programs are about 0.6x D2's (the L17 ratio: about 13 vs 20 and 7-8 vs 14 words), so the D1/D2 gap on these
+protocols in the table (29 vs 20, 27 vs 14) is the split D2 is forced into, not D2 being better at them (L22).
+**Did:** `explore/pio/test/test.py`: `swd_bit_program(h)` (13 instructions), `swdb_write_words`, `swdb_read_word`,
+`SwdBitProbe` (D2's host logic over D1's word widths), `swd_check` gets a `no_reply` parameter, `test_swd_bit_engine`
+(h = 3); `jtag_bit_program(h)` (8 instructions: 16 cycles of (TMS, TDI) pairs per word by `OUT PINS, 2`, TDO read at
+the rise), `JTAG_BIT_CFG`, `jtag_cycles` (the host's TAP walk, as D2's), `test_jtag_bit_engine` (h = 4). Model first
+in the scratchpad (both pass at 3 speeds each). README, FUNDAMENTALS, DIRECTIONS, STATUS (plus a question on
+gate-level tests of explore designs). No RTL change.
+**Measured:** SWD bit engine 13 instructions, 6 clocks per SWCLK cycle (D2: 20, 6); JTAG bit engine 8, 8 clocks per
+TCK cycle (D2: 14, 9); both pass D1's scripts with the same target logs, results and hand-counted rises (633 SWD,
+272 JTAG with 16-cycle words padded by TMS 0 idle cycles). explore/pio 49/49 -> 51/51 (RTL passed at once).
+`git diff e1c89ef -- explore/pio/src`: 0 lines. No new negative tests: these use the bench checks already seen to fail
+in R047 and R050.
+**Result:** worked, as predicted: under one split D1 is 0.65x (SWD) and 0.57x (JTAG) D2's size, so L17 holds for the
+host-deciding split too. The table's D2-shorter cells for SWD and JTAG compare different splits; with the split D1
+can afford (the chip deciding) D1 makes one host round trip per transaction or scan, D2 4-6. Not counted as new
+held-out protocols (the same two).
+**Lesson:** evidence for L22 and L17 (same split, same ratio); none new.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R053: record the gds runs of R046-R052 when they finish (expect `src/` unchanged numbers); R054 review:
+DMX512 model.
+
+---
+
 ## R051 · 2026-12-17 04:53 · WORK · B2 held-out breadth campaign (step 10 of 13, JTAG host on D2)
 **Hypothesis:** If the host walks the TAP and D2 only clocks (TMS, TDI) pairs and returns TDO, a JTAG host fits D2 in
 about 14 words, where walking the TAP on the chip (D1's split, R050) would need about 49; TDO can be read in TCK's
