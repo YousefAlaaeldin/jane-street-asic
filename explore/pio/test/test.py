@@ -2184,8 +2184,10 @@ def jtag_program(h: int, no_exit_tms: bool = False, hold_bug: bool = False):
              the last with TMS 1), Update, Run-Test/Idle; one RX word with the n TDO bits in its top n bits.
       reset: bit 0 = 0: 5 TCK cycles with TMS 1 (Test-Logic-Reset from anywhere), then Run-Test/Idle.
     Between commands TCK stays low with TMS 0, so the TAP waits in Run-Test/Idle. Every TCK phase is h clocks; TDI
-    changes when TCK falls and TDO is read 3 clocks later (the target changes it after the fall; the synchroniser
-    needs 3). 27 instructions; h >= 4. Negative variants: no_exit_tms sends the last bit with TMS 0; hold_bug changes
+    changes when TCK falls and TDO is read by the instruction that raises TCK, h clocks after the fall: TDO changes
+    only after a fall, so it is still this cycle's bit, and the synchroniser's 3 clocks leave a margin of h - 3 clocks
+    for the target's output delay (R053; R050 read it exactly 3 clocks after the fall, with no margin). 26
+    instructions; h >= 4. Negative variants: no_exit_tms sends the last bit with TMS 0; hold_bug changes
     TDI one clock after TCK rises (2 instructions longer)."""
     assert h >= 4
     lt = 0b00 if no_exit_tms else 0b10    # side value for the last bit's low phase
@@ -2193,11 +2195,11 @@ def jtag_program(h: int, no_exit_tms: bool = False, hold_bug: bool = False):
         loop = [nop(delay=2), in_(SRC_PINS, 1, delay=h - 4), nop(side=0b01), out(PINS, 1, delay=h - 2, side=0b01),
                 jmp(13, Y_DEC, side=0b00)]
     else:
-        loop = [out(PINS, 1, delay=2),                         # 13 L: TDI, as TCK falls
-                in_(SRC_PINS, 1, delay=h - 4),                  # TDO, 3 clocks after the fall
-                jmp(13, Y_DEC, delay=h - 1, side=0b01)]         # rise: the target shifts
+        loop = [out(PINS, 1, delay=h - 1),                     # 13 L: TDI, as TCK falls
+                in_(SRC_PINS, 1, delay=h - 2, side=0b01),       # rise; TDO, h clocks after the fall
+                jmp(13, Y_DEC, side=0b01)]                      # the target shifts on the rise
     k = len(loop) - 3
-    rst, t1l = 25 + k, 21 + k
+    rst, t1l = 24 + k, 20 + k
     prog = [
         set_(PINDIRS, 0b111),                                   # 0: drive TCK, TMS, TDI
         pull(),                                                 # 1 IDLE: TCK low, TMS 0 (Run-Test/Idle)
@@ -2213,19 +2215,18 @@ def jtag_program(h: int, no_exit_tms: bool = False, hold_bug: bool = False):
         nop(delay=h - 1),
         nop(delay=h - 1, side=0b01),                            # 12: rise: -> Shift
         *loop,
-        out(PINS, 1, delay=2, side=lt),                         # last bit, TMS 1
-        in_(SRC_PINS, 1, delay=h - 4, side=lt),
-        nop(delay=h - 1, side=lt | 1),                          # rise: Shift -> Exit1 (shifts the last bit)
-        push(side=0b10),                                        # 19: RX word: TDO bits in the top n
+        out(PINS, 1, delay=h - 1, side=lt),                     # last bit, TMS 1
+        in_(SRC_PINS, 1, delay=h - 1, side=lt | 1),             # rise: Shift -> Exit1 (shifts the last bit); TDO
+        push(side=0b10),                                        # 18: RX word: TDO bits in the top n
         set_(Y, 0, side=0b10),                                  # one more TMS 1 cycle: Exit1 -> Update
-        nop(delay=h - 1, side=0b10),                            # 21 T1L
+        nop(delay=h - 1, side=0b10),                            # 20 T1L
         jmp(t1l, Y_DEC, delay=h - 1, side=0b11),                # rise with TMS 1
         nop(delay=h - 1),
-        jmp(1, delay=h - 1, side=0b01),                         # 24: rise with TMS 0: -> Run-Test/Idle
-        set_(Y, 4, side=0b10),                                  # 25 RST: 5 cycles of TMS 1
+        jmp(1, delay=h - 1, side=0b01),                         # 23: rise with TMS 0: -> Run-Test/Idle
+        set_(Y, 4, side=0b10),                                  # 24 RST: 5 cycles of TMS 1
         jmp(t1l, side=0b10),
     ]
-    assert len(prog) == 27 + k and prog[t1l] == nop(delay=h - 1, side=0b10) and prog[rst] == set_(Y, 4, side=0b10)
+    assert len(prog) == 26 + k and prog[t1l] == nop(delay=h - 1, side=0b10) and prog[rst] == set_(Y, 4, side=0b10)
     return prog
 
 

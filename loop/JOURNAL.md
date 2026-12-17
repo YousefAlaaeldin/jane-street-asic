@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R053 · 2026-12-17 05:07 · WORK · B2 held-out breadth campaign (step 12 of 13, sample margins: D1 JTAG fix)
+**Hypothesis:** R050's JTAG program reads TDO exactly 3 clocks after TCK falls at every h (the OUT that drops TCK has
+delay 2), the synchroniser minimum with no margin; it passes only because `JtagTarget` changes TDO with no output
+delay. If the target is 1 clock slower, every scan should read wrong; reading TDO on the instruction that raises TCK
+(TDO changes only after a fall) should give h - 3 clocks of margin with no more instructions.
+**Did:** Scratchpad model runs with the target's output 1 and 2 clocks late (`pins_in` from `L[t - 3 - lag]`), for
+R050's program, D1's SWD (R047) and D2's SWD (R049). `explore/pio/test/test.py`: `jtag_program` loop is now OUT
+(TCK falls) [h - 1], IN with the rise [h - 2], JMP Y-- ; the last bit is OUT [h - 1] then IN with the rise, so the
+separate rise NOP goes: 26 instructions (27). README, FUNDAMENTALS (JTAG row; SWD timing row now says the margin),
+STATUS (rates quoted with their margin; R054 review agenda). No RTL change.
+**Measured:** R050's program with a 1-clock-late target: every scan wrong (IDCODE read as 0x974008ef). The new
+program passes with 0- and 1-clock-late targets at h = 4, 5, 9; both mutants still caught. D1's SWD (R047) with a
+1-clock-late target fails at h = 3 (the quoted 6 clocks per cycle; a write parity error) and passes at h = 4; D2's
+SWD passes at every speed (it samples 5 or more clocks after the rise). RTL: explore/pio 51/51, `src/` 3/3.
+`git diff e1c89ef -- explore/pio/src`: 0 lines.
+**Result:** worked: a timing bug in a passing program, found by asking what the bench model leaves out (output
+delay). The fix is a program change only, and smaller. The quoted fastest rates were each at zero margin: D1 SWD 6
+clocks per cycle (1 clock of margin at 8), JTAG now 8 with 1 clock. R052's D1 SWD bit engine at h = 3 has the same
+zero margin (not re-run; for the review). Housekeeping: the header times of R050-R052 were written a few minutes
+after their commits (estimates); from here they come from `date`.
+**Lesson:** candidate C21: a bench model with zero output delay hides sample points at the synchroniser minimum;
+check every read of a target-driven pin with the model's output 1 clock late (a model option, review R054), and quote
+the fastest rate with its margin.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R054 review: record the gds runs of R046-R053; DMX512 model; output-delay option for `SwdTarget` and
+`JtagTarget` (re-quote the rates); a counting rule for host-assisted held-out passes (D2's SWD and JTAG); B2 budget.
+
+---
+
 ## R052 · 2026-12-17 05:00 · WORK · B2 held-out breadth campaign (step 11 of 13, the spare: D1 under D2's split)
 **Hypothesis:** If D1 runs the same bit-engine split D2 needed for SWD and JTAG (R049, R051: the host decides), its
 programs are about 0.6x D2's (the L17 ratio: about 13 vs 20 and 7-8 vs 14 words), so the D1/D2 gap on these

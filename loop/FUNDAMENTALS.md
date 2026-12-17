@@ -33,7 +33,7 @@ this list. Reviews update it as evidence comes in; mark each claim as **[given]*
 | NEC IR (held-out, model R018) | 560 us = 33,600 | about 10 % | leader 9 ms = 540,000 |
 | PS/2 host (held-out, model R030) | the device's clock: half period 30-50 us = 1800-3000 clocks; DATA may change only while CLK is low | the whole CLK-low half | request-to-send >= 100 us = 6000 |
 | DMX512 (held-out) | bit 240 (250 kbaud) | +-2 % | break >= 88 us = 5,280 |
-| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle **[evidence: R047]** | WAIT retries, unbounded |
+| SWD host (held-out, model R042) | SWCLK chosen by the host (no minimum rate); 46 cycles per transaction; the target drives SWDIO from the turnaround after the request | the host must release SWDIO by the turnaround edge and read the target's bit before the next rising edge (synchroniser: 3 clocks after SWCLK rises); D1 reaches 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin for the target's output delay **[evidence: R047, R053]** | WAIT retries, unbounded |
 | JTAG host (held-out, model R048) | TCK chosen by the host (model minimum: 2 clocks per phase); a scan's last bit carries TMS = 1 | TMS/TDI stable from the clock before TCK rises until `hold` after; TDO changes after TCK falls, read before the next rise (synchroniser: 3 clocks) | Run-Test/Idle, unbounded |
 
 Consequences **[belief, from the table]**:
@@ -111,7 +111,7 @@ Consequences **[belief, from the table]**:
 | Manchester transmitter (held-out, R040) | 29 | exact half bits on every path; down to 18 clocks per bit |
 | Manchester transmitter, host-encoded half bits (R043) | 8 | a timed serialiser (OUT 1 bit per half bit); down to 8 clocks per bit |
 | Manchester receiver (held-out, R037, R039) | 14 / 15 | re-times on every mid-bit edge; 28 clocks per bit, or 10 with the byte boundary compensated |
-| JTAG host (held-out, R050) | 27 | the chip walks the TAP (TMS on side-set, TMS 1 on the last bit by a copy of the loop body); one host word pair per scan; 8 clocks per TCK cycle |
+| JTAG host (held-out, R050, R053) | 26 | the chip walks the TAP (TMS on side-set, TMS 1 on the last bit by a copy of the loop body); one host word pair per scan; 8 clocks per TCK cycle; TDO read at the rise (margin h - 3 clocks) |
 | SWD host (held-out, R047) | 29 | JMP PIN on the first ACK bit; host builds requests and parities, sends write data after seeing OK; 6 clocks per SWCLK cycle |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
 | NEC IR transmitter (held-out, R032) | 22 | CLKDIV = 527: the protocol's 562.5 us unit is 64 ticks |

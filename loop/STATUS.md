@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R052 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R053 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -13,16 +13,16 @@
 | CI on `main` | green: R045 (51018a8) passed gds, precheck 10/10, GL 3/3, same numbers as 9d90ba4 |
 
 ## Last runs
+- R053 (work, B2 fix): D1's JTAG program (R050) read TDO exactly 3 clocks after TCK fell, the synchroniser minimum: with a target 1 clock slower every scan read wrong. Now it reads at the rise (h - 3 clocks of margin), 26 instructions, passes 0- and 1-clock-late targets. D1's SWD (6 clocks per cycle) has the same zero margin; 8 leaves 1. D2's SWD passes a 1-clock-late target at every speed.
 - R052 (work, B2 spare): D1 run as D2's SWD and JTAG bit engines (host decides): 13 and 8 instructions against D2's 20 and 14, same scripts and checks; 51/51. Under one split D1 stays about 0.6x D2 (L17); D2's extra handicap on SWD/JTAG is that only the bit-engine split fits it.
 - R051 (work, B2): JTAG host on D2's frozen ISA as a 14-word bit engine; the host walks the TAP with (TMS, TDI) pairs, 7 cycles per word (walking it on the chip: about 49 words on paper); down to 9 clocks per TCK cycle; host encoding shared by model check and RTL test (C20); RTL passed at once; 33/33. D2 held-out 6 -> 7.
 - R050 (work, B2): JTAG host on D1's frozen ISA in 27 instructions; the chip walks the TAP (TMS on side-set, TMS 1 on the last bit), one host word pair per scan; down to 8 clocks per TCK cycle; model first, RTL passed at once; 49/49. D1 held-out 6 -> 7.
 - R049 (work, B2): SWD host on D2's frozen ISA. D1's split counted 33-36 words on paper (over 32), so D2 runs a 20-word generic bit engine and the host makes every SWD decision after reading the ACK (4-5 round trips per transaction, against 1-2 on D1); down to 6 clocks per SWCLK cycle; model first; D2 held-out 5 -> 6.
 - R048 (review): B2 continues (7 of 13 steps; plan: SWD on D2, JTAG on both, DMX512 after R054). JTAG target model written (self-tests 41/41, 3 mutations caught). Lessons: C15 + C19 -> L22 (fix the host/engine split before comparing ISAs), C17 -> L23, C18 into L11; L4 gets the real areas. FUNDAMENTALS reviewed.
-- R047 (work, B2): SWD host on D1's frozen ISA in 29 instructions (line reset, DP/AP reads and writes, WAIT retried by the host, sticky FAULT cleared by ABORT), down to 6 clocks per SWCLK cycle; model first, then RTL passed at once; 47/47. D1 held-out 5 -> 6.
 
 
 ## Next up
-1. R053: record the gds runs of R046-R052 when they finish (`src/` unchanged, so expect the same numbers). R054 review: DMX512 model, then DMX512 on both designs.
+1. R054 review: record the gds runs of R046-R053; DMX512 model; give `SwdTarget`/`JtagTarget` an optional output delay and re-quote the fastest rates; a counting rule for bit-engine (host-assisted) held-out passes; B2's budget (12 of 13 used, DMX512 needs 2).
 3. By 2027-01-01: your choice of D1 or D2 for Converge (see the table and the timing question).
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
@@ -42,8 +42,8 @@
 | PS/2 host (held-out) | 26, 1 us ticks, follows the keyboard's clock with WAIT, inhibits between transactions | 32 of 32; data not inverted; must wait out the synchroniser after releasing CLK |
 | Manchester receiver (held-out, B2) | 15 with the byte boundary compensated (R039), down to 10 clocks per bit, byte right-justified | 15; byte pushed in [15:8] (host shifts); down to 10 clocks per bit |
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041), branch-free (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
-| SWD host (held-out, B2) | 29 (R047): request byte and parities built by the host; ACK pushed, JMP PIN on its first bit picks the 33-bit read; the host sends write data only after seeing OK; 1-2 host round trips per transaction; down to 6 clocks per SWCLK cycle | 20 (R049), but only as a generic bit engine (write n bits / read n bits) with every SWD decision on the host: 4-5 round trips per transaction. D1's split counts 33-36 words on paper, over 32. Down to 6 clocks per SWCLK cycle. (D1 as the same bit engine: 13, R052) |
-| JTAG host (held-out, B2) | 27 (R050): the chip walks the TAP; one command word and one TDI word per scan; down to 8 clocks per TCK cycle | 14 (R051), only as a bit engine: the host walks the TAP with (TMS, TDI) pairs, 6 round trips per 32-bit scan; the chip walking it counts about 49 on paper (D1 as the same bit engine: 8, R052). Down to 9 clocks per TCK cycle |
+| SWD host (held-out, B2) | 29 (R047): request byte and parities built by the host; ACK pushed, JMP PIN on its first bit picks the 33-bit read; the host sends write data only after seeing OK; 1-2 host round trips per transaction; down to 6 clocks per SWCLK cycle with a zero-delay target, 8 with 1 clock of margin (R053) | 20 (R049), but only as a generic bit engine (write n bits / read n bits) with every SWD decision on the host: 4-5 round trips per transaction. D1's split counts 33-36 words on paper, over 32. Down to 6 clocks per SWCLK cycle. (D1 as the same bit engine: 13, R052) |
+| JTAG host (held-out, B2) | 26 (R050, R053): the chip walks the TAP; one command word and one TDI word per scan; down to 8 clocks per TCK cycle with 1 clock of margin for the target's output delay | 14 (R051), only as a bit engine: the host walks the TAP with (TMS, TDI) pairs, 6 round trips per 32-bit scan; the chip walking it counts about 49 on paper (D1 as the same bit engine: 8, R052). Down to 9 clocks per TCK cycle |
 | Held-out protocols passed | 7 | 7 (SWD and JTAG with the host deciding) |
 | Real (IHP) build, 8x4, 60 MHz | **meets 60 MHz**: setup slack +4.40 ns (path 12.2 ns), hold +0.056 ns; 10995 cells after P&R (8346 synth, 1436 flip-flops), 16.0 % of the core; precheck 10/10 (R046, frozen RTL). R045's depth fit predicted +5.9 ns | **meets 60 MHz**: setup slack +2.79 ns (path 13.8 ns), hold +0.115 ns; 8835 cells after P&R (6693 synth, 1241 flip-flops), 13.1 % of the core; precheck 10/10 (R045, frozen RTL) |
 
