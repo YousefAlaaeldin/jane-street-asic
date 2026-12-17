@@ -22,6 +22,7 @@ from bench.protocols.uart import UartSink, UartSource
 from bench.protocols.nec import NecReceiver
 from bench.protocols.ps2 import Ps2Device, odd_parity
 from bench.protocols.manchester import ManchesterSource, ManchesterSink, manchester_bits
+from bench.protocols.dmx import DmxMonitor
 from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
@@ -2546,3 +2547,104 @@ async def test_jtag_bit_engine(dut):
     tgt.stop()
     p = type("P", (), {"rises": 16 * words})()
     jtag_check(p, tgt, counter, got)
+
+
+# ---- R055 (B2): held-out DMX512 transmitter (ISA frozen at e1c89ef; no RTL change) ----
+
+def dmx_program(break_iters: int = 22, stop_delay: int = 223):
+    """DMX512 transmitter on pin 0 (line high = mark). One TX word per slot: bit 0 = 1 sends a break and a mark after
+    break first (the start of a packet), bits [8:1] the slot value. Every bit is one instruction's 240 clocks (4 us at
+    60 MHz, no divider): start bit SET PINS 0 [238] + SET Y (1), data bits OUT [238] + JMP (1), stop bits
+    SET PINS 1 [255] + JMP [223] (480). Break: 22 x 256 + 2 = 5634 clocks (93.9 us); mark after break 3 x 256 = 768
+    (12.8 us). While the TX FIFO is empty the line stays at mark. 17 instructions. Negative variants: break_iters
+    = 18 (77 us), stop_delay = 0 (stop bits 257 clocks, about 1 bit)."""
+    return [
+        set_(PINS, 1),                          # mark first: driving the pin before its value is set would put a
+        set_(PINDIRS, 1),                       # 1-clock low on the line, which a receiver takes as a start bit
+        pull(),                                 # 2 NEXT: a slot word
+        out(X, 1),                              # X = 1: break first
+        jmp(11, X_ZERO),                        # 4
+        set_(PINS, 0),                          # break
+        set_(Y, break_iters - 1),               # 6
+        jmp(7, Y_DEC, delay=255),               # 256 clocks per iteration
+        set_(PINS, 1, delay=255),               # 8: mark after break
+        nop(delay=255),
+        nop(delay=255),                         # 10
+        set_(PINS, 0, delay=238),               # 11 SLOT: start bit
+        set_(Y, 7),                             # 12
+        out(PINS, 1, delay=238),                # 13: data bit, LSB first
+        jmp(13, Y_DEC),                         # 14
+        set_(PINS, 1, delay=255),               # 15: stop bits
+        jmp(2, delay=stop_delay),               # 16
+    ]
+
+
+DMX_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=True)
+
+
+def dmx_words(packets):
+    return [(int(k == 0)) | (v << 1) for p in packets for k, v in enumerate(p)]
+
+
+async def dmx_run(dut, packets, program=None):
+    """Send `packets` (start code first) through the program, one TX word at a time while the FIFO has room; decode the
+    line (high when undriven: the RS-485 idle bias) with the bench monitor. Returns (monitor, samples)."""
+    host = await reset(dut)
+    mon = DmxMonitor(dut.clk, lambda: (int(dut.uio_out.value) & 1) if int(dut.uio_oe.value) & 1 else 1)
+    task = cocotb.start_soon(mon.run())
+    await load(host, program or dmx_program(), **DMX_CFG)
+    await start(host)
+    for w in dmx_words(packets):
+        while (await status(host)) & 0x01:     # TX FIFO full: a word sent now would be dropped
+            await ClockCycles(dut.clk, 200)
+        await host.transfer(pa.write_fifo(w))
+    while not (await status(host)) & 0x02:     # until the TX FIFO is empty
+        await ClockCycles(dut.clk, 200)
+    await ClockCycles(dut.clk, 3000)           # the last slot and some mark
+    mon.stop()
+    await task
+    return mon
+
+
+@cocotb.test()
+async def test_dmx_heldout_exact(dut):
+    """The program's pins equal the reference model clock for clock for a 3-slot packet (preloaded FIFO), and the hand
+    count holds: break 5634 clocks low, mark after break 768 high, every low run inside the slots a whole number of
+    240-clock bits, every high run too, plus 3 clocks (PULL, OUT, JMP: mark between slots) when it ends a slot."""
+    host = await reset(dut)
+    words = dmx_words([[0x00, 0x0F, 0xA5]])
+    tr = await run_and_compare(dut, host, dmx_program(), 15000, fifo=words, **DMX_CFG)
+    runs = widths(tr)
+    assert runs[1] == (0, 5634) and runs[2] == (1, 768), runs[:4]
+    assert all(n % 240 == 0 for v, n in runs[3:-1] if v == 0), runs
+    assert all(n % 240 in (0, 3) for v, n in runs[3:-1] if v == 1), runs
+    line = []
+    for v in (0x00, 0x0F, 0xA5):   # from the slot format alone: start, data LSB first, 2 stop bits, 240 clocks each
+        line += [b for b in [0] + [(v >> i) & 1 for i in range(8)] + [1, 1] for _ in range(240)] + [1] * 3
+    want = [n for _, n in widths([(b, 0) for b in line])]
+    assert [n for _, n in runs[3:-1]] == want[:-1], (runs, want)
+
+
+@cocotb.test()
+async def test_dmx_heldout(dut):
+    """Held-out protocol DMX512 from a program alone, judged by the bench monitor: two packets (start code 0x00 with
+    24 levels, then start code 0xCC with 5), sent one TX word per slot while the FIFO has room."""
+    a = [0x00] + [(17 * i) & 0xFF for i in range(24)]
+    b = [0xCC, 0x00, 0xFF, 0x55, 0xAA, 0x01]
+    mon = await dmx_run(dut, [a, b])
+    assert mon.packets() == [a, b], mon.packets()
+
+
+@cocotb.test()
+async def test_dmx_heldout_negative(dut):
+    """Checks seen to fail (L7): a 77 us break and stop bits of about one bit are each rejected by the monitor with the
+    right reason."""
+    for prog, reason in ((dmx_program(break_iters=18), "shorter than a break"),
+                         (dmx_program(stop_delay=0), "stop bits")):
+        mon = await dmx_run(dut, [[0x00, 0x00, 0x42, 0x00]], program=prog)
+        try:
+            mon.packets()
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        assert err and reason in err, f"expected '{reason}', got {err}"

@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R055 · 2026-12-17 05:17 · WORK · B2 held-out breadth campaign (step 13 of 15, DMX512 on D1)
+**Hypothesis:** D1's 8-bit delay field reaches DMX512's 240-clock bit in one instruction, so a transmitter with
+framing on the chip (start bit, data, two stop bits, break and mark after break) fits in about 15-17 words with one
+TX word per slot, and needs no clock divider.
+**Did:** `explore/pio/test/test.py`: `dmx_program` (17 instructions), `DMX_CFG`, `dmx_words` (bit 0 = break first,
+[8:1] the value), `dmx_run` (one TX word at a time while the FIFO has room; the line reads high when undriven, the
+RS-485 idle bias), `test_dmx_heldout_exact` (RTL = model clock for clock; break 5634, mark 768, slot runs derived
+from the slot format alone), `test_dmx_heldout` (two packets, 25 and 6 slots), `test_dmx_heldout_negative` (77 us
+break, stop bits of about one bit). Model first: the program on `pa.Engine`, its line decoded by `DmxMonitor`.
+README, FUNDAMENTALS, DIRECTIONS, STATUS. No RTL change.
+**Measured:** the model check failed first: the program drove the pin (SET PINDIRS) before setting its value, so the
+line was low for 1 clock at start and the monitor rejected it ("slot before the first break"); swapping the two
+instructions fixed it (a real start-up glitch a DMX receiver would see). Then the model decoded both packets and
+caught both mutants. RTL: the exact test first failed on my hand-written run list (slot 0x0F's four low data bits are
+960 clocks, I wrote 1200) while RTL = model held; the list is now derived from the slot format. explore/pio 51/51 ->
+54/54, `src/` 3/3. `git diff e1c89ef -- explore/pio/src`: 0 lines. 17 words; break 93.9 us, mark after break 12.8 us.
+**Result:** worked. D1 held-out 7 -> 8, all chip-handled: D1 has now passed every held-out model in the benchmark with
+no RTL change since the freeze.
+**Lesson:** candidate C22: set an output pin's value before enabling its driver; at start-up the other order puts a
+1-clock pulse on the line, which a receiver of an idle-high line (UART, DMX) takes as a start bit (R055; check other
+programs that drive an idle-high pin, e.g. UART TX).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R056: DMX512 on D2 (paper plan: 20 words; break and mark after break as single DELAYs).
+
+---
+
 ## R054 · 2026-12-17 05:11 · REVIEW · B2 held-out breadth campaign (after step 12)
 **Hypothesis:** If the review fixes how host-assisted passes are counted, sets B2's budget for the last model, and
 adds the DMX512 model, then the last two B2 steps finish the held-out list on both designs and the D1/D2 table

@@ -211,6 +211,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   spare was used by R052. **Deferred to the next review (R060):** an output-delay option for `SwdTarget` and
   `JtagTarget` and re-quoting the fastest rates with it (C21), because this review's time went to the DMX512 model,
   which gates the last held-out protocol. B2 ends after R056 or on 2026-12-31.
+- **Progress:** step 13 (R055): DMX512 transmitter on D1, 17 instructions, chip-handled (held-out D1 7 -> 8).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

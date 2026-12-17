@@ -166,6 +166,9 @@ timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild
   program read TDO exactly 3 clocks after TCK fell and passed; with the target 1 clock slower every scan read wrong.
   Check every read of a target-driven pin with the model's output 1 clock late, and quote the fastest rate with its
   margin (D1 SWD: 6 clocks per cycle at zero margin, 8 with 1).
+- **C22 (R055).** Set an output pin's value before enabling its driver: the other order puts a 1-clock pulse on the
+  line at start-up, which a receiver of an idle-high line (UART, DMX) takes as a start bit. The model check against
+  `DmxMonitor` caught it in D1's first DMX program. Check the other programs that drive an idle-high pin.
 - Earlier candidates: none open. (R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
   stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing

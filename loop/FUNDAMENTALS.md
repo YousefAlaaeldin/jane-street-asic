@@ -115,6 +115,7 @@ Consequences **[belief, from the table]**:
 | Manchester transmitter (held-out, R040) | 29 | exact half bits on every path; down to 18 clocks per bit |
 | Manchester transmitter, host-encoded half bits (R043) | 8 | a timed serialiser (OUT 1 bit per half bit); down to 8 clocks per bit |
 | Manchester receiver (held-out, R037, R039) | 14 / 15 | re-times on every mid-bit edge; 28 clocks per bit, or 10 with the byte boundary compensated |
+| DMX512 transmitter (held-out, R055) | 17 | one bit per instruction (delay 238 + 1); break by a JMP loop; one host word per slot |
 | JTAG host (held-out, R050, R053) | 26 | the chip walks the TAP (TMS on side-set, TMS 1 on the last bit by a copy of the loop body); one host word pair per scan; 8 clocks per TCK cycle; TDO read at the rise (margin h - 3 clocks) |
 | SWD host (held-out, R047) | 29 | JMP PIN on the first ACK bit; host builds requests and parities, sends write data after seeing OK; 6 clocks per SWCLK cycle |
 | PS/2 host (held-out, R034) | 26 | CLKDIV = 60; host computes parity and inverts sent data |
@@ -140,7 +141,8 @@ Every program fits 32 instructions; no two fit together. Open-drain protocols se
 | Manchester transmitter (B2) | 29; every half bit exact (the 8th bit has its own copy for the byte boundary); down to 18 clocks per bit | 22 (R041): no branch on the bit (PIN = not C, then PIN = C); every half bit exact; down to 18 clocks per bit. Shorter than D1 with one byte per word; with host-encoded half bits D1 needs 8 instructions and reaches 8 clocks per bit (R043) |
 | SWD host (held-out, B2) | 29 (R047): ACK pushed, JMP PIN on its first bit; write data sent by the host after OK; 6 clocks per SWCLK cycle | 20 (R049) as a generic bit engine with every decision on the host (D1's split: about 33-36 on paper, over 32); 6 clocks per SWCLK cycle; 4-5 host round trips per transaction. D1 under the same split: 13, measured (R052) |
 | JTAG host (held-out, B2) | 27 (R050): the chip walks the TAP; 8 clocks per TCK cycle | 14 (R051) as a bit engine with the host walking the TAP (the chip walking it: about 49 on paper); 9 clocks per TCK cycle; 6 round trips per 32-bit scan. D1 as the same bit engine: 8, measured (R052) |
-| Held-out protocols passed | 7 | 7 |
+| DMX512 transmitter (held-out, B2) | 17 (R055): one bit per instruction, break by a loop; one word per slot | not written yet |
+| Held-out protocols passed | 8 | 7 |
 | Real (IHP) timing, 60 MHz | +4.40 ns slack, 10995 cells (R046) | +2.79 ns slack, 8835 cells (R045) |
 
 The pattern: D1's per-instruction delay field, side-set and shift-to-pin OUT make programs about 2x shorter and edges

@@ -55,3 +55,4 @@ R051,2026-12-17,8b1e66e,B2,explore/pru,33,33,4,7,7120,,,,,,,"JTAG host held-out 
 R052,2026-12-17,5155b3f,B2,explore/pio,51,51,5,7,9173,1437,,,,,,"D1 under D2's split: SWD bit engine 13 instr, JTAG bit engine 8 (D2: 20, 14); same scripts and checks; git diff e1c89ef -- explore/pio/src empty"
 R053,2026-12-17,98e6242,B2,explore/pio,51,51,5,7,9173,1437,,,,,,"JTAG program reads TDO at the rise (26 instr, margin h-3); passes a 1-clock-late target where R050 failed; D1 SWD zero margin at 6 clk/cycle, 1 at 8; git diff e1c89ef empty"
 R054,2026-12-17,e06294c,B2,bench/selftest,45,45,,,,,,,,,,"DMX512 held-out model (DmxMonitor, DmxSender) + 4 self-tests; 2 mutations caught"
+R055,2026-12-17,df1c32e,B2,explore/pio,54,54,5,8,9173,1437,,,,,,"DMX512 transmitter held-out: 17 instr on frozen D1, 240 clk per bit, break 5634, MAB 768; RTL = model; git diff e1c89ef -- explore/pio/src empty"
