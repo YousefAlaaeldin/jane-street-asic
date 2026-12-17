@@ -273,11 +273,11 @@ def i2c_lines(dut):
     return sda, scl
 
 
-async def i2c_setup(dut, half=3, stretch=0, honor=True, address=0x50):
+async def i2c_setup(dut, half=3, stretch=0, honor=True, address=0x50, valid_delay=0):
     sda, scl = i2c_lines(dut)
     master = I2cMaster(dut.clk, in_bit(dut, "drive", 4), in_bit(dut, "drive", 5), out_bit(dut, "sense", 6),
                        out_bit(dut, "sense", 7), half_period=half, honor_stretch=honor)
-    slave = I2cSlave(dut.clk, sda, scl, address=address, stretch=stretch)
+    slave = I2cSlave(dut.clk, sda, scl, address=address, stretch=stretch, valid_delay=valid_delay)
     await ClockCycles(dut.clk, 4)
     return master, slave, sda, scl
 
@@ -430,6 +430,49 @@ async def test_i2c_master_ignoring_stretch_fails(dut):
     ok = (err is None and log is not None and acks == [True] * 4 and acks2 == [True] * 3 and data == [0xDE, 0xAD])
     dut._log.info(f"ignoring stretch: acks={acks} acks2={acks2} data={data} err={err} log={log}")
     assert not ok, "a master that ignores clock stretching passed the I2C slave"
+
+
+@cocotb.test()
+async def test_i2c_slave_valid_delay(dut):
+    """R084: a slave whose SDA changes come `valid_delay` clocks after SCL falls. With SCL low longer than that, the
+    whole write + read transfer is exact, and the ACK appears on the wire exactly 8 clocks after its SCL fall; a
+    master whose SCL low phase is shorter is rejected with the reason (L7)."""
+    await start(dut)
+    master, slave, sda, scl = await i2c_setup(dut, half=12, valid_delay=8)
+    task = cocotb.start_soon(slave.serve(stops=2, timeout_cycles=20_000))
+    trace = []
+
+    async def watch():
+        while not task.done():
+            await FallingEdge(dut.clk)
+            trace.append((scl.level(), sda._models.get("slave", 0)))  # SCL, and the slave's own pull on SDA
+
+    cocotb.start_soon(watch())
+    acks = await master.write(0x50, [0x10, 0xDE, 0xAD])
+    acks2, data = await master.write_read(0x50, [0x10], 2)
+    log = await task
+    assert acks == [True] * 4 and acks2 == [True] * 3 and data == [0xDE, 0xAD], (acks, acks2, data)
+    assert ("read", 0xAD, 0) in log, log
+    # the first ACK: the slave starts pulling SDA while SCL is low; count back to the SCL fall before it
+    k = next(i for i in range(1, len(trace)) if trace[i - 1][1] == 0 and trace[i][1] == 1)
+    assert trace[k][0] == 0, "the slave's ACK began with SCL high"
+    f = max(i for i in range(1, k + 1) if trace[i - 1][0] == 1 and trace[i][0] == 0)
+    assert k - f == 8, (k, f)
+    master, slave, _, _ = await i2c_setup(dut, half=5, valid_delay=8)
+
+    async def capture(coro):
+        try:
+            await coro
+            return None
+        except (AssertionError, TimeoutError) as e:
+            return str(e)
+
+    got = cocotb.start_soon(capture(slave.serve(stops=1, timeout_cycles=5000)))
+    m = cocotb.start_soon(master.write(0x50, [0x10]))
+    await ClockCycles(dut.clk, 3000)
+    m.cancel()
+    err = got.result() if got.done() else "slave still waiting"
+    assert "before the slave's data was valid" in err, err
 
 
 # ---------------------------------------------------------------- 1-Wire (held-out)
@@ -940,6 +983,56 @@ async def test_ps2_rejects_bad_hosts(dut):
 
     err = await ps2_device_error(dev, bad())
     assert err is not None and "outside a frame" in err, err
+
+
+@cocotb.test()
+async def test_ps2_late_answer(dut):
+    """R084: a device that polls for a request-to-send late (answer_us = 10 ms, the spec's longest poll) still takes
+    the command, its first clock coming 10 ms after the host released CLK; a host that gives up the request-to-send
+    state (releases DATA) before the device answers is caught with the reason (L7); a poll over 10 ms is refused."""
+    await start(dut)
+    clk_line, data_line = OpenDrainLine(dut.clk), OpenDrainLine(dut.clk)
+    dev = Ps2Device(dut.clk, clk_line, data_line, 2, answer_us=10_000)
+    host = Ps2Host(dut.clk, clk_line, data_line, 2)
+    task = cocotb.start_soon(dev.run())
+    sent = cocotb.start_soon(host.send(0xEE))
+    released = first_fall = None
+    prev, n = 1, 0
+    while first_fall is None:
+        await FallingEdge(dut.clk)
+        n += 1
+        c = clk_line.level()
+        if prev == 0 and c == 1 and released is None:
+            released = n
+        if prev == 1 and c == 0 and released is not None:
+            first_fall = n
+        prev = c
+    assert await sent
+    assert await host.receive(timeout_cycles=50_000) == 0xEE
+    dev.stop()
+    await task
+    assert 20_000 <= first_fall - released <= 20_010, (released, first_fall)
+    # a host that releases DATA 1 ms into the wait
+    clk_line, data_line = OpenDrainLine(dut.clk), OpenDrainLine(dut.clk)
+    dev = Ps2Device(dut.clk, clk_line, data_line, 2, answer_us=10_000)
+
+    async def bad():
+        clk_line.pull("host", 1)
+        await ClockCycles(dut.clk, 220)
+        data_line.pull("host", 1)
+        await ClockCycles(dut.clk, 10)
+        clk_line.pull("host", 0)
+        await ClockCycles(dut.clk, 2000)
+        data_line.pull("host", 0)
+
+    err = await ps2_device_error(dev, bad())
+    assert err is not None and "left the request-to-send state" in err, err
+    try:
+        Ps2Device(dut.clk, clk_line, data_line, 2, answer_us=10_001)
+        refused = False
+    except AssertionError:
+        refused = True
+    assert refused, "a poll over 10 ms was accepted"
 
 
 # ---- Manchester (R036 review: held-out model) ----

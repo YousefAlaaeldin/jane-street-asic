@@ -17,6 +17,38 @@ Template:
 
 ---
 
+## R084 · 2026-12-17 22:05 · REVIEW · B5 spec corners (continue; two bench options)
+**Hypothesis:** If the bench gains the two device behaviours B5 still needs, a PS/2 keyboard that answers a
+request-to-send late and an I2C slave whose data appears late after SCL falls, both off by default, then the
+remaining B5 steps can judge the programs at the slowest answers the specs allow, with no change to what any
+existing test checks.
+**Why a review now:** R084 is a multiple of 6.
+**Did:** Read R082-R083. CI: `test` and `docs` green through R083; gds runs for R078-R083 still queued or running
+(none red; R077 and earlier green). Checked the PS/2 bound at the source (Chapweske's page, via a mirror): a device
+polls for the request-to-send at least every 10 ms, and must start clocking within 15 ms of the host's *first*
+CLK-low edge. **Correction to R083:** its "may wait up to 10 ms" is the polling interval; for a host that inhibits
+between transactions (both designs' programs) the 15 ms from the first CLK-low edge is long gone, so the poll is the
+bound that binds. Bench (rule 5, review run): `Ps2Device(answer_us=0-10,000)`, the first clock that long after the
+request-to-send state appears, with the host checked to hold the state meanwhile; `I2cSlave(valid_delay=clocks)`,
+the slave's SDA changes after a falling SCL edge applied that much later (t_VD;DAT: at most 3.45 us standard mode,
+0.9 us fast mode), and SCL rising while one is pending raises (t_LOW must cover it). Self-tests
+`test_ps2_late_answer`, `test_i2c_slave_valid_delay`; `bench/CHANGELOG.md`. FUNDAMENTALS (last reviewed R084; I2C
+and PS/2 timing rows). DIRECTIONS (B5 verdict, revised steps). LESSONS (C25 kept as a candidate: still one case).
+STATUS.
+**Measured:** self-tests 62/62 -> 64/64: a 10 ms poll at 2 clocks/us puts the first clock 20,000 clocks after the
+release and the command still goes through; a host releasing DATA during the wait is caught by name; 10,001 us is
+refused; an 8-clock data valid time with a 12-clock half period gives an exact write and read, the ACK on the
+slave's own pull exactly 8 clocks after its SCL fall; a 5-clock half period is rejected by name. My first version of
+that ACK check measured the line, and found the master's own data change (0 clocks): measuring the slave's pull
+fixed it. Every design suite unchanged with the defaults: `src/` 3/3, explore/pio 83/83, explore/pru 60/60.
+**Result:** done. B5: continue. R085 I2C on D1 at real bus timing with the longest data valid time; R086 the late
+PS/2 keyboard on both designs; then B5's budget is used.
+**Lesson:** none new. C25 stays a candidate.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R085 (B5): I2C on D1 at standard and fast mode timing against a slave at the longest data valid time.
+
+---
+
 ## R083 · 2026-12-17 21:47 · WORK · B5 spec corners (step 2 of 5: PS/2)
 **Hypothesis:** If both designs' PS/2 host programs run the whole held-out session (three scan codes, set LEDs, echo)
 against keyboards at both ends of the spec's clock rate (half periods 30 and 50 us; the default is 40), both pass

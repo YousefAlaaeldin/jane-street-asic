@@ -1,29 +1,29 @@
 # Status
 
-*Updated by run R083 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R084 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B5 spec corners** (5 steps, 2 used; 1-Wire passes every presence corner on both designs, read margin 5 us inside the spec, R082; PS/2 passes at 30 and 50 us half periods on both, R083): run the open-drain programs (1-Wire and PS/2 on both designs, I2C on D1) against devices at the edges of their specs; the bench already models the ranges. **B4 done (R081):** CAN 2.0A transmit, MDIO and I2S pass on both frozen designs, held-out D1 8 -> 11 (all chip-handled), D2 8 -> 11 (9 + 2 host-assisted), zero RTL change. |
+| Working on | **B5 spec corners** (5 steps, 3 used; R084 review: continue, two bench options added; 1-Wire passes every presence corner on both designs, read margin 5 us inside the spec, R082; PS/2 passes at 30 and 50 us half periods on both, R083): run the open-drain programs (1-Wire and PS/2 on both designs, I2C on D1) against devices at the edges of their specs; the bench already models the ranges. **B4 done (R081):** CAN 2.0A transmit, MDIO and I2S pass on both frozen designs, held-out D1 8 -> 11 (all chip-handled), D2 8 -> 11 (9 + 2 host-assisted), zero RTL change. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (e84fa6b = R065): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 62/62; explore/pio 83/83, explore/pru 60/60; open-drain discipline enforced by the bench itself (R078) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 83/83, explore/pru 60/60; open-drain discipline enforced by the bench itself (R078) |
 | Flexibility score | **D1: 11 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073, I2S controller R077); **D2: 11 = 9 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words; I2S R079, 25); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
 | CI on `main` | green on every `test` and `docs` run this session; gds: every run through R065 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; src/ unchanged) |
 
 ## Last runs
+- R084 (review): B5 continues; bench gains `Ps2Device(answer_us)` (a request-to-send seen up to 10 ms late, the spec's polling interval; corrects R083's reading of "10 ms") and `I2cSlave(valid_delay)` (t_VD;DAT), both off by default; self-tests 64/64, all design suites unchanged.
 - R083 (work, B5): PS/2 on both designs passes the whole held-out session with keyboards at 30 and 50 us clock half periods, no program change (session 1.5x longer at 50 us); a late-answering device needs a bench option, left for R084; explore/pio 83/83, explore/pru 60/60.
 - R082 (work, B5): 1-Wire on both designs at the slave's 4 presence-timing corners, all pass with no program change; read margin measured: a 0 held 10 us reads right, 9 us fails (both designs); explore/pio 82/82, explore/pru 59/59.
 - R081 (review): B4 closed (done when met); B5 spec corners chosen; FUNDAMENTALS gains a one-page D1/D2 summary for the Converge choice; L26 gains R077/R079.
 - R080 (work, B4 spare): I2S started with an empty FIFO failed on both (lead before the first PULL); D1 fixed by pulling first (17 instructions), D2's fix is about 33 words, so its host must preload (tested); explore/pio 81/81, explore/pru 58/58.
 - R079 (work, B4): I2S controller on D2, 25 instructions, chip-handled: data and the WS pattern each shifted as a 32-bit register; gap-free down to 22 clocks per bit clock batched (26 unbatched), about 2.2x D1; explore/pru 57/57, no RTL change.
-- R078 (review): B4 continues (9 of 11); the open-drain check moved into the bench's `design_puller`, and the open-drain line fixed to ask the design while a device pulls (the check had never run in that case); C25; all suites pass in full.
 
 ## Next up
-1. **R084 review** (a multiple of 6): bench additions for B5 (a `Ps2Device` option to start clocking late after a
-   request-to-send, up to the spec's 10 ms; the I2C slave's data hold time), C25, B5 so far.
-2. **R085 (B5): I2C at the corners on D1**, then R086 (the late PS/2 device on both designs, if R084 adds it).
+1. **R085 (B5): I2C on D1 at real bus timing** (standard mode, SCL low >= 4.7 us through CLKDIV, and fast mode)
+   against a slave at the longest data valid time (3.45 / 0.9 us), with stretching.
+2. **R086 (B5): the late PS/2 keyboard** (a 10 ms poll) on both designs. Then B5 is done (its budget).
 
 ## Needs you
 - **The Converge choice, D1 or D2, by 2027-01-01** (GUARDRAILS rule 14: it is yours). Converge starts then: promote

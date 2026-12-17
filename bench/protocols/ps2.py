@@ -20,6 +20,12 @@ codes. It logs ("tx", byte) for every byte it finished sending, ("abort", bit) f
 ("rx", byte) for every command, and raises AssertionError on a host error: a request-to-send under 100 us, DATA
 pulled low with CLK high outside a frame, DATA changing while CLK is high, CLK held by the host during a command,
 a parity error or a stop bit of 0.
+`answer_us` (R084) makes the device answer a request-to-send late: it starts clocking that long after the
+request-to-send state (CLK released, DATA low) appears; 0 (the default) starts at once. A device "should check for
+this state at intervals not to exceed 10 milliseconds" (Chapweske, "Host-to-Device Communication"), so 0-10,000 us.
+(The same page bounds the start at 15 ms from the host's first CLK-low edge; with a 100 us request and a 10 ms poll
+that holds, and a host that inhibits for long stretches, as the designs' programs do, is only bounded by the poll.)
+The host must keep DATA low and CLK released meanwhile (checked).
 Ps2Host is its partner, used by the self-tests; its timings are parameters so it can play broken hosts.
 """
 from cocotb.triggers import FallingEdge
@@ -34,8 +40,10 @@ def odd_parity(byte: int) -> int:
 
 class Ps2Device:
     def __init__(self, clk, clk_line: OpenDrainLine, data_line: OpenDrainLine, us: float, half_us: float = 40,
-                 name: str = "ps2"):
+                 name: str = "ps2", answer_us: float = 0):
         assert us >= 1 and 30 <= half_us <= 50, "PS/2 clock is 10-16.7 kHz: a half period of 30-50 us"
+        assert 0 <= answer_us <= 10_000, "a device polls for a request-to-send at least every 10 ms"
+        self.answer = round(answer_us * us)
         self.clk, self.cl, self.dl, self.us, self.name = clk, clk_line, data_line, us, name
         self.half = round(half_us * us)
         self.queue: list[int] = []
@@ -69,6 +77,10 @@ class Ps2Device:
                 assert low, f"{self.name}: host pulled DATA low with CLK high outside a frame"
                 held = low / self.us
                 assert held >= 100, f"{self.name}: request-to-send held CLK low {held:.0f} us (minimum 100)"
+                for _ in range(self.answer):  # the late device: it has not polled yet
+                    await self._tick()
+                    assert self.cl.level() == 1 and self.dl.level() == 0, \
+                        f"{self.name}: host left the request-to-send state before the device answered"
                 low = idle = 0
                 await self._receive()
                 continue

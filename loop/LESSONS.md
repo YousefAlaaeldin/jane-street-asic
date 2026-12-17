@@ -214,7 +214,7 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
   against a device pulling low. Evaluate every party's check unconditionally, then combine; and give each check a
   self-test of the exact case it exists for, not only the easy one. *Evidence: R078 (one case). Confidence: low.*
-- (R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
+- (R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

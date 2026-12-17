@@ -76,9 +76,16 @@ def design_puller(get_out, get_oe):
 
 class I2cSlave:
     def __init__(self, clk, sda: OpenDrainLine, scl: OpenDrainLine, address: int = 0x50, stretch: int = 0,
-                 mem=None, name: str = "slave"):
-        assert 0 <= address < 128 and stretch >= 0
+                 mem=None, name: str = "slave", valid_delay: int = 0):
+        """`valid_delay` (R084): clocks after SCL falls before the slave's new SDA value (ACK, read data, release)
+        appears; 0 = at once. The spec's data valid time t_VD;DAT is at most 3.45 us in standard mode (207 clocks at
+        60 MHz) and 0.9 us in fast mode (54); a master must keep SCL low long enough (t_LOW >= t_VD;DAT + t_SU;DAT),
+        so SCL rising while the slave's change is still on its way is an error."""
+        assert 0 <= address < 128 and stretch >= 0 and valid_delay >= 0
         self.clk, self.sda, self.scl = clk, sda, scl
+        self.valid_delay = valid_delay
+        self._low = 0
+        self._pending = None  # (low, clocks left) of a delayed SDA change
         self.address, self.stretch, self.name = address, stretch, name
         self.mem = list(mem) if mem is not None else [(i * 7 + 3) & 0xFF for i in range(256)]
         assert len(self.mem) == 256
@@ -86,7 +93,18 @@ class I2cSlave:
         self.log: list[tuple] = []
 
     def _drive_sda(self, low: int) -> None:
+        self._pending = None
+        self._low = low
         self.sda.pull(self.name, low)
+
+    def _next_sda(self, low: int) -> None:
+        """Change SDA after a falling SCL edge, `valid_delay` clocks later (the last call in a clock wins)."""
+        if not self.valid_delay:
+            self._drive_sda(low)
+        elif low == self._low:
+            self._pending = None
+        else:
+            self._pending = (low, self.valid_delay)
 
     async def serve(self, stops: int = 1, timeout_cycles: int | None = None) -> list[tuple]:
         """Follow the bus until `stops` STOP conditions have been seen; return the event log."""
@@ -116,6 +134,12 @@ class I2cSlave:
                 stretch_left -= 1
                 if stretch_left == 0:
                     self.scl.pull(self.name, 0)
+            if self._pending:
+                low, left = self._pending
+                if left <= 1:
+                    self._drive_sda(low)
+                else:
+                    self._pending = (low, left - 1)
             scl, sda = self.scl.level(), self.sda.level()
 
             if prev_scl == 1 and scl == 1 and sda != prev_sda:
@@ -136,6 +160,9 @@ class I2cSlave:
 
             elif prev_scl == 0 and scl == 1:
                 # Rising SCL: the sampling edge. Sample the value held before the edge and require it to hold.
+                assert not self._pending, (
+                    f"I2C: SCL rose before the slave's data was valid ({phase}, bit {bits}): SCL low shorter "
+                    f"than the slave's data valid time of {self.valid_delay} clocks")
                 assert sda == prev_sda, (
                     f"I2C: SDA changed on the clock SCL rose ({phase}, bit {bits}): setup/hold violation")
                 if phase in ("addr", "write"):
@@ -156,7 +183,7 @@ class I2cSlave:
                         self.log.append(("addr", a, "R" if rw else "W", match))
                         self._addr_rw = rw
                         self._match = match
-                        self._drive_sda(1 if match else 0)
+                        self._next_sda(1 if match else 0)
                     else:
                         self.log.append(("write", shift))
                         if first_write:
@@ -165,15 +192,15 @@ class I2cSlave:
                         else:
                             self.mem[self.ptr] = shift
                             self.ptr = (self.ptr + 1) & 0xFF
-                        self._drive_sda(1)
+                        self._next_sda(1)
                 elif phase in ("addr", "write") and bits == 9:
-                    self._drive_sda(0)
+                    self._next_sda(0)
                     if phase == "addr":
                         if not self._match:
                             phase = "ignore"
                         elif self._addr_rw:
                             phase = "read"
-                            self._drive_sda(1 - ((self.mem[self.ptr] >> 7) & 1))
+                            self._next_sda(1 - ((self.mem[self.ptr] >> 7) & 1))
                         else:
                             phase = "write"
                             first_write = True
@@ -183,15 +210,15 @@ class I2cSlave:
                 elif phase == "read":
                     byte = self.mem[self.ptr]
                     if 1 <= bits <= 7:
-                        self._drive_sda(1 - ((byte >> (7 - bits)) & 1))
+                        self._next_sda(1 - ((byte >> (7 - bits)) & 1))
                     elif bits == 8:
-                        self._drive_sda(0)  # release for the master's ACK
+                        self._next_sda(0)  # release for the master's ACK
                     elif bits == 9:
                         self.log.append(("read", byte, master_ack))
                         self.ptr = (self.ptr + 1) & 0xFF
                         bits = 0
                         if master_ack:
-                            self._drive_sda(1 - ((self.mem[self.ptr] >> 7) & 1))
+                            self._next_sda(1 - ((self.mem[self.ptr] >> 7) & 1))
                         else:
                             phase = "ignore"
                         if phase != "ignore":

@@ -436,6 +436,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   long at 50 us, so the corner took effect. Not done: a device that answers a request-to-send at the latest moment
   the spec allows (it may wait up to 10 ms before clocking); `Ps2Device` starts at once and has no option for it,
   so that is a bench addition for the R084 review.
+  **R084 review: continue, steps revised.** Correction to R083: the 10 ms in R083's notes is a device's longest
+  polling interval for a request-to-send; the spec's 15 ms bound is from the host's first CLK-low edge, which a host
+  that inhibits between transactions (both programs) passes long before, so the poll is the corner that binds. Bench
+  (rule 5): `Ps2Device(answer_us=0-10,000)` and `I2cSlave(valid_delay=clocks)` (t_VD;DAT), both default to the old
+  behaviour; self-tests 62 -> 64. Remaining steps: **R085** I2C on D1 at real bus timing (standard mode, SCL low
+  >= 4.7 us via CLKDIV, and fast mode) against a slave at the longest data valid time, with stretching; **R086** the
+  late PS/2 device (a 10 ms poll) on both designs. Both programs wait on edges with no timeout, so both are expected
+  to pass; R085's risk is the sample point inside SCL high and whether one 5-bit delay field reaches 4.7 us.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

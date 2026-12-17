@@ -189,3 +189,17 @@
   device pulls low). Mutation checks (not committed): the old `level()` fails it (no error on the fight); no raise in
   the puller fails it. Both designs' suites still pass in full (D1 80/80, D2 53/53): no existing program fights a
   device. A stricter check, no assertion loosened (GUARDRAILS rule 1); review-run change (rule 5).
+- 2026-12-17 (R084 review): two options for B5's spec corners, each defaulting to the old behaviour, so no existing
+  test checks anything different. `ps2.Ps2Device(answer_us=...)`: the device starts clocking that long after the
+  request-to-send state appears (0-10,000 us: a device "should check for this state at intervals not to exceed 10
+  milliseconds", Chapweske's PS/2 page; the same page bounds the start at 15 ms from the host's first CLK-low edge),
+  and checks that the host holds the state (CLK released, DATA low) meanwhile. `i2c.I2cSlave(valid_delay=...)`: the
+  slave's SDA changes after a falling SCL edge (ACK, read data, release) appear that many clocks later (the spec's
+  t_VD;DAT, at most 3.45 us in standard mode and 0.9 us in fast mode, UM10204), and SCL rising while one is still on
+  its way is an error (t_LOW must cover t_VD;DAT + t_SU;DAT). Self-tests `test_ps2_late_answer` (a 10 ms poll: the
+  command still goes through, the first clock exactly 20,000 clocks at 2 clocks/us after the release; a host that
+  releases DATA during the wait caught by name; 10,001 us refused) and `test_i2c_slave_valid_delay` (a write and a
+  read exact with an 8-clock delay and a 12-clock half period, the ACK seen on the slave's own pull exactly 8 clocks
+  after its SCL fall; a 5-clock half period rejected by name). Why: the open-drain held-out programs and D1's I2C
+  master were only ever judged against devices answering at once; B5 runs them at the slowest answer the specs allow.
+  Review-run addition (GUARDRAILS rule 5).
