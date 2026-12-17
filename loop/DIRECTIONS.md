@@ -253,6 +253,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   with its failing limit). D1: h - 3 clocks in all four programs (SWD and SWD bit engine 0 at 6 clocks per cycle,
   1 at 8; JTAG and JTAG bit engine 1 at 8). D2: SWD 2 at 6, JTAG 5 at 9. No program needed a fix: every quoted
   rate already had a known margin except D1's SWD bit engine at 6 (R052), now quoted as zero margin.
+- **Progress:** step 2 (R059): start-up check from reset on the RTL of both designs (`test_startup_idle_levels`, 10
+  and 9 programs, plus a test that sees it fail). It failed on 4 program families: UART TX (D1, D1 with the divider,
+  D2), SPI master CS in every mode (D1 1 clock, D2 2), and D2 SCK rising inside that CS pulse in modes 2-3. All fixed
+  by reordering (value before direction), no size change, SPI frames 1 clock longer between CS. New finding for a
+  later step: both SPI slave programs drive MISO from reset whether CS is high or low (a second slave on the bus
+  would see contention).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -266,13 +266,14 @@ async def test_out_shift_directions(dut):
 
 
 def uart_tx_program(cpb: int = 521):
-    """8N1 UART TX on pin 0, LSB first, `cpb` clocks per bit (521 at 115200 baud and 60 MHz). 13 instructions."""
+    """8N1 UART TX on pin 0, LSB first, `cpb` clocks per bit (521 at 115200 baud and 60 MHz). 13 instructions. The
+    pin's value is set before its direction (R059, C22: the other order drives it low for 1 clock at start)."""
     a, b = 256, 256
     rest = cpb - a - b          # clocks left for the third instruction of each bit
     assert 1 <= rest <= 256
     return [
+        set_(PINS, 1),                      # idle high, before the pin is driven (C22)
         set_(PINDIRS, 1),
-        set_(PINS, 1),                      # idle high
         pull(),                             # 2: wait for a byte
         set_(X, 7),
         set_(PINS, 0, delay=a - 1),         # start bit
@@ -304,11 +305,12 @@ async def test_uart_tx_exact(dut):
     tr = await run_and_compare(dut, host, uart_tx_program(), 4 * 10 * 521 + 100, out_count=1, fifo=data)
     got = await rxt
     assert got == data, f"UART received {[hex(v) for v in got]}"
-    # Every bit time is a multiple of 521 clocks (runs of equal bits merge); skip the pin-direction clock, the short
-    # idle before the first start bit, and the idle tail.
+    # Every bit time is a multiple of 521 clocks (runs of equal bits merge); skip the short idle before the first start
+    # bit (since R059 the value is set 1 clock before the pin is driven, so the trace starts high: 4 clocks, not a
+    # 1-clock low and 3 high) and the idle tail.
     w = widths(tr)
-    assert w[1] == (1, 3), f"idle before the first start bit {w[1]}"
-    w = w[2:-1]
+    assert w[0] == (1, 4) and tr[0][1] & 1 == 0 and tr[1][1] & 1, f"idle before the first start bit {w[0]}"
+    w = w[1:-1]
     assert all(n % 521 == 0 for _, n in w), f"bit runs {w}"
 
 
@@ -505,14 +507,16 @@ def spi_master_program(mode: int, half: int, check: bool = True):
     """SPI master, MSB first, one CS frame per 8-bit word. Pins: 0 SCK (side-set), 1 MOSI (OUT), 2 CS (SET window
     covers pins 0-2 so SET can also set their directions), 3 MISO (IN). `half` clocks per SCK half period (>= 3: MISO
     reaches IN 3 clocks after it changes). The host sends each byte in the low 8 bits of a TX word and reads the
-    received byte from the low 8 bits of an RX word. 11 instructions."""
+    received byte from the low 8 bits of an RX word. 11 instructions. CS high and SCK idle are set before the pins
+    are driven (R059, C22: the other order drove CS low for 1 clock at start); each frame ends by jumping back to the
+    CS-high instruction, so the direction is set again, 1 clock, harmless."""
     assert mode in (0, 1, 2, 3) and half >= 2 and (half >= 3 or not check)
     cpol, cpha = mode >> 1, mode & 1
     idle, active = cpol, 1 - cpol
     lead_side, trail_side = (idle, active) if cpha == 0 else (active, idle)
     return [
+        set_(PINS, 0b100, side=idle),            # 0: CS high, SCK idle, before the pins are driven (C22)
         set_(PINDIRS, 0b111, side=idle),
-        set_(PINS, 0b100, side=idle),            # 1: CS high, SCK idle
         pull(side=idle),
         out(NULL, 24, side=idle),                # keep the low byte at the top of the OSR
         set_(X, 7, side=idle),
@@ -523,7 +527,7 @@ def spi_master_program(mode: int, half: int, check: bool = True):
         in_(SRC_PINS, 1, delay=half - 2, side=trail_side),
         jmp(6, X_DEC, side=trail_side),
         push(delay=half - 1, side=idle),          # SCK idle, hold before CS rises
-        jmp(1, side=idle),
+        jmp(0, side=idle),
     ]
 
 
@@ -809,10 +813,11 @@ async def test_clock_divider_exact(dut):
 
 
 def uart_tx_program_div():
-    """8N1 UART TX for CLKDIV = 130: 4 ticks per bit (520 clocks, 0.16 % from 115200 baud). 9 instructions."""
+    """8N1 UART TX for CLKDIV = 130: 4 ticks per bit (520 clocks, 0.16 % from 115200 baud). 9 instructions. Value
+    before direction (R059, C22)."""
     return [
-        set_(PINDIRS, 1),
         set_(PINS, 1),
+        set_(PINDIRS, 1),
         pull(),                       # 2
         set_(X, 7),
         set_(PINS, 0, delay=3),       # start bit: 4 ticks
@@ -839,7 +844,7 @@ async def test_uart_tx_with_divider(dut):
     tr = await run_and_compare(dut, host, uart_tx_program_div(), 4 * 10 * 520 + 200, out_count=1, fifo=data,
                                clkdiv=130)
     assert await rxt == data
-    w = widths(tr)[2:-1]
+    w = widths(tr)[1:-1]   # skip the idle before the first start bit (high from the first clock since R059) and the tail
     assert all(n % 520 == 0 for _, n in w), f"bit runs {w}"
 
 
@@ -2729,3 +2734,65 @@ async def test_jtag_bit_engine_margin(dut):
         jtag_check(*(await jtag_bit_session(dut, 4, out_delay=2)))
     err = await expect_fail(late2())
     assert err, "the JTAG bit engine at h = 4 passed with the target 2 clocks late"
+
+
+# ---- R059 (B3): start-up levels (C22). From reset, with no host data, every pin a program drives must be at its
+# protocol's idle level from the first clock it is driven: a pin driven before its value is set shows a 1-clock pulse,
+# which a receiver of an idle-high line takes as a start bit (UART, DMX) and an SPI slave as a chip select.
+
+STARTUP_CASES = [  # (name, program, load settings, {pin: idle level})
+    ("UART TX", uart_tx_program(), dict(out_count=1), {0: 1}),
+    ("UART TX with divider", uart_tx_program_div(), dict(out_count=1, clkdiv=130), {0: 1}),
+    *[(f"SPI master mode {m}", spi_master_program(m, 4),
+       dict(base=0, count=3, out_base=1, out_count=1, shift_right=False, in_base=3, in_right=False, side_base=0,
+            side_count=1), {0: m >> 1, 2: 1}) for m in range(4)],
+    ("WS2812", ws2812_program(), dict(out_count=1, shift_right=False), {0: 0}),
+    ("NEC IR", nec_program(), dict(clkdiv=NEC_DIV), {0: 0}),
+    ("JTAG", jtag_program(4), JTAG_CFG, {0: 0}),
+    ("JTAG bit engine", jtag_bit_program(4), JTAG_BIT_CFG, {0: 0}),
+    ("DMX512", dmx_program(), DMX_CFG, {0: 1}),
+]
+
+
+async def startup_levels(dut, program, cfg, idle, clocks=3000):
+    """Reset, load, start with an empty TX FIFO; returns the faults: (clock, pin, level) where a listed pin was driven
+    away from its idle level, plus (None, pin, None) for a listed pin never driven (the check would be empty)."""
+    host = await reset(dut)
+    await load(host, program, **cfg)
+    rec = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            rec.append(pins(dut))
+
+    r = cocotb.start_soon(record())
+    await start(host)
+    await ClockCycles(dut.clk, clocks)
+    r.cancel()
+    faults = [(t, p, (o >> p) & 1) for t, (o, e) in enumerate(rec) for p, v in idle.items()
+              if (e >> p) & 1 and (o >> p) & 1 != v]
+    faults += [(None, p, None) for p in idle if not any((e >> p) & 1 for _, e in rec)]
+    return faults
+
+
+@cocotb.test()
+async def test_startup_idle_levels(dut):
+    """Every program that drives a line with a defined idle level (UART and DMX high, SPI CS high and SCK at CPOL,
+    WS2812, NEC, TCK low) holds it from the first clock the pin is driven, on the RTL from reset (C22)."""
+    bad = {}
+    for name, program, cfg, idle in STARTUP_CASES:
+        faults = await startup_levels(dut, program, cfg, idle)
+        if faults:
+            bad[name] = faults[:3]
+    assert not bad, f"start-up pulses: {bad}"
+
+
+@cocotb.test()
+async def test_startup_check_catches_pulse(dut):
+    """The start-up check is seen to fail (L7): UART TX with the pin's direction set before its value shows the pin
+    driven low for 1 clock."""
+    prog = uart_tx_program()
+    prog[0], prog[1] = set_(PINDIRS, 1), set_(PINS, 1)
+    faults = await startup_levels(dut, prog, dict(out_count=1), {0: 1})
+    assert faults and faults[0][1:] == (0, 0) and len(faults) == 1, faults

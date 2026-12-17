@@ -169,8 +169,12 @@ timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild
   and `JtagTarget`, self-tested); judged in R060 after B3 runs the programs with it.
 - **C22 (R055).** Set an output pin's value before enabling its driver: the other order puts a 1-clock pulse on the
   line at start-up, which a receiver of an idle-high line (UART, DMX) takes as a start bit. The model check against
-  `DmxMonitor` caught it in D1's first DMX program. Check the other programs that drive an idle-high pin (B3, R059;
-  one case so far, so not promoted in R057).
+  `DmxMonitor` caught it in D1's first DMX program. R059 found it in 4 more programs, every one older than the lesson
+  and every one passing its tests (the harnesses wait for the idle level before listening, L13): UART TX on both
+  designs (and D1's divider variant, a whole 130-clock tick low), SPI master CS on both, and on D2 modes 2-3 SCK
+  rising while CS was low. Fixed by reordering only. The check that finds it is cheap: drive each program from reset
+  with no host data and require every listed pin to be at its idle level whenever driven (`test_startup_idle_levels`).
+  For the R060 review: promote.
 - Earlier candidates: none open. (R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

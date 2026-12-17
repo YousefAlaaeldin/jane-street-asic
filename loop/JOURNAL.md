@@ -17,6 +17,39 @@ Template:
 
 ---
 
+## R059 · 2026-12-17 08:31 · WORK · B3 margins and start-up campaign (step 2 of 6, start-up levels, C22)
+**Hypothesis:** If every program that drives a line with a defined idle level is started from reset with no host
+data and its pins are checked whenever driven, 1-3 programs older than C22 will show R055's start-up pulse (direction
+before value), each fixable by reordering with no size change; idle-low lines (WS2812, NEC, SWCLK, TCK) will be
+clean because a pin's reset value is 0.
+**Did:** Model survey first (scratch script over every program on `pa.Engine` and `pruasm.Core`: first driven value
+of each pin from reset). Then RTL tests on both designs: `startup_levels` (reset, load, start, record 3000 clocks;
+faults are a listed pin driven away from idle, or never driven), `test_startup_idle_levels` (D1 10 programs: UART TX,
+UART TX with divider, SPI master modes 0-3, WS2812, NEC IR, JTAG, JTAG bit engine, DMX512; D2 9: UART TX, SPI master
+modes 0-3, WS2812, NEC IR, SWD, JTAG, DMX512) and `test_startup_check_catches_pulse` (UART TX with the old order:
+exactly one fault, pin 0 low). Ran them on the unfixed programs, then fixed: D1 `uart_tx_program`,
+`uart_tx_program_div`, `spi_master_program` (value first; the frame's final JMP goes to the CS-high instruction, 0);
+D2 `uart_tx_program`, `spi_master_program` (SCK idle, then directions of SCK and MOSI, CS high, CS direction; BRA 3).
+UART TX tests' run-length slices follow the trace's new first run (D1 now also asserts the idle run is 4 clocks and
+the pin undriven on the first). READMEs, LESSONS (C22 evidence), DIRECTIONS, STATUS.
+**Measured:** before the fix, D1: UART TX pin 0 low at 1 clock, the divider version for 130+, SPI CS low 1 clock in
+all 4 modes; D2: UART TX 1 clock, SPI CS low 2 clocks in modes 0-1, and in modes 2-3 SCK driven low then raised at
+clock 3 while CS was low. The catch test passed (exactly one fault). After: explore/pio 59/59 -> 61/61, explore/pru
+38/38 -> 40/40 (every existing UART and SPI test still passes, RTL = model). Sizes unchanged (D1 13, 9, 11; D2 14, 20).
+SPI frames: CS high 1 clock longer between frames. Not drive-at-start: D1 SWD (nothing driven until host data), both
+I2C, 1-Wire and PS/2 (open-drain). `git diff e1c89ef -- explore/pio/src`, `git diff 11653de -- explore/pru/src`: empty.
+**Result:** worked, more than predicted: 4 program families (5 programs) had the pulse, all passing their tests
+because each harness waits for the idle level before its bench model listens (L13), which is exactly what hid it.
+The idle-low lines were clean, as predicted. Side finding from the survey: both SPI slave programs drive MISO from
+reset whatever CS is (on a shared bus, contention with another slave).
+**Lesson:** C22 now has 5 cases on both designs; for the R060 review: promote, with the cheap from-reset check as the
+rule. Candidate refinement of L13: a harness that waits for the idle level must also check what happened before it.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R060 review: judge C21 (R053, R058), promote C22, decide the rest of B3 (SPI slave MISO release, other
+device-driven reads with a delay, C16's sustained rate).
+
+---
+
 ## R058 · 2026-12-17 08:22 · WORK · B3 margins and start-up campaign (step 1 of 6, SWD/JTAG margins)
 **Hypothesis:** If the SWD and JTAG programs on both designs run against targets whose output is 1 clock late
 (`out_delay`, R057), D1's programs will show a margin of exactly h - 3 clocks (each reads on the instruction that
