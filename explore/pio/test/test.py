@@ -3667,11 +3667,12 @@ async def test_onewire_heldout_corners(dut):
 PS2_CORNER_SCRIPT = [("rx",), ("rx",), ("rx",), ("tx", 0xED), ("rx",), ("tx", 0x02), ("rx",), ("tx", 0xEE), ("rx",)]
 
 
-async def ps2_corner_session(dut, half_us):
-    """test_ps2_heldout's whole session against a keyboard clocking at a half period of `half_us`; returns the
-    session's length in us, so the caller can see the corner took effect."""
+async def ps2_corner_session(dut, half_us=40, answer_us=0):
+    """test_ps2_heldout's whole session against a keyboard clocking at a half period of `half_us` and answering a
+    request-to-send `answer_us` late (R084); returns the session's length in us, so the caller can see the corner
+    took effect."""
     from cocotb.utils import get_sim_time
-    dev = Ps2Device(dut.clk, None, None, us=60, half_us=half_us)
+    dev = Ps2Device(dut.clk, None, None, us=60, half_us=half_us, answer_us=answer_us)
     dev.send(0x1C, 0xF0, 0x1C)
     t0 = get_sim_time(unit="us")
     got = await ps2_session(dut, dev, PS2_CORNER_SCRIPT)
@@ -3785,3 +3786,16 @@ async def test_i2c_master_spec_timing(dut):
             assert low >= t_low * 60 and high >= t_high * 60, (tag, low, high)
         log, rx, low, _ = await i2c_spec_run(dut, half, clkdiv, valid_delay=low + 1)
         assert isinstance(log, AssertionError) and "before the slave's data was valid" in str(log), (mode, log)
+
+
+@cocotb.test()
+async def test_ps2_heldout_late_answer(dut):
+    """B5 (R086): the PS/2 program, unchanged, against a keyboard that polls for a request-to-send only every 10 ms
+    (the spec's longest interval, so its first clock comes up to 10 ms after the program releases CLK): the whole
+    held-out session passes, and the bench checks that the program holds DATA low with CLK released all that time.
+    The session is seen to take about 30 ms longer (three commands), so the corner took effect; the model refuses a
+    poll over 10 ms, so no corner just outside can be tried (L7)."""
+    prompt = await ps2_corner_session(dut, answer_us=0)
+    late = await ps2_corner_session(dut, answer_us=10_000)
+    dut._log.info(f"PS/2 session: {prompt:.0f} us answered at once, {late:.0f} us with a 10 ms poll")
+    assert 29_000 <= late - prompt <= 31_000, (prompt, late)

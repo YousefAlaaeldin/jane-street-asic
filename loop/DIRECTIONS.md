@@ -449,6 +449,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   longest data valid time (207 / 54 clocks), with and without 10 us stretching; t_LOW and t_HIGH met. The limit is
   the shortest SCL low: a slave one clock slower than it is rejected (seen to bite). The delay field is 8 bits, not 5,
   so no instruction change was needed.
+  Step 4 (R086): the PS/2 programs on both designs, unchanged, pass the whole held-out session against a keyboard
+  that polls for a request-to-send only every 10 ms (`answer_us=10_000`); the session is 30.0 ms longer (three
+  commands), and the bench checks the program holds DATA low with CLK released throughout. B5's planned steps are
+  all done (budget: 4 of 5 used, R084's bench addition counted); every corner passed with no program change.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R086 · 2026-12-17 22:38 · WORK · B5 spec corners (step 4 of 5: the late PS/2 keyboard)
+**Hypothesis:** If both designs' PS/2 programs run the whole held-out session against a keyboard that polls for a
+request-to-send only every 10 ms (R084's `answer_us=10_000`, the spec's longest interval), both pass with no
+program change and the session takes about 30 ms longer (three commands), because after releasing CLK each program
+holds DATA low and waits on CLK's falling edge with no timeout.
+**Did:** Both test files: `ps2_corner_session` takes `answer_us`; new `test_ps2_heldout_late_answer`. READMEs (test
+list, measurement rows), FUNDAMENTALS (PS/2 row), DIRECTIONS (B5 progress), STATUS.
+**Measured:** both pass. Session length answered at once / with a 10 ms poll: D1 9502 / 39528 us, D2 9426 / 39452
+us: 30.0 ms longer on each, as predicted; the bench checked throughout each wait that DATA stayed low with CLK
+released. The model refuses a poll over 10 ms, so there is no corner just outside (L7); the slowdown check shows the
+corner took effect. explore/pio 84/84 -> 85/85, explore/pru 60/60 -> 61/61; `src/` 3/3; no RTL change.
+**Result:** worked as predicted. B5's planned corners are all done: 1-Wire (both), PS/2 rate and late answer
+(both), I2C at real timing (D1, the only design with I2C), every one passing with no program change.
+**Lesson:** none new (edge-following programs with no timeouts are indifferent to device latency, FUNDAMENTALS 9b).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R087 review: close B5 (its budget is used) and choose the last Explore-phase work.
+
+---
+
 ## R085 · 2026-12-17 22:25 · WORK · B5 spec corners (step 3 of 5: I2C on D1)
 **Hypothesis:** If D1's I2C master program runs at real bus timing set by CLKDIV alone (standard mode, 1 us ticks;
 fast mode, 0.25 us ticks) against a slave whose data appears only at the spec's longest data valid time (R084's
