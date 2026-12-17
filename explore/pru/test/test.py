@@ -25,6 +25,7 @@ from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
+from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -1405,3 +1406,249 @@ async def test_manchester_tx_fast_and_negative(dut):
     except AssertionError as e:
         err = str(e)
     assert err and "mid-bit" in err, f"a stretched half bit was not rejected: {err}"
+
+
+# ---- R049 (B2): held-out SWD host (ISA frozen at 11653de; no RTL change) ----
+# Paper count first (L18): D1's split (R047: the chip reads the data phase itself after an OK read) needs about 33-36
+# words here, because PULL and PUSH move 16 bits and every SWCLK edge is its own instruction. The structural fix is
+# the split of L22 taken further: the program is a generic bit engine (write n bits, or release SWDIO and read n bits)
+# and the host decides after every ACK while SWCLK waits low, which SWD allows.
+
+SWD2_MAX = 14  # bits per word: kind bit, up to 14 bits, and an end marker in 16
+
+
+async def status(host):
+    return (await host.transfer([0x00]))[0]
+
+
+def swd2_program(high: int = 1, no_release: bool = False, hold_bug: bool = False):
+    """SWD host as a bit engine on pins 0 (SWCLK) and 1 (SWDIO). One TX word (bits [15:0]) per run of bits:
+      write (bit 0 = 0): bits [n:1] are n <= 14 bits driven LSB first, bit n + 1 is an end marker;
+      read  (bit 0 = 1): bit n + 1 is the marker; SWDIO is released and n bits are read, each just before SWCLK rises,
+          into r3 from the top (the host takes r3 >> (16 - n) from the RX word).
+    Every SWCLK cycle: SWDIO changes or is sampled in the low phase (5 clocks), the target samples on the rise; SWCLK
+    is high for `high` clocks (high >= 2 adds a DELAY to each loop). The marker ends a loop with no counter: shift
+    the word right, stop when what is left is 0. 20 instructions (22 with high >= 2). Negative variants: no_release
+    keeps driving SWDIO in a read; hold_bug changes SWDIO one clock after SWCLK rises."""
+    assert high >= 1
+    hi = [delay(high - 2)] if high >= 2 else []
+    k = len(hi)
+    idle, w, rd = 1, 5, 11 + k
+    r, done = rd + 1, 18 + 2 * k
+    if hold_bug:
+        wbit = [pin_set(0, SET), pin_set(1, EQ_C), *hi]          # rise, then SWDIO changes 1 clock later
+    else:
+        wbit = [pin_set(1, EQ_C), pin_set(0, SET), *hi]          # SWDIO while SWCLK is low, then the rise
+    prog = [
+        pin_set(0, SET, direction=True),     # 0: drive SWCLK (low)
+        pull(1),                             # 1 IDLE: next word
+        shift(1),                            # C = kind (1 = read)
+        bra(rd, CARRY),
+        pin_set(1, SET, direction=True),     # 4: drive SWDIO
+        shift(1),                            # 5 W: C = next bit
+        bra(idle, ZERO, 1),                  # the marker came out: done
+        *wbit,
+        pin_set(0, CLR),
+        bra(w),
+        pin_set(1, SET if no_release else CLR, direction=True),  # READ: release SWDIO
+        shift(1),                            # R
+        bra(done, ZERO, 1),
+        shift(3, bit_in=IN_PIN, pin=1),      # sample SWDIO just before the rise
+        pin_set(0, SET),
+        *hi,
+        pin_set(0, CLR),
+        bra(r),
+        push(3),                             # DONE: RX word, the bits in r3's top n
+        bra(idle),
+    ]
+    assert len(prog) == 20 + 2 * k and prog[done] == push(3) and prog[r] == shift(1)
+    return prog
+
+
+def swd2_write_words(bits):
+    out = []
+    for i in range(0, len(bits), SWD2_MAX):
+        chunk = bits[i:i + SWD2_MAX]
+        out.append(sum(b << (1 + j) for j, b in enumerate(chunk)) | (1 << (len(chunk) + 1)))
+    return out
+
+
+def swd2_read_word(n):
+    assert 1 <= n <= SWD2_MAX
+    return 1 | (1 << (n + 1))
+
+
+def swd2_request_bits(apndp, rnw, addr):
+    a2, a3 = (addr >> 2) & 1, (addr >> 3) & 1
+    return [1, apndp, rnw, a2, a3, apndp ^ rnw ^ a2 ^ a3, 0, 1]
+
+
+SWD2_LINE_RESET = [1] * 52 + [0] * 2
+
+
+class Swd2Probe:
+    """Host side of the bit engine: every SWD decision is here. Per transaction: request (write 8), turnaround and
+    ACK (read 4: the turnaround bit and 3 ACK bits); then for a read answered OK, 32 data bits, parity and the
+    turnaround (read 14, 14, 6); for anything else a turnaround (read 1), and for a write answered OK the 33 data
+    bits (write 14, 14, 5). Counts the SWCLK rises each step should take (46 per OK transfer, 13 otherwise)."""
+
+    def __init__(self, dut, host, served):
+        self.dut, self.host, self.served = dut, host, served
+        self.rises = 0
+
+    async def _rx(self):
+        for _ in range(400):
+            if self.served.done():
+                raise AssertionError(self.served.result() or "target stopped")
+            if (await status(self.host)) & 0x20:
+                return (await read_words(self.host, 1))[0]
+            await ClockCycles(self.dut.clk, 100)
+        raise AssertionError("timeout waiting for an RX word")
+
+    async def write(self, bits):
+        await self.host.transfer(pa.write_fifo(*swd2_write_words(bits)))
+        self.rises += len(bits)
+
+    async def read(self, n):
+        await self.host.transfer(pa.write_fifo(swd2_read_word(n)))
+        self.rises += n
+        w = await self._rx()
+        return [(w >> (16 - n + i)) & 1 for i in range(n)]
+
+    async def xfer(self, apndp, rnw, addr, data=0):
+        """One transaction; returns (ack, data or None, parity bit or None)."""
+        await self.write(swd2_request_bits(apndp, rnw, addr))
+        bits = await self.read(4)                      # turnaround, ACK bits 0-2
+        ack = bits[1] | (bits[2] << 1) | (bits[3] << 2)
+        if ack == SWD_OK and rnw:
+            b = await self.read(14) + await self.read(14) + await self.read(6)   # 32 data, parity, turnaround
+            return ack, sum(v << i for i, v in enumerate(b[:32])), b[32]
+        await self.read(1)                             # turnaround
+        if ack == SWD_OK:
+            await self.write([(data >> i) & 1 for i in range(32)] + [swd_parity(data)])
+        return ack, None, None
+
+    async def retry(self, apndp, rnw, addr, data=0, tries=8):
+        for waits in range(tries):
+            ack, value, par = await self.xfer(apndp, rnw, addr, data)
+            if ack != SWD_WAIT:
+                return ack, value, par, waits
+        return SWD_WAIT, None, None, tries
+
+
+async def swd2_setup(dut, program, hold=1):
+    host = await reset(dut)
+    line = SwdLine(dut.clk, design_oe=lambda: (int(dut.uio_oe.value) >> 1) & 1,
+                   design_out=lambda: (int(dut.uio_out.value) >> 1) & 1, observers=[in_bit(dut, "uio_in", 1)])
+    tgt = SwdTarget(dut.clk, out_bit(dut, "uio_out", 0), line, hold=hold)
+    cocotb.start_soon(line.run())
+    await load(host, program)
+
+    async def guarded():  # an exception left in a cocotb task would fail the test before we could look at it
+        try:
+            await tgt.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    counter = {"rises": 0}
+
+    async def count():
+        prev = 0
+        while True:
+            await FallingEdge(dut.clk)
+            c = int(dut.uio_out.value) & 1
+            counter["rises"] += c and not prev
+            prev = c
+
+    served = cocotb.start_soon(guarded())
+    cocotb.start_soon(count())
+    await start(host)
+    return Swd2Probe(dut, host, served), tgt, line, counter
+
+
+async def swd2_session(dut, high):
+    """D1's script (R047), with the host deciding after every ACK; returns (probe, target, counter, results)."""
+    probe, tgt, line, counter = await swd2_setup(dut, swd2_program(high))
+    r = {}
+    r["no_reply"] = await probe.xfer(0, 1, 0x0)        # before any line reset the target does not answer
+    await probe.write(SWD2_LINE_RESET)
+    r["dpidr"] = await probe.xfer(0, 1, 0x0)
+    r["ctrl_w"] = await probe.xfer(0, 0, 0x4, 0x50000000)
+    r["ctrl_r"] = await probe.xfer(0, 1, 0x4)
+    r["select"] = await probe.xfer(0, 0, 0x8, 0x10)
+    tgt.acks = [SWD_WAIT, SWD_WAIT]
+    r["ap_w"] = await probe.retry(1, 0, 0x4, 0xDEADBEEF)
+    r["ap_r"] = await probe.xfer(1, 1, 0x4)
+    r["rdbuff"] = await probe.xfer(0, 1, 0xC)
+    tgt.acks = [SWD_FAULT]
+    r["fault1"] = await probe.xfer(1, 1, 0x4)
+    r["fault2"] = await probe.xfer(1, 1, 0x4)
+    r["ctrl_sticky"] = await probe.xfer(0, 1, 0x4)
+    r["abort"] = await probe.xfer(0, 0, 0x0, 0x4)
+    r["ap_r2"] = await probe.xfer(1, 1, 0x4)
+    r["rdbuff2"] = await probe.xfer(0, 1, 0xC)
+    await probe.write([0] * 8)
+    for _ in range(100):
+        if (await status(probe.host)) & 0x02 and counter["rises"] >= probe.rises:
+            break
+        await ClockCycles(dut.clk, 100)
+    await ClockCycles(dut.clk, 200)
+    if probe.served.done():
+        raise AssertionError(probe.served.result() or "target stopped")
+    tgt.stop()
+    line.stop()
+    return probe, tgt, counter, r
+
+
+def swd2_check(probe, tgt, counter, r):
+    ok = lambda v: (SWD_OK, v, swd_parity(v))
+    assert r["no_reply"] == (0b111, None, None), r["no_reply"]
+    assert r["dpidr"] == ok(0x2BA01477), r["dpidr"]
+    assert r["ctrl_w"] == (SWD_OK, None, None) and r["select"] == (SWD_OK, None, None)
+    assert r["ctrl_r"] == ok(0xF0000000), r["ctrl_r"]
+    assert r["ap_w"] == (SWD_OK, None, None, 2), r["ap_w"]
+    assert r["ap_r"] == ok(0), r["ap_r"]
+    assert r["rdbuff"] == ok(0xDEADBEEF), r["rdbuff"]
+    assert r["fault1"] == (SWD_FAULT, None, None) and r["fault2"] == (SWD_FAULT, None, None)
+    assert r["ctrl_sticky"] == ok(0xF0000020), r["ctrl_sticky"]
+    assert r["abort"] == (SWD_OK, None, None)
+    assert r["ap_r2"] == ok(0xDEADBEEF) and r["rdbuff2"] == ok(0xDEADBEEF), (r["ap_r2"], r["rdbuff2"])
+    W, F = SWD_WAIT, SWD_FAULT
+    assert tgt.log == [
+        (1, 0, 0, 0x2BA01477, SWD_OK), (0, 0, 4, 0x50000000, SWD_OK), (1, 0, 4, 0xF0000000, SWD_OK),
+        (0, 0, 8, 0x10, SWD_OK), (0, 1, 4, None, W), (0, 1, 4, None, W), (0, 1, 4, 0xDEADBEEF, SWD_OK),
+        (1, 1, 4, 0, SWD_OK), (1, 0, 12, 0xDEADBEEF, SWD_OK), (1, 1, 4, None, F), (1, 1, 4, None, F),
+        (1, 0, 4, 0xF0000020, SWD_OK), (0, 0, 0, 0x4, SWD_OK), (1, 1, 4, 0xDEADBEEF, SWD_OK),
+        (1, 0, 12, 0xDEADBEEF, SWD_OK)], tgt.log
+    assert tgt.line_resets == 1, tgt.line_resets
+    assert counter["rises"] == probe.rises, f"SWCLK rose {counter['rises']} times, expected {probe.rises}"
+
+
+@cocotb.test()
+async def test_swd_heldout(dut):
+    """Held-out protocol SWD host from a program alone (SWCLK high 4 clocks, low 5: 9 clocks per cycle), with D1's
+    script and checks (R047): no answer before a line reset (ACK 0b111; this host then only turns the line around),
+    line reset, DPIDR, CTRL/STAT power-up write and read-back, SELECT, an AP write answered WAIT twice and retried,
+    a posted AP read and RDBUFF, a sticky FAULT cleared by ABORT, read parity, the target's log, and SWCLK rises equal
+    to the hand count (46 per OK transfer, 13 otherwise, 1 per line-reset or idle bit)."""
+    swd2_check(*(await swd2_session(dut, 4)))
+
+
+@cocotb.test()
+async def test_swd_heldout_fast_and_negative(dut):
+    """The same script with SWCLK high for 1 clock (6 clocks per cycle, 10 MHz, the fastest: 20 instructions, no
+    DELAY). Checks seen to fail (L7): a program that keeps driving SWDIO when it should read is caught as contention,
+    and one that changes SWDIO one clock after SWCLK rises by the hold check."""
+    swd2_check(*(await swd2_session(dut, 1)))
+    for kw, reason in ((dict(no_release=True), "contention"), (dict(hold_bug=True), "hold")):
+        probe, tgt, line, counter = await swd2_setup(dut, swd2_program(4, **kw))
+        try:
+            await probe.write(SWD2_LINE_RESET)
+            await probe.xfer(0, 1, 0x0)
+            err = None
+        except AssertionError as e:
+            err = str(e)
+        tgt.stop()
+        line.stop()
+        assert err and reason in err, f"expected '{reason}', got {err}"

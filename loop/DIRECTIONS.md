@@ -189,6 +189,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   Plan for the 6 steps left: R049 SWD on D2 (paper count first; if it overflows 32 words, record by how much and what
   would fit, L18), R050 JTAG on D1, R051 JTAG on D2, R052-R053 DMX512 on both once the R054 review adds the model,
   1 spare. Explore ends 2026-12-31; B2 ends then whatever is left.
+- **Progress:** step 8 (R049): SWD host on D2 passes on the frozen ISA (held-out D2 5 -> 6) as a 20-word bit engine
+  with the host deciding after every ACK; D1's split did not fit on paper (about 33-36 words).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

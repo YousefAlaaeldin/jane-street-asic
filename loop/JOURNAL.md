@@ -17,6 +17,40 @@ Template:
 
 ---
 
+## R049 · 2026-12-17 04:40 · WORK · B2 held-out breadth campaign (step 8 of 13, SWD host on D2)
+**Hypothesis:** If D2 uses D1's split (R047: the chip clocks in an OK read's data phase itself), the program overflows
+32 words, because PULL and PUSH move 16 bits and every SWCLK edge is its own instruction; the structural fix (L18,
+L22) is a generic bit engine with every SWD decision on the host, which should fit in about 20 words at the cost of
+host round trips.
+**Did:** Paper count of D1's split on D2: about 33-36 words (ACK test 3, read-flag test 2, three re-armed 16-bit read
+loops with pushes, turnaround and tail on top of a 19-word core), so not written. `explore/pru/test/test.py`:
+`swd2_program(high)` (20 words; 22 with a DELAY in each loop), word helpers (`swd2_write_words`, `swd2_read_word`: a
+marker bit above the data ends each loop, shift right until 0, no counter), `Swd2Probe` (the host does request,
+turnaround and ACK, then data or a turnaround, with a hand count of SWCLK rises), `swd2_setup`, `swd2_session`,
+`swd2_check` (D1's script and checks, except that ACK 0b111 now gets only a turnaround), `test_swd_heldout`
+(SWCLK high 4 clocks), `test_swd_heldout_fast_and_negative` (high 1 clock; mutants no_release and hold_bug), and a
+local `status` helper. Model first (L21) with a scratchpad co-simulation of `pruasm.Core` against
+`SwdTarget._protocol()`. README, FUNDAMENTALS, DIRECTIONS, STATUS. No RTL change.
+**Measured:** model: passes with SWCLK high 1, 2, 4 and 7 clocks, low 5, rises = hand count (633); both mutants
+caught. RTL: first run failed both tests with "timeout waiting for an RX word". A temporary RTL-vs-model trace test
+(removed) showed RTL = model and the ACK word pushed, so the fault was my RTL probe: a list comprehension awaited one
+RX word per bit; the model script had its own probe written correctly. Fixed, then both pass; explore/pru 29/29 ->
+31/31. `git diff 11653de -- explore/pru/src`: 0 lines. Fastest SWCLK 6 clocks per cycle, the same as D1.
+**Result:** worked, with a cost: D2's held-out count 5 -> 6, but its SWD host is a bit engine, and the host makes
+every protocol decision, with 4-5 SPI round trips per transaction against D1's 1-2. D1 under this same split would be
+about 13 words on paper (not run), so L17's ratio holds (about 1.5x) and the 20 vs 29 is a split difference, not an
+ISA one (L22). Whether a bit-engine pass should weigh less than an autonomous one is a judging question for Yousef's
+Converge choice; it is noted in the STATUS table.
+**Lesson:** candidate C20: when a model check re-implements the host driver, it does not cover the RTL test's driver;
+share one host driver between model and RTL runs, or check the driver against the model trace first (R049 lost one
+RTL run to a driver bug the model could not see). Evidence for L22: R049 (overflow fixed by moving decisions to the
+host, at the cost of round trips).
+**Inbox:** none open (checked at the start of this step).
+**Next:** R050: JTAG host on D1's frozen ISA against `JtagTarget` (paper count first; TCK and TMS on side-set, TDI by
+OUT, TDO by IN; note the split).
+
+---
+
 ## R048 · 2026-12-17 04:31 · REVIEW · B2 held-out breadth campaign (after step 7)
 **Hypothesis:** If the review folds R043-R047 into the shared knowledge (real timing, the host/engine split, the CI
 lesson) and adds the held-out model that tests the most new primitives, the remaining B2 steps measure something new

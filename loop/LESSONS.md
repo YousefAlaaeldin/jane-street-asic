@@ -159,6 +159,9 @@ timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild
 - **C16 (R043).** The host port, not the engine, limits sustained transmit rates: one 32-bit word per 256 clocks at
   best (SCK <= clk/8), so a program's word format sets its sustained rate (8 bit times per word with one byte per
   word, 16 with host-encoded Manchester); pack words densely. Arithmetic only, not measured.
+- **C20 (R049).** A model check that re-implements the host driver does not cover the RTL test's driver: share one
+  host driver between the model and RTL runs, or compare the driver's first exchange against the model trace before
+  the full RTL run. R049 lost one RTL run to a driver bug (one RX word awaited per bit) the model could not see.
 - Earlier candidates: none open. (R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16
   stays a candidate until a sustained-rate run measures it. R042 promoted C14 -> L21. R036 merged C11 into L15 and C12 into L18, promoted C13 -> L20. R030 promoted C10 -> L19 and added R027/R028 to L17. R026 promoted C9 -> L18. R024 added L17 from the D1/D2 comparison. R018 promoted C6 -> L14, C7 -> L15, C8 -> L16 and rewrote L4. R012 merged C1 into L4, C2 + the sharing
   half of C4 into L10, C3 -> L11, the side-set half of C4 -> L12, C5 -> L13. R006 promoted C1 -> L6, C2 -> L9, C3 -> L5,
