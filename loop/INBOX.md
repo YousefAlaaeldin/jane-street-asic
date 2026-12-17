@@ -9,7 +9,27 @@ directly from your PC).
 
 ## Open
 
-(none)
+- 2026-12-18, answering "Needs you: the Converge choice": **D1 (`explore/pio`, the PIO-style engine) is the
+  Converge design.** The decision is made, so from now on:
+  - Stop limiting work to steps that pay off either way. Spend the rest of Explore on D1 only: whatever makes D1
+    stronger as the entry, or makes promoting it to `src/` on 2027-01-01 smooth. Keep its frozen-ISA held-out rule as
+    it is.
+  - D2 (`explore/pru`) is parked. Keep it in the repo, keep its tests passing, and use it as reference and in the
+    write-up's comparison, but start no new D2 work. That includes V1: do V1 on D1 only.
+  - The phase dates in GUARDRAILS stay as they are; Converge still starts 2027-01-01.
+  - **Program memory: D1 gets 64 words** (decided the same day; the extra ~3.3k cells are accepted). Do it as one
+    deliberate step, before any other D1 work that depends on it:
+    1. Grow D1's program memory to 64 words, and make every field that holds a program address (jump targets, wrap
+       or loop addresses, the PC) reach all 64. If the 24-bit encoding has no spare bit for that, pick the cleanest
+       change, and document it in D1's ISA notes and in the journal.
+    2. Every existing test and every held-out program must pass unchanged on the new RTL (they all fit in 32).
+    3. This is a new ISA freeze: record its commit the way the first freeze was recorded. The held-out passes so
+       far keep counting (they re-pass on the new freeze); from then on, held-out credit needs zero RTL change since
+       the new freeze.
+    4. Push, then run one `gds_explore` build of explore/pio and record real area and slack. If setup or hold slack
+       goes negative, stop and tell me instead of trimming the memory.
+    After that, programs that needed more than 32 words are in scope for D1, starting with the full CAN receiver
+    (destuff, resync and ACK together).
 
 ## Addressed
 
