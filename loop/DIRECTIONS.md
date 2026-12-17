@@ -280,6 +280,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   program pulsing a pin per word pulled): 256 clocks per word in one WRITE_FIFO frame, 332 one word per frame, 408
   with a status poll per word; identical on both (one port). A first attempt that streamed Manchester with no flow
   control failed at every rate (first word late, then FIFO over- or underrun): written down, not kept.
+- **Progress:** step 6 (R064, the last): open-drain discipline on both designs. The tests' `design_puller` now fails
+  a test whenever an open-drain pin (I2C, 1-Wire, PS/2) is driven high; a new test sees it fail on a program that
+  does. B3's budget is used up: the next step is a review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

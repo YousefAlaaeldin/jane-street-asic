@@ -71,3 +71,5 @@ R062,2026-12-17,78d352e,B3,explore/pio,63,63,5,8,9173,1437,,,,,,"SPI slave: MISO
 R062,2026-12-17,78d352e,B3,explore/pru,42,42,4,8,7120,,,,,,,SPI slave: MISO undriven until first CS_N low (reorder); git diff 11653de empty
 R063,2026-12-17,39fa5c8,B3,explore/pio,64,64,5,8,9173,1437,,,,,,"host-port word rate on pins: 256 clk/word one frame, 332 per frame, 408 polled (C16 measured); git diff e1c89ef empty"
 R063,2026-12-17,39fa5c8,B3,explore/pru,43,43,4,8,7120,,,,,,,"host-port word rate: same as D1 (256/332/408, one port); git diff 11653de empty"
+R064,2026-12-17,11573a9,B3,explore/pio,65,65,5,8,9173,1437,,,,,,open-drain discipline checked in every I2C/1-Wire/PS/2 test (none drives high); catch test; git diff e1c89ef empty
+R064,2026-12-17,11573a9,B3,explore/pru,44,44,4,8,7120,,,,,,,open-drain discipline checked in every 1-Wire/PS/2 test; catch test; git diff 11653de empty

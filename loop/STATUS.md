@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R063 on 2026-12-17. The loop rewrites this page every run.*
+*Updated by run R064 on 2026-12-17. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 32 days left |
-| Working on | **B3 margins and start-up campaign** (steps 1-5 of 6 done: R058 SWD/JTAG margins, R059 start-up levels, R061 SPI master margins, R062 SPI slave MISO, R063 host-port rate, both designs): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
+| Working on | **B3 margins and start-up campaign** (all 6 steps done: R058 SWD/JTAG margins, R059 start-up levels, R061 SPI master margins, R062 SPI slave MISO, R063 host-port rate, R064 open-drain discipline, both designs; a review closes it next): run every program that reads a target-driven pin with the target 1 clock slower (`out_delay`, added R057) and check every idle-high program from reset, on both frozen designs, fixing programs only. Chosen because it pays off whichever design you pick for Converge. **B2 is done** (R057): all 8 held-out models pass on both frozen designs. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (13f094a = R056): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512; SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 48/48 |
@@ -13,6 +13,7 @@
 | CI on `main` | green: every gds run R047-R056 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3) |
 
 ## Last runs
+- R064 (work, B3): open-drain discipline: every I2C, 1-Wire and PS/2 test on both designs now fails if a program drives an open-drain pin high (the bench's puller did not model it); none does; a new test sees the check fail. explore/pio 64 -> 65, explore/pru 43 -> 44.
 - R063 (work, B3): host-port sustained rate measured on the pins of both designs: 256 clocks per word streamed in one frame (C16's ceiling, exactly), 332 one word per frame, 408 with a status poll each. So bit times per word x clocks per bit must reach 256 for an endless stream. explore/pio 63 -> 64, explore/pru 42 -> 43.
 - R062 (work, B3): both SPI slave programs now leave MISO undriven from reset until first selected (reordered; same sizes and speeds; the new test fails on the old programs). Release between frames needs the host to mark each frame's last byte: written down as a limit (D1 about 15 / 20 words). explore/pio 62 -> 63, explore/pru 41 -> 42.
 - R061 (work, B3): SPI master margins with the bench slave's MISO late, all 4 modes on both designs. D1: margin half - 3 clocks (none at its quoted minimum half period 3; 1 at 4, 7.5 MHz SCK). D2: 3 clocks at its minimum 5 (6 MHz). With 1 clock of margin the D1/D2 gap in SCK rate narrows from 3 vs 5 to 4 vs 5. No program change; explore/pio 61 -> 62, explore/pru 40 -> 41.
@@ -26,7 +27,8 @@
 - R053 (work, B2 fix): D1's JTAG read TDO at the synchroniser minimum and failed a 1-clock-late target; now reads at the rise, 26 instructions.
 
 ## Next up
-1. R064 (B3, last): open-drain discipline (no program drives an I2C, 1-Wire or PS/2 pin high); then a review, since B3's budget is used up (delay options for the 1-Wire, PS/2 and I2C models; plan Converge).
+1. R065: review (B3's budget is used up): close B3, promote C16, move the open-drain check into the bench, delay options for the 1-Wire, PS/2 and I2C models,
+   and the plan for the last two weeks of Explore and the run-up to Converge.
 
 ## D1 vs D2 so far (for the Converge choice, which is yours)
 | | D1 pio (frozen `e1c89ef`) | D2 pru (frozen `11653de`) |

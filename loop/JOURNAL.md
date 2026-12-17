@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R064 · 2026-12-17 09:18 · WORK · B3 margins and start-up campaign (step 6 of 6, open-drain discipline)
+**Hypothesis:** The bench's `design_puller` treats a design pin as pulling low only when its driver is on with
+value 0 and says outright that driving it high "is not modelled". If the I2C, 1-Wire and PS/2 harnesses of both
+designs fail whenever an open-drain pin's driver is on with value 1, either a program shows a hidden high drive
+(contention with a device holding the line low) or the suites pass and the property becomes a checked one. Expected:
+they pass, because every one of those programs moves the line by its direction (side-set directions or PIN
+direction) with the value left at 0, and R059's survey saw no open-drain pin driven at start.
+**Did:** Both test files import the bench puller as `_bench_design_puller` and define `design_puller` with the same
+result plus an AssertionError when the driver is on with value 1, so every existing I2C (D1), 1-Wire and PS/2 (both)
+test runs with the check, with no change to the bench (a review-only area, rule 5). New test on both,
+`test_open_drain_check_catches_high_drive`: the R063 word-pulse program on an open-drain line, the check reports
+"driven high" (L7). READMEs, DIRECTIONS, STATUS.
+**Measured:** explore/pio 64/64 -> 65/65, explore/pru 43/43 -> 44/44: no program drives an open-drain pin high in any
+test; the catch test fails the line as expected. `git diff e1c89ef -- explore/pio/src`, `git diff 11653de --
+explore/pru/src`: empty.
+**Result:** worked as expected: a property that was assumed is now checked in every open-drain test. B3's 6 steps are
+used: R058 margins (SWD, JTAG), R059 start-up pulses fixed in 5 programs, R061 SPI master margins, R062 SPI slave MISO
+until selected, R063 host-port rate measured, R064 open-drain checked. No RTL change on either design.
+**Lesson:** none new. For the review: the bench's `design_puller` should carry this check itself (a benchmark
+change), so new designs get it without a test-file wrapper.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R065 review (B3's budget is used up): close B3; promote C16 (measured R063); move the open-drain check
+into the bench and add output-delay options to the 1-Wire, PS/2 and I2C models; plan the last two weeks of Explore
+and the run-up to Converge, which still waits on Yousef's D1/D2 choice.
+
+---
+
 ## R063 · 2026-12-17 09:08 · WORK · B3 margins and start-up campaign (step 5 of 6, host-port rate, C16)
 **Hypothesis:** C16 (R043) says, from arithmetic only, that the host port delivers at best one 32-bit word per 256
 clocks (SCK = clk/8, 32 bits x 8 clocks), so it, not the engine, bounds every sustained transmit rate. If a program
