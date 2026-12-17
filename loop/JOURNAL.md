@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R062 · 2026-12-17 08:59 · WORK · B3 margins and start-up campaign (step 4 of 6, SPI slave MISO)
+**Hypothesis:** R059's model survey showed both SPI slave programs driving MISO from the first clock whatever CS_N is.
+If the programs wait for CS_N before setting MISO's direction, MISO stays free until first selected with no size or
+speed cost; releasing it between frames as well needs the program to see CS_N rise while it follows SCK, which on
+paper does not fit cheaply on D1 (WAIT and JMP PIN see one pin each).
+**Did:** Paper count first. Full release (between frames too) needs the host to mark each frame's last byte: D1 CPHA 1
+11 -> about 15 words, CPHA 0 14 -> about 20 with the next byte's first bit 2 clocks later (minimum half period about
+9 instead of 7); not done, written as a limit. Done: reorder only. D1 CPHA 0: PULL, WAIT CS_N low, SET PINDIRS (the
+reply is queued before the frame anyway: CPHA 0 needs its first bit before the first edge), so the first bit is as
+early as before; D1 CPHA 1 and D2 both modes: WAIT CS_N low, then the direction. New test on both designs,
+`test_spi_slave_miso_released_until_selected` (CS_N high and a reply queued: MISO undriven for 2000 clocks in every
+mode, driven within 20 clocks of CS_N falling). Seen to fail: run against HEAD's programs it fails on both designs
+("mode 0: MISO driven while CS_N was high"); the old programs were restored from the working copy afterwards. READMEs
+(also a missing full stop from R059), DIRECTIONS, STATUS.
+**Measured:** explore/pio 62/62 -> 63/63, explore/pru 41/41 -> 42/42, `src/` 3/3; the existing minimum-half-period
+tests (D1 7 / 6, D2 10 / 6, each failing 1 clock below) still pass, so no speed was lost. Sizes unchanged (D1 14 / 11,
+D2 12). `git diff e1c89ef -- explore/pio/src`, `git diff 11653de -- explore/pru/src`: empty.
+**Result:** partial, as planned: free until first selected, at no cost; still driven between frames, which matters
+only with a second slave on the bus. The cost of full release is on paper only.
+**Lesson:** none new (L25's family: a pin's driver is part of the protocol from reset). Candidate for the review: a
+WAIT that sees one pin cannot also watch a frame boundary; protocols with an asynchronous end (CS_N rising, a bus
+reset) need either a host-supplied length or a two-pin condition.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R063 (B3): C16, the host port's sustained rate, measured once per design with the SPI master streaming
+bytes the host keeps queued (the protocol that should be host-bound first).
+
+---
+
 ## R061 · 2026-12-17 08:50 · WORK · B3 margins and start-up campaign (step 3 of 6, SPI master margins)
 **Hypothesis:** D1's SPI master reads MISO with IN on the sampling edge's instruction, the same placement as its SWD
 and JTAG reads (R058), so with the slave's MISO late its margin should be half - 3 clocks: none at the quoted minimum

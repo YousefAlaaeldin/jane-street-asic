@@ -270,7 +270,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   for designed protocols. B3 ends after R064 or on 2026-12-31; the R066 review plans the run-up to Converge.
 - **Progress:** step 3 (R061): SPI master margins, all 4 modes on both designs (`test_spi_master_margin`). D1: half -
   3 clocks (0 at the quoted minimum 3, 1 at 4); D2: 3 at its minimum 5. Margins matter for designed protocols too;
-  delay options for the 1-Wire, PS/2 and I2C slave models are benchmark changes, so they wait for the R066 review.
+  delay options for the 1-Wire, PS/2 and I2C slave models are benchmark changes, so they wait for the next review.
+- **Progress:** step 4 (R062): both SPI slave programs leave MISO undriven from reset until CS_N first falls
+  (reordering, same sizes and minimum half periods; a new test fails on the old programs). Releasing MISO between
+  frames is written down as a limit, not done: neither program watches CS_N while following SCK (D1's WAIT and JMP
+  PIN see one pin each), so it needs the host to mark each frame's last byte; on paper D1 CPHA 1 11 -> 15 words, CPHA
+  0 14 -> about 20 with the next byte's first bit 2 clocks later (minimum half period about 9 instead of 7).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

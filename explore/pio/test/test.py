@@ -1234,14 +1234,16 @@ def spi_slave_program(mode: int):
     1 pin). OUT and IN shift left: the host queues each reply byte as byte << 24 in the TX FIFO, one per byte it
     expects to receive; each received byte is one RX word, in [7:0]. The mode is only the WAIT levels and whether
     MISO moves before the leading edge (CPHA 0) or on it (CPHA 1). CS_N is waited for once; after that the program
-    follows SCK, so every frame must be a whole number of bytes (as with most SPI peripherals)."""
+    follows SCK, so every frame must be a whole number of bytes (as with most SPI peripherals). MISO stays undriven
+    from reset until CS_N first falls (R062: before, it was driven from the first clock, which a second slave on the
+    bus would fight); it is not released between frames (that needs the host to mark each frame's last byte)."""
     cpol, cpha = mode >> 1, mode & 1
     lead, trail = 1 - cpol, cpol
     if cpha == 0:
         return [
-            set_(PINDIRS, 1),          # 0: MISO driven
+            pull(),                    # 0: first reply byte (queued before the frame, as CPHA 0 needs it anyway)
             wait(0, 2),                # CS_N low
-            pull(),                    # 2: first reply byte
+            set_(PINDIRS, 1),          # 2: MISO driven only once selected (R062)
             set_(X, 7),
             out(PINS, 1),              # 4: MISO = next bit, before the leading edge
             wait(lead, 1),
@@ -1255,8 +1257,8 @@ def spi_slave_program(mode: int):
             jmp(5),
         ]
     return [
-        set_(PINDIRS, 1),              # 0
-        wait(0, 2),                    # CS_N low
+        wait(0, 2),                    # 0: CS_N low
+        set_(PINDIRS, 1),              # MISO driven only once selected (R062)
         pull(),                        # 2
         set_(X, 7),
         wait(lead, 1),                 # 4
@@ -2817,3 +2819,26 @@ async def test_spi_master_margin(dut):
         assert await spi_margin_ok(dut, mode, 4, 1), f"mode {mode}: half 4 failed with the slave 1 clock late"
         assert not await spi_margin_ok(dut, mode, 4, 2), f"mode {mode}: half 4 passed with the slave 2 clocks late"
         assert not await spi_margin_ok(dut, mode, 3, 1), f"mode {mode}: half 3 passed with the slave 1 clock late"
+
+
+# ---- R062 (B3): the SPI slave leaves MISO undriven until it is first selected ----
+
+@cocotb.test()
+async def test_spi_slave_miso_released_until_selected(dut):
+    """From reset, with CS_N high and a reply byte queued, no mode's slave program drives MISO for 2000 clocks; after
+    CS_N falls it does (and the frame then works: test_spi_slave_modes). Before R062 MISO was driven from clock 1."""
+    for mode in range(4):
+        host = await reset(dut)
+        in_bit(dut, "uio_in", 2)(1)   # CS_N high, SCK at CPOL
+        in_bit(dut, "uio_in", 1)(mode >> 1)
+        await load(host, spi_slave_program(mode), base=3, count=1, out_base=3, out_count=1, shift_right=False,
+                   in_base=0, in_right=False, fifo=[0xA5 << 24])
+        await start(host)
+        driven = 0
+        for _ in range(2000):
+            await FallingEdge(dut.clk)
+            driven |= (int(dut.uio_oe.value) >> 3) & 1
+        assert not driven, f"mode {mode}: MISO driven while CS_N was high"
+        in_bit(dut, "uio_in", 2)(0)
+        await ClockCycles(dut.clk, 20)
+        assert (int(dut.uio_oe.value) >> 3) & 1, f"mode {mode}: MISO not driven after CS_N fell"
