@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R051 · 2026-12-17 04:53 · WORK · B2 held-out breadth campaign (step 10 of 13, JTAG host on D2)
+**Hypothesis:** If the host walks the TAP and D2 only clocks (TMS, TDI) pairs and returns TDO, a JTAG host fits D2 in
+about 14 words, where walking the TAP on the chip (D1's split, R050) would need about 49; TDO can be read in TCK's
+high phase because the target changes it only after a fall.
+**Did:** `explore/pru/test/test.py`: `jtag2_program(high)` (14 words; 15 with a DELAY), pure host functions shared by
+the RTL test and the model check (C20): `jtag2_cycles` (the TMS/TDI cycles of a reset or a scan), `jtag2_words`
+(7 pairs per 16-bit word with an end marker), `jtag2_tdo`; `JTAG2_SCRIPT` (D1's script), `jtag2_check`,
+`jtag2_session`, `test_jtag_heldout` (TCK high 4 clocks) and `test_jtag_heldout_fast_and_negative` (high 2 clocks;
+mutant hold_bug). Model first in the scratchpad (`pruasm.Core` against `JtagTarget`'s TAP logic). README,
+FUNDAMENTALS, DIRECTIONS, STATUS. No RTL change.
+**Measured:** model: passes with TCK high 2, 3, 4, 8 clocks (low 7), 189 rises = hand count; mutant caught (hold).
+RTL: both new tests passed on the first run; explore/pru 31/31 -> 33/33. `git diff 11653de -- explore/pru/src`:
+0 lines. 14 words; fastest TCK 9 clocks per cycle (D1: 8); one host round trip per 7 TCK cycles (6 per 32-bit DR
+scan, against D1's 1).
+**Result:** worked. D2 held-out 6 -> 7; both designs now pass all 7 written held-out models with no RTL change, but on
+SWD and JTAG only because D2 hands the protocol logic to the host. Sharing the host encoding between the model check
+and the RTL test (C20) worked: the RTL passed at once, unlike R049.
+**Lesson:** evidence for C20 (shared host driver, RTL passed first time) and L22 (D2's two newest held-out passes
+are bit engines).
+**Inbox:** none open (checked at the start of this step).
+**Next:** spare step: measure L22's split on D1 too (D1 as the same SWD/JTAG bit engines, about 13 and 7 words on
+paper), so the D1/D2 comparison has both splits; or record the gds runs of R046-R051 when they finish.
+
+---
+
 ## R050 · 2026-12-17 04:50 · WORK · B2 held-out breadth campaign (step 9 of 13, JTAG host on D1)
 **Hypothesis:** If TCK and TMS are both side-set pins, D1 can walk the TAP itself (every TMS path is a side value in
 the instruction that also times the phase), so a JTAG host with one command word and one TDI word per scan fits in

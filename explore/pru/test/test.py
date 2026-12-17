@@ -25,6 +25,7 @@ from bench.protocols.spi import SpiSlave
 from bench.protocols.ws2812 import Ws2812Chain
 from bench.protocols.i2c import OpenDrainLine, design_puller
 from bench.protocols.onewire import OneWireSlave, make_rom, crc8
+from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -1652,3 +1653,159 @@ async def test_swd_heldout_fast_and_negative(dut):
         tgt.stop()
         line.stop()
         assert err and reason in err, f"expected '{reason}', got {err}"
+
+
+# ---- R051 (B2): held-out JTAG host (ISA frozen at 11653de; no RTL change) ----
+# Paper count first (L18): walking the TAP on the chip, as D1 does (R050, 27 words), is about 49 words here (every TMS
+# step is 3 one-clock instructions; 32-bit scans need two 16-bit words re-armed). So D2 runs a bit engine and the host
+# walks the TAP (L22): each TX word carries up to 7 TCK cycles as (TMS, TDI) pairs, each RX word their TDO bits.
+
+JTAG2_PAIRS = 7  # (TMS, TDI) pairs per 16-bit word, plus an end marker
+
+
+def jtag2_program(high: int = 2, hold_bug: bool = False):
+    """JTAG bit engine on pins 0 (TCK), 1 (TMS), 2 (TDI) and 3 (TDO). A TX word (bits [15:0]) holds k <= 7 cycles,
+    pair i in bits 2i (TMS) and 2i + 1 (TDI), and an end marker at bit 2k. Per cycle: TMS, then TDI, set while TCK is
+    low, TCK rises, TDO (stable since the last fall) is read in the high phase, TCK falls. One RX word per TX word:
+    the k TDO bits in r3's top k bits (the host takes r3 >> (16 - k)). TCK low 7 clocks, high `high` (>= 2: SET and
+    the TDO read; more adds a DELAY). 14 instructions (15 with the DELAY). Negative variant: hold_bug sets TDI after
+    the rise instead of before it."""
+    assert high >= 2
+    hi = [delay(high - 3)] if high >= 3 else []
+    k = len(hi)
+    idle, loop, done = 2, 3, 12 + k
+    if hold_bug:
+        body = [pin_set(1, EQ_C), shift(1), pin_set(0, SET), pin_set(2, EQ_C)]   # TDI changes 1 clock after the rise
+    else:
+        body = [pin_set(1, EQ_C), shift(1), pin_set(2, EQ_C), pin_set(0, SET)]
+    prog = [
+        ldi(7, 0b111),
+        pinw(7, W_DIRS),                     # 1: drive TCK, TMS, TDI
+        pull(1),                             # 2 IDLE
+        shift(1),                            # 3 L: C = TMS
+        bra(done, ZERO, 1),                  # the marker came out: word done
+        *body,                               # TMS, C = TDI, TDI, rise (5-8)
+        shift(3, bit_in=IN_PIN, pin=3),      # 9: TDO, in the high phase
+        *hi,
+        pin_set(0, CLR),                     # fall: the target changes TDO
+        bra(loop),
+        push(3),                             # DONE: TDO bits in r3's top k
+        bra(idle),
+    ]
+    assert len(prog) == 14 + k and prog[done] == push(3)
+    return prog
+
+
+def jtag2_cycles(op):
+    """The TCK cycles (tms, tdi, shifted) of one host operation from Run-Test/Idle back to Run-Test/Idle:
+    ("reset",) or ("ir" / "dr", value, n). `shifted` marks the cycles whose TDO bit belongs to the scan."""
+    if op[0] == "reset":
+        return [(1, 0, False)] * 5 + [(0, 0, False)]
+    kind, value, n = op
+    head = [(1, 0, False)] + ([(1, 0, False)] if kind == "ir" else []) + [(0, 0, False), (0, 0, False)]
+    bits = [(int(i == n - 1), (value >> i) & 1, True) for i in range(n)]
+    return head + bits + [(1, 0, False), (0, 0, False)]
+
+
+def jtag2_words(cycles):
+    out = []
+    for i in range(0, len(cycles), JTAG2_PAIRS):
+        chunk = cycles[i:i + JTAG2_PAIRS]
+        out.append(sum((tms << (2 * j)) | (tdi << (2 * j + 1)) for j, (tms, tdi, _) in enumerate(chunk))
+                   | (1 << (2 * len(chunk))))
+    return out
+
+
+def jtag2_tdo(cycles, rx_words):
+    """The scan's TDO value from the RX words (one per TX word) of `cycles`."""
+    bits = []
+    for i, w in zip(range(0, len(cycles), JTAG2_PAIRS), rx_words):
+        k = len(cycles[i:i + JTAG2_PAIRS])
+        bits += [(w >> (16 - k + j)) & 1 for j in range(k)]
+    return sum(b << i for i, b in enumerate(b for b, c in zip(bits, cycles) if c[2]))
+
+
+JTAG2_SCRIPT = [("reset",), ("dr", 0, 32), ("ir", USER_IR, 4), ("dr", 0xCAFEF00D, 32), ("dr", 0x12345678, 32),
+                ("ir", BYPASS_IR, 4), ("dr", 0b1011, 4), ("reset",), ("dr", 0, 32)]
+
+
+def jtag2_check(tgt, got, rises, expect):
+    assert got == [0x4BA00477, 0b0001, 0, 0xCAFEF00D, 0b0001, 0b0110, 0x4BA00477], [hex(g) for g in got]
+    assert tgt.log == [("dr", IDCODE_IR, 32, 0), ("ir", USER_IR), ("dr", USER_IR, 32, 0xCAFEF00D),
+                       ("dr", USER_IR, 32, 0x12345678), ("ir", BYPASS_IR), ("dr", BYPASS_IR, 4, 1), ("tlr",),
+                       ("dr", IDCODE_IR, 32, 0)], tgt.log
+    assert tgt.user == 0x12345678 and tgt.state == 1, (hex(tgt.user), tgt.state)  # 1 = Run-Test/Idle
+    assert rises == expect, f"TCK rose {rises} times, expected {expect}"
+
+
+async def jtag2_session(dut, program):
+    """D1's JTAG script (R050) with the host walking the TAP; returns (target, scan results, rises, expected)."""
+    host = await reset(dut)
+    tgt = JtagTarget(dut.clk, out_bit(dut, "uio_out", 0), out_bit(dut, "uio_out", 1), out_bit(dut, "uio_out", 2),
+                     in_bit(dut, "uio_in", 3), idcode=0x4BA00477)
+    await load(host, program)
+
+    async def guarded():  # an exception left in a cocotb task would fail the test before we could look at it
+        try:
+            await tgt.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+
+    counter = {"rises": 0}
+
+    async def count():
+        prev = 0
+        while True:
+            await FallingEdge(dut.clk)
+            c = int(dut.uio_out.value) & 1
+            counter["rises"] += c and not prev
+            prev = c
+
+    served = cocotb.start_soon(guarded())
+    cocotb.start_soon(count())
+    await start(host)
+    got, expect = [], 0
+    for op in JTAG2_SCRIPT:
+        cyc = jtag2_cycles(op)
+        expect += len(cyc)
+        rx = []
+        for w in jtag2_words(cyc):   # one word at a time: the 4-deep TX FIFO drops a word sent while full
+            await host.transfer(pa.write_fifo(w))
+            for _ in range(400):
+                if served.done():
+                    raise AssertionError(served.result() or "target stopped")
+                if (await status(host)) & 0x20:
+                    rx += await read_words(host, 1)
+                    break
+                await ClockCycles(dut.clk, 50)
+            else:
+                raise AssertionError("timeout waiting for a TDO word")
+        if op[0] != "reset":
+            got.append(jtag2_tdo(cyc, rx))
+    await ClockCycles(dut.clk, 100)
+    if served.done():
+        raise AssertionError(served.result() or "target stopped")
+    tgt.stop()
+    return tgt, got, counter["rises"], expect
+
+
+@cocotb.test()
+async def test_jtag_heldout(dut):
+    """Held-out protocol JTAG host from a program alone (TCK high 4 clocks, low 7), with D1's script and checks
+    (R050): reset, IDCODE, an IR scan (capture pattern 0b0001), USER written twice, BYPASS delaying TDI by one bit,
+    a second reset and IDCODE again; the TAP's log, final state and TCK rises equal to the hand count."""
+    jtag2_check(*(await jtag2_session(dut, jtag2_program(4))))
+
+
+@cocotb.test()
+async def test_jtag_heldout_fast_and_negative(dut):
+    """The same with TCK high 2 clocks (9 clocks per cycle, 6.7 MHz, the fastest: 14 instructions). Check seen to fail
+    (L7): a program that sets TDI one clock after TCK rises is caught by the TAP's hold check."""
+    jtag2_check(*(await jtag2_session(dut, jtag2_program(2))))
+    try:
+        await jtag2_session(dut, jtag2_program(2, hold_bug=True))
+        err = None
+    except AssertionError as e:
+        err = str(e)
+    assert err and "hold" in err, f"expected 'hold', got {err}"
