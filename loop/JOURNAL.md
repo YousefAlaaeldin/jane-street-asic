@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R093 · 2026-12-18 00:52 · REVIEW · B6 closed; B7 receive rate ceiling chosen
+**Hypothesis:** If this review closes B6 (its "done when" met at R092) and picks the next direction from
+FUNDAMENTALS' open questions, the last Explore days go to the receive question B6 left open (clock recovery at real
+bit rates), whose answer (assist or not) matters for the Converge design either way.
+**Why a review now:** B6's "done when" was met at R092; ending a direction and choosing the next is a review's job
+(PROTOCOL section 4).
+**Did:** Read R091-R092. CI: `test` and `docs` green through R091; gds runs for R088-R092 queued or running (none
+red). DIRECTIONS: **B6 done** (outcome: both designs resynchronise at 4.5 %, neither does all three jobs in 32
+words; what was not checked: SJW-limited resync, error frames, other bit rates); **B7** written before starting
+(hypothesis, steps, inherits, done when, budget 3, exit rule): B6's receivers at real rates down to their minimum
+clocks per bit, no bench change. FUNDAMENTALS (last reviewed R093): the open question on clock-recovering receivers
+names D2's result and B7. LESSONS: C26 stays a candidate (D2 did not test it independently). STATUS rewritten.
+No code, bench or test change.
+**Measured:** nothing new (a review with no code). B6 in numbers: D1 resync receiver 20 words, D2 30, both 4.5 %
+relative offset (R071's hard sync 0.5 %); explore/pio 85 -> 87, explore/pru 61 -> 63; two paper counts (R089, R092).
+**Result:** done. B7 starts at R094.
+**Lesson:** none new.
+**Inbox:** none open (checked at the start of this step).
+**Next:** R094 (B7): D1's resync receiver at CLKDIV 1, 60 down to 10 clocks per bit.
+
+---
+
 ## R092 · 2026-12-18 00:51 · WORK · B6 receive with clock recovery (step 4 of 5: D2 destuffing or ACK, paper count)
 **Hypothesis:** If destuffing and the ACK are counted on paper against R091's 30-word listing (L18), neither fits
 the 2 words left, so the step writes up how many words each needs instead of a failed build, closing B6's "done

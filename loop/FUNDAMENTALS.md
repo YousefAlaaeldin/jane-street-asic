@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R090 (2026-12-18).*
+*Last reviewed: R093 (2026-12-18).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -224,7 +224,9 @@ The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scor
   SPI slave on D1 **[evidence: R027-R029]**. A three-way data-dependent decision (SWD's OK / WAIT / FAULT, acted on
 within one bit time) fits D1's chip-handled program, not D2's 32 words **[evidence: R047, R049]**. A receiver that
 recovers the clock from data with bit stuffing fits D1 only by giving up a job (CAN, R088-R089: two of destuff,
-resync, ACK). Still untested: USB low speed (NRZI as well), and anything faster than 6 clocks per bit.
+resync, ACK; D2 R091-R092: resync in 30 words, destuffing or the ACK beside it only in 64 words). Still untested:
+USB low speed (NRZI as well), clock recovery at real rates (B6 ran at 480 clocks per bit; B7 from R094), and anything
+faster than 6 clocks per bit.
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
 - Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;

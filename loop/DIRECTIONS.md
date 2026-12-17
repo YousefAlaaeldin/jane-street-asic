@@ -463,7 +463,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   slave's data valid time).
 
 ## B6 receive with clock recovery: a CAN receiver that resynchronises and ACKs, on both frozen designs
-- **Status:** active from R088 (decided in the R087 review).
+- **Status:** done (R093 review: "done when" met at R092, 4 of 5 steps).
+- **Outcome (R093):** both designs resynchronise a CAN receiver in 32 words by moving destuffing to the host (D1 20
+  words, D2 30; both 4.5 % relative rate offset, near the 5 % ceiling of a mid-bit sample over a 10-bit edge gap;
+  CAN needs about 3.2 %, 2 df). Neither does destuffing, resync and the ACK at once: D1 lacks a third counter (plus
+  about 40-45 words), D2 lacks words (about 63). The hypothesis was half right: resync fit (better than the 1.5 %
+  guessed, at the cost of destuffing, not of the CRC check), the ACK did not. Unit correction made on the way (1.58 %
+  is per node). What was not checked: a real CAN node's SJW-limited resync (both programs re-centre fully on every
+  falling edge, which is fine for a receiver but is not how a CAN controller behaves), error frames, and bit rates
+  other than 125 kbit/s at 60 MHz (480 clocks per bit).
 - **Why now, and why this:** Explore ends 2026-12-31 and the Converge choice is Yousef's, so the loop works on what
   pays off for either design. FUNDAMENTALS' open questions name one class no program has done: a receiver that
   recovers the clock from data with bit stuffing. R071's D1 listen-only CAN receiver destuffs with hard sync only
@@ -549,6 +557,30 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   designs have a receiver measured for tolerance (D1 R088, D2 R091: both 4.5 %), and the ACK and destuffing beside
   resync written up with what would make them fit (D1: a third counter + 64 words; D2: 64 words). R093 is the review
   that closes B6.
+
+## B7 receive rate ceiling: how fast can a program recover a clock, on both frozen designs
+- **Status:** active from R094 (decided in the R093 review).
+- **Why now, and why this:** Explore ends 2026-12-31 (13 days). FUNDAMENTALS' open questions leave "anything faster
+  than 6 clocks per bit" and USB low speed untested, and B6 measured clock recovery only at 480 clocks per bit
+  (125 kbit/s). Whether program-based recovery reaches real rates (CAN's 1 Mbit/s is 60 clocks per bit at 60 MHz,
+  USB low speed's 1.5 Mbit/s is 40) decides whether the Converge design needs a clock-recovery assist (D4), which
+  matters whichever design is chosen. Cheap: B6's two programs take the bit time as a parameter, and `CanSender`
+  takes any `cpb`; no bench change.
+- **Hypothesis:** both resync receivers keep at least 3.2 % relative offset down to about 20 clocks per bit, because
+  the edge search's resolution (D1: 2 ticks; at CLKDIV 1, 2 clocks; D2: 2 clocks) and the 2-clock input synchroniser
+  stay small against the bit; below that, the unwatched part of each bit (D1 8 ticks, D2 10 clocks) and host
+  bandwidth (one RX word per 32 or 16 bits) bite. Expected limits: D1 about 12-16 clocks per bit, D2 about 16-20
+  (it needs a word read every 16 bits).
+- **Steps:** R094 D1: the R088 program at CLKDIV 1 and T in {60, 40, 30, 20, 16, 12, 10}, each at +-3.2 % on
+  R088's frames, the host reading as fast as its port allows; the smallest T that passes, and what fails below it
+  (timing or host bandwidth, told apart by the RX FIFO's full flag); R095 D2: the same; R096 review (a multiple of 6).
+- **Inherits:** B6's programs and tests (R088, R091), `CANRS_GAP10`, C26 (continuous poll), L26 (host bandwidth
+  arithmetic), L7, L21 (model first).
+- **Done when:** both designs have a measured minimum clocks per bit at 3.2 % with the failure mode named; or
+  2026-12-31.
+- **Budget:** 3 steps (R094, R095, plus R096's review).
+- **Exit / park rule:** if a design's program cannot be parameterised below 60 clocks per bit without a rewrite,
+  write down why and stop there for that design.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
