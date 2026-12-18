@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R099 · 2026-12-18 11:50 · WORK · V1 verification depth (step 2: D1's real 64-word build and GL subset)
+**Hypothesis:** If the gds_explore build of the 64-word D1 (`c09d6df`, gl_test) finished, it meets 60 MHz with
+setup slack a little below R046's +4.40 ns (bigger memory, longer fetch mux), about 15-16k cells, and the GL job
+runs only the 14-test subset from `explore/pio/test/Makefile` and passes, because the RTL equals the model clock for
+clock and the subset ran 14/14 at RTL.
+**Did:** Preflight: no lock, clean tree, up to date; INBOX empty. CI: `test`, `docs`, `gds` green for R098 and its
+follow-up (`src/` unchanged since R056, so main's gds numbers are R090's). Read gds_explore run 50164838288 with
+`loop/ci_metrics.py` and recorded it (SCORE.csv R099). DIRECTIONS: D1's real-build line for the 64-word RTL; V1
+revised to D1 only (Yousef's 2026-12-18 note parks D2, so its GL and random steps are dropped) and its progress.
+README measurement row, STATUS. No RTL, test or bench change.
+**Measured:** R046 (32 words, `e1c89ef`) -> R099 (64 words, `c09d6df`): P&R cells 10995 -> 15765, utilisation
+16.0 % -> 23.2 %, synthesised 8346 -> 11980, flip-flops 1436 -> 2206, setup slack +4.40 -> +3.63 ns, hold +0.056 ->
++0.112 ns, precheck 10/10, **GL 14/14** (first gate-level run of any explore design). Build took 2 h 14 min, queued
+behind main's gds runs. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked as predicted. Yousef's stop rule (negative slack) does not fire; the GL job honours the Makefile
+subset, so V1's exit rule does not fire either and no workflow input is needed.
+**Lesson:** none new (R097's Makefile choice confirmed: the GL job takes `COCOTB_TESTCASE` from the design's Makefile).
+**Inbox:** none open.
+**Next:** R100 (V1): D1's random-program differential test at RTL (random legal programs and pin stimulus, RTL
+against `pioasm.Engine` every clock).
+
+---
+
 ## R098 · 2026-12-18 01:31 · INBOX · D1 chosen; D1's program memory to 64 words (a new ISA freeze)
 **Hypothesis:** If D1's program-memory address grows from 5 to 6 bits (engine, host port, top) and JMP takes the
 extra target bit from operand bit 8 (unused so far), every existing program keeps its exact encoding and timing, so

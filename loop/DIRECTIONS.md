@@ -85,6 +85,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   10995 cells after place and route (8346 synthesised, 1436 flip-flops), 16.0 % of the 8x4 core, precheck 10/10.
   *Park rule settled: it does not fire.* No pipelining is needed, so the R012 guard (no step may raise local depth
   above 46) is lifted; any later D1 RTL change still needs a new real build before it is trusted at 60 MHz.
+- **Real build of the 64-word RTL (R099, gds_explore run 50164838288, commit `c09d6df` = the new freeze, gl_test):**
+  meets 60 MHz, setup slack +3.63 ns (worst corner; R046: +4.40), hold +0.112 ns, 15765 cells after place and route
+  (11980 synthesised, 2206 flip-flops), 23.2 % of the 8x4 core (R046: 16.0 %), precheck 10/10, **gate-level test
+  14/14** (the R097 subset, on the real netlist). Yousef's stop rule (negative slack) does not fire.
 - **Review R018 (budget used):**
   - *Continue rule:* met. Designed protocols from programs: UART TX (13 instructions, 9 with the divider), SPI master
     in modes 0-3 (11), I2C master with stretching, repeated START and NACK (23). Held-out protocols on the frozen ISA
@@ -628,6 +632,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   then one `gds_explore -f gl_test=true` build of explore/pio (rule 10b); R098 D1: random-program differential test
   at RTL; R099 D2: GL subset and its build; R100 D2: random differential test; R101 read the GL results (they take
   about an hour) and fix what they show; R102 review (a multiple of 6).
+  *Revised R099 (Yousef, 2026-12-18: D1 chosen, D2 parked, V1 on D1 only):* the D2 steps are dropped. R099 read D1's
+  GL build; R100-R101 D1's random-program differential test at RTL (generator, then a few thousand programs and
+  whatever it finds); R102 review. "Done when" now means D1 only.
 - **Inherits:** both models (`pioasm.Engine`, `pruasm.Core`) and `run_and_compare`, L21 (the model as the
   specification), L24-L25 (passing suites hide faults), GUARDRAILS 10b (2 builds per session, never with 2 running).
 - **Done when:** both designs have a GL subset that ran on a real netlist, and a random differential test in their
@@ -643,6 +650,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   `make GL_SUBSET=yes` at RTL: 14/14 in 7.8 s. The GL build is not triggered yet: Yousef's INBOX note (read at the
   end of this step) grows D1's program memory to 64 words next, so the build waits for that RTL and then serves both
   (one `gds_explore -f gl_test=true`).
+  R099 (step 2): the build at `c09d6df` (64 words) ran the subset on the real netlist: **GL 14/14**, the job took the
+  Makefile's `COCOTB_TESTCASE` (exit rule does not fire, no workflow input needed). Real numbers: 15765 cells,
+  23.2 %, setup +3.63 ns, hold +0.112 ns, precheck 10/10. Whole build 2 h 14 min (queued behind main's gds runs).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

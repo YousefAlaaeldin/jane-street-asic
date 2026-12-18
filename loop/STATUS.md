@@ -1,32 +1,30 @@
 # Status
 
-*Updated by run R098 on 2026-12-18. The loop rewrites this page every run.*
+*Updated by run R099 on 2026-12-18. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 31 days left |
-| Working on | **D1 is the Converge design (Yousef, 2026-12-18); D2 parked.** **R098:** D1's program memory is now 64 words (new ISA freeze `c09d6df`; every test and held-out program re-passes unchanged; local cells 9173 -> 12553). Next: its real build (gds_explore with the R097 GL subset), then V1 on D1 only, and the full CAN receiver on D1 (now in scope with 64 words). |
+| Working on | **D1 is the Converge design (Yousef, 2026-12-18); D2 parked.** D1 now has 64 words (freeze `c09d6df`). **R099:** its real build meets 60 MHz: 15765 cells, 23.2 % of the 8x4 core, setup +3.63 ns, hold +0.112 ns, precheck 10/10, **gate-level subset 14/14**. Next: V1's random-program differential test on D1, then the full CAN receiver on D1. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9c2ab6f = R087): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 88/88, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 89/89, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
 | Flexibility score | **D1: 11 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073, I2S controller R077); **D2: 11 = 9 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words; I2S R079, 25); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
-| CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); R088-R090 builds queued or running |
+| CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); every gds run through R098's follow-up green; gds_explore of D1 at `c09d6df` green with GL 14/14 (R099) |
 
 ## Last runs
+- R099 (work, V1): D1's 64-word build read: +3.63 ns setup, +0.112 ns hold, 15765 cells (23.2 %), precheck 10/10, GL 14/14 (the Makefile subset works on the real netlist). V1 now D1 only.
 - R098 (INBOX): D1 chosen (Yousef); program memory 32 -> 64 words (JMP target bit 5 in the spare operand bit 8, so old programs keep their encoding); explore/pio 89/89; new freeze; gds_explore build with the GL subset started.
 - R097 (work, V1): D1's gate-level subset (14 model-exact tests, set in `explore/pio/test/Makefile` only for GATES=yes; 14/14 at RTL in 8 s); its GL build waits for the 64-word RTL.
 - R096 (review): B7 closed with three caveats (USB = bit time only; D2's limit includes the bench host; D1's sustained host bound is arithmetic); L26 now covers receive; V1 verification depth chosen.
 - R095 (work, B7): D2's R091 receiver at real rates: 3.2 % and exact down to 30 clocks per bit; from 20 the RX FIFO fills (host-bound); timing alone (one short frame) about 20. explore/pru 64/64.
 - R094 (work, B7): D1's R088 receiver at CLKDIV 1: +-3.2 % down to 20 clocks per bit (CAN 1 Mbit/s = 60, USB LS = 40), lost at 16; exact rate down to 12; RX FIFO never full. explore/pio 88/88.
-- R093 (review): B6 closed (done when met, 4 of 5 steps); B7 receive rate ceiling chosen and written; FUNDAMENTALS' open question updated.
 
 ## Next up
-1. **Read the explore/pio build** started in R098 (gds_explore run 50164838288 at `c09d6df`; `python
-   loop/ci_metrics.py 50164838288`): real cells, utilisation, setup and hold slack of the 64-word D1, and the GL subset
-   (14 tests). Negative slack: stop and tell Yousef (his rule), do not trim the memory.
-2. **V1 on D1 only:** the random-program differential test (RTL against the model). Then the full CAN receiver on
-   D1 (destuff, resync and ACK; about 40-45 words, plus the third counter question: with 64 words, can a second
-   copy of code replace the counter?).
+1. **V1 on D1:** the random-program differential test at RTL (random legal programs and pin stimulus, RTL against
+   `pioasm.Engine` every clock), in D1's suite.
+2. **The full CAN receiver on D1** (destuff, resync and ACK; about 40-45 words, now in scope with 64), trying code
+   copies (L18) before asking about a third counter.
 
 ## Needs you
 - Nothing blocking. (Answered 2026-12-18: D1 is the Converge design; D2 parked; D1's program memory is 64 words, done in R098.)
