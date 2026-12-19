@@ -108,3 +108,4 @@ R095,2026-12-18,9aec211,B7,explore/pru,64,64,4,11,7120,,,,,,,R091 RX at real rat
 R098,2026-12-18,d6cd4ed,D1,explore/pio,89,89,5,11,12553,2207,,,,,,"64-word program memory (Yousef): AW 5->6, JMP target bit 5 in operand bit 8; every old test unchanged; new ISA freeze"
 R099,2026-12-18,c09d6df,V1,explore/pio,89,89,5,11,12553,2207,15765,23.248,3.631,pass,pass,"gds_explore 50164838288 (64-word RTL, new freeze): GL subset 14/14 on the real netlist; hold +0.112 ns; 11980 synth cells"
 R100,2026-12-19,c09d6df,V1,explore/pio,90,90,5,11,12553,2207,,,,,,"random-program differential test: 2000 programs (seed 1) 0 mismatches, coverage complete; 3 planted faults caught; git diff c09d6df empty"
+R101,2026-12-19,c09d6df,V1,explore/pio,92,92,5,11,12553,2207,,,,,,"random host-port frames (300 default; 3000 seed 1: 0 mismatches, coverage complete) + read-empty/PUSH race sweep; 3 of 4 planted faults caught, 1 equivalent; git diff c09d6df empty"

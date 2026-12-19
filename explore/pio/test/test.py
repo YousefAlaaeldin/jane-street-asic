@@ -4156,3 +4156,184 @@ async def test_random_programs_differential(dut):
 
 
 ALWAYS_ = pa.ALWAYS
+
+
+# ---- V1 (R101): random host-port frame sequences against a transaction-level model ----
+# The engine runs an echo program (each TX word goes, unchanged, into the RX FIFO), so the TX FIFO, the engine and
+# the RX FIFO form one queue of up to 9 words (4 + 1 held at a stalled PUSH + 4). Frames are random: TX writes
+# (also while full, and cut short mid-word), RX reads (also while empty, and cut short mid-word), register writes
+# (stop, restart, clock divider), program-memory writes while running, and unknown commands. Every frame's status
+# byte, every MISO byte and every RX word must equal the model's. PIO_HOST_FRAMES (default 300) and PIO_HOST_SEED
+# (default 101) choose the sequence.
+
+ECHO = [pull(), out(X, 16), in_(SRC_X, 16), out(X, 16), in_(SRC_X, 16), push(), jmp(0)]  # X is 16 bits
+
+
+class HostPortModel:
+    """TX FIFO -> echo engine (holds at most one word, at its stalled PUSH) -> RX FIFO, settled between host bytes:
+    the engine moves a word in well under 100 clocks and the host takes about 256 per word."""
+
+    def __init__(self):
+        self.tx, self.eng, self.rx, self.running = [], [], [], False
+
+    def settle(self):
+        while self.running:
+            if self.eng and len(self.rx) < 4:
+                self.rx.append(self.eng.pop())
+            elif not self.eng and self.tx:
+                self.eng.append(self.tx.pop(0))
+            else:
+                return
+
+    def status(self):
+        t, r = len(self.tx), len(self.rx)
+        return (int(self.running) << 7) | (int(r == 4) << 6) | (int(r > 0) << 5) | (t << 2) | (int(t == 0) << 1) | int(t == 4)
+
+    def write(self, word, cov):
+        if len(self.tx) < 4:
+            self.tx.append(word)
+        else:
+            cov.add("tx dropped while full")
+        self.settle()
+
+    def read(self, cov):
+        if not self.rx:
+            cov.add("rx read while empty")
+            return 0
+        w = self.rx.pop(0)
+        self.settle()
+        return w
+
+    def ctrl(self, run, cov):
+        if self.running and not run:
+            if self.eng:
+                cov.add("stop with a word at PUSH")
+            self.eng = []  # a restart begins at PC 0 with PULL: the word left in the ISR is lost
+        if run and not self.running:
+            cov.add("restart")
+        self.running = run
+        self.settle()
+
+
+def random_host_frame(rng, m):
+    """One random frame: (kind, MOSI bytes, extra) where extra describes what the model must do."""
+    k = rng.randrange(100)
+    if k < 30:  # TX words, sometimes cut short
+        n = rng.randrange(0, 7)
+        words = [rng.getrandbits(32) for _ in range(n)]
+        b = pa.write_fifo(*words)
+        cut = rng.randrange(1, 4) if rng.random() < 0.25 else 0
+        if cut:
+            b += [rng.randrange(256) for _ in range(cut)]
+        return "tx", b, words
+    if k < 60:  # RX words, sometimes cut short
+        nbytes = 4 * rng.randrange(0, 6) + (rng.randrange(1, 4) if rng.random() < 0.25 else 0)
+        return "rx", [0x04] + [rng.randrange(256) for _ in range(nbytes)], nbytes
+    if k < 72:  # registers: ctrl, clock divider and the rest (shiftcfg must stay 3 for the echo)
+        idx = 0 if rng.random() < 0.4 else rng.randrange(1, 12)
+        vals = []
+        for i in range(idx, idx + rng.randrange(1 if idx == 0 else 0, 10)):
+            vals.append({0: rng.choice([0, 1]), 3: 3, 7: rng.randrange(0, 7), 8: 0}.get(i, rng.randrange(256)))
+        return "reg", pa.write_reg(idx, *vals), (idx, vals)
+    if k < 84:  # program memory while running: random words at 7-63, or the echo program itself again
+        if rng.random() < 0.3:
+            b = pa.write_imem(ECHO, 0)
+        else:
+            a = rng.randrange(len(ECHO), 64)
+            n = rng.randrange(0, 64 - a + 1)
+            b = pa.write_imem([rng.getrandbits(24) for _ in range(n)], a)
+            b[1] |= rng.choice([0, 0x40, 0x80, 0xC0])  # the port keeps the low 6 address bits
+        if rng.random() < 0.25:
+            b += [rng.randrange(256) for _ in range(rng.randrange(1, 3))]  # a partial word is not written
+        return "imem", b, None
+    cmd = rng.choice([0x00, 0x05, 0x06, 0x7F, 0x80, 0xFF, rng.randrange(5, 256)])
+    return "junk", [cmd] + [rng.randrange(256) for _ in range(rng.randrange(0, 9))], None
+
+
+def word_bytes(w):
+    return [(w >> 24) & 0xFF, (w >> 16) & 0xFF, (w >> 8) & 0xFF, w & 0xFF]
+
+
+@cocotb.test()
+async def test_random_host_frames(dut):
+    """V1 (R101): random host-port frame sequences (TX writes while full, RX reads while empty, frames cut mid-word,
+    stop and restart, clock divider, program-memory writes while running, unknown commands); every status byte, MISO
+    byte and RX word equals a transaction-level model of the port, the FIFOs and an echo program."""
+    n = int(os.environ.get("PIO_HOST_FRAMES", "300"))
+    seed = int(os.environ.get("PIO_HOST_SEED", "101"))
+    rng = random.Random(seed)
+    host = await reset(dut)
+    m, cov = HostPortModel(), set()
+    await load(host, ECHO)
+    await start(host)
+    m.ctrl(True, cov)
+    cov.discard("restart")
+    for f in range(n):
+        kind, mosi, extra = random_host_frame(rng, m)
+        host.half = rng.randrange(4, 7)  # host SCK at clk/8 to clk/12
+        st = m.status()
+        cov.add(("status", st & 0x41, st & 0x03))
+        exp = [st] + [0] * (len(mosi) - 1)
+        if kind == "tx":
+            for w in extra:
+                m.write(w, cov)
+            if (len(mosi) - 1) % 4:
+                cov.add("tx word cut short")
+        elif kind == "rx":
+            nbytes = extra
+            for i in range(0, nbytes, 4):
+                exp[1 + i:1 + min(i + 4, nbytes)] = word_bytes(m.read(cov))[:min(4, nbytes - i)]
+            if nbytes % 4:
+                cov.add("rx word cut short")
+        elif kind == "reg":
+            idx, vals = extra
+            if idx == 0 and vals:
+                m.ctrl(bool(vals[0]), cov)
+            if m.running and vals:
+                cov.add("reg write while running")
+        elif kind == "imem":
+            if m.running and len(mosi) >= 5:
+                cov.add("imem write while running")
+        else:
+            cov.add("unknown command")
+        got = await host.transfer(mosi)
+        assert got == exp, (f"seed {seed} frame {f} ({kind}, {[hex(b) for b in mosi]}): MISO {[hex(b) for b in got]}"
+                            f" != model {[hex(b) for b in exp]}")
+        await ClockCycles(dut.clk, rng.randrange(100, 160))
+    # Drain: restart if stopped, then everything still queued must come out in order.
+    if not m.running:
+        await start(host)
+        m.ctrl(True, cov)
+    await ClockCycles(dut.clk, 200)
+    left = len(m.tx) + len(m.eng) + len(m.rx)
+    got = await read_words(host, left + 1)
+    exp = [m.read(cov) for _ in range(left + 1)]
+    assert got == exp, f"drain: RTL {[hex(w) for w in got]} model {[hex(w) for w in exp]}"
+    need = {"tx dropped while full", "rx read while empty", "tx word cut short", "rx word cut short",
+            "stop with a word at PUSH", "restart", "reg write while running", "imem write while running",
+            "unknown command", ("status", 0x41, 0x01)}
+    dut._log.info(f"{n} random host frames (seed {seed}): all matched; coverage missing: {need - cov}")
+    assert need <= cov, f"coverage missing: {need - cov}"
+
+
+@cocotb.test()
+async def test_read_empty_push_race(dut):
+    """V1 (R101): a host read that found the RX FIFO empty returns 0 and pops nothing, even when the engine pushes a
+    word in the clocks between the load and the host's first SCK edge; the word comes out in the next read. The
+    engine's push time is swept across the read frame's first word one clock at a time."""
+    host = await reset(dut)
+    w = 0xFFFF0000  # IN of X = 0xFFFF after the countdown, shifted right into the ISR
+    seen = set()
+    for d in range(0, 160):
+        prog = [set_(X, d), jmp(1, X_DEC), in_(SRC_X, 16), push(), jmp(4)]
+        await load(host, prog)
+        while (await status(host)) & 0x20:  # empty the RX FIFO left by the previous run
+            await read_words(host, 1)
+        await start(host)
+        first = await read_words(host, 1)
+        await ClockCycles(dut.clk, 400)
+        second = await read_words(host, 1)
+        got = first + second
+        assert sorted(got) == [0, w], f"push after {d}: reads {[hex(v) for v in got]} (the word must come out once)"
+        seen.add(tuple(got))
+    assert seen == {(w, 0), (0, w)}, f"the sweep must cross the load point: {seen}"

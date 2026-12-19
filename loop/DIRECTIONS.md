@@ -658,6 +658,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   mismatches, coverage complete. Mutation check: three planted faults (stimulus one clock late, OUT to Y dropped,
   PUSH keeps ISR) each fail it. **Done when is met for D1** (a GL subset ran on the real netlist; a random
   differential test is in the suite).
+  R101 (step 4): `test_random_host_frames` (300 random host frames against a transaction-level model of the port,
+  FIFOs and an echo program; coverage gate) and `test_read_empty_push_race` (a PUSH swept clock by clock across a
+  read that found the RX FIFO empty). 3000 frames with seed 1: 0 mismatches, coverage complete (115 s). Mutation check: 4 planted host-port faults; the random
+  test caught 2 (TX push ignores full; status bit 0 wrong); one was equivalent (`bytecnt` reset at CS high: every
+  command byte resets it too); one, a pop of an empty RX FIFO, was hidden by the top level's guard except when a
+  PUSH lands between the host's load and its first SCK edge, a window the settled random timing never hits; the
+  race sweep was written for it and catches it (word lost at 74 clocks).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R101 · 2026-12-19 16:24 · WORK · V1 verification depth (step 4: D1's random host-port test)
+**Hypothesis:** If random host frame sequences (TX writes while full, RX reads while empty, frames cut mid-word,
+stop and restart, clock divider, program-memory writes while running, unknown commands, SCK at clk/8 to clk/12) run
+against a transaction-level model of the port, the FIFOs and an echo program, every status byte, MISO byte and RX
+word matches, because the directed tests cover each case once; a mismatch would be a real port fault.
+**Did:** Preflight: no lock, clean tree, up to date; INBOX empty; `gh` still logged out (STATUS "Needs you"), so CI
+was read through the public API with curl: `test` and `docs` green for R100 and its follow-up, gds in progress.
+`explore/pio/test/test.py`: `test_random_host_frames` (300 frames, seed 101; `PIO_HOST_FRAMES`, `PIO_HOST_SEED`)
+with `HostPortModel` (TX FIFO -> echo engine holding at most one word at its stalled PUSH -> RX FIFO, a queue of up
+to 9 words; settled between frames, 100-160 idle clocks; stop drops the word at PUSH, since a restart begins with
+PULL) and a coverage gate (drop while full, read while empty, both cut-short kinds, stop with a word at PUSH,
+restart, register and imem writes while running, unknown command, status with both FIFOs full). The echo uses two
+16-bit OUT/IN halves, since X is 16 bits. Mutation check in throwaway copies (`/tmp`): TX push ignores full -> fails
+at frame 20; status bit 0 = level bit 1 -> frame 5; `bytecnt` not reset at CS high -> passes, equivalent (every
+command byte resets it); RX pop asserted when empty -> passes, hidden by `rxf_pop = rx_pop_host & ~rxf_empty`
+except when a PUSH lands between the host's load of an empty word and its first SCK edge. Added
+`test_read_empty_push_race`: a PUSH swept one clock at a time over 160 start delays; the word must come out exactly
+once across two reads, and both orders must be seen (the sweep crosses the load point). It catches that mutant
+(word lost at a delay of 74). No RTL change. README, DIRECTIONS (V1 progress), STATUS.
+**Measured:** explore/pio 90/90 -> 92/92 (new tests 12 s and 10-16 s; whole suite 1126 s); 3000 frames with seed
+1: 0 mismatches, coverage complete (115 s); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: no port fault found, and 3 of the 4 planted faults are caught (the fourth is equivalent).
+**Lesson:** candidate: a random test with settled timing cannot see races; when a mutant survives behind a guard,
+look for the timing window where the guard does not cover it and sweep across it clock by clock.
+**Inbox:** none open.
+**Next:** R102 review (a multiple of 6): close V1 (done when met), then the full CAN receiver on D1.
+
+---
+
 ## R100 · 2026-12-18 11:48 (committed 2026-12-19 16:25) · WORK · V1 verification depth (step 3: D1's random-program differential test)
 **Hypothesis:** If random legal 64-word programs (every opcode, reserved ones included, random delays, side-set,
 pin windows, clock divider, TX FIFO words) run on the RTL with random input pins, the pins equal the model clock
