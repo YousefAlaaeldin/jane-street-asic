@@ -615,7 +615,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   bits per word). Both cover CAN at 1 Mbit/s (60) and USB low speed's bit time (40). **B7's "done when" is met.**
 
 ## V1 verification depth: gate-level subsets and random program checks on both frozen designs
-- **Status:** active from R097 (decided in the R096 review).
+- **Status:** done (R102 review: "done when" met for D1 at R100; R101 added the host port; 5 of 6 steps).
+- **Outcome (R102):** D1 now has three kinds of checking beyond its directed tests, each seen to fail: a gate-level
+  subset of 14 model-exact tests that passed on the real 64-word netlist (R099), a random-program differential test
+  (2000 programs, 0 mismatches, R100) and a random host-port test against a transaction-level model plus a
+  clock-by-clock race sweep (3000 frames, 0 mismatches, R101). No RTL fault was found; 6 of 7 planted faults were
+  caught and the seventh is equivalent. Hypothesis (1) held (GL subset in a Makefile, no workflow change); (2) held
+  in its "no mismatch" form. Not done: formal checking (no property or equivalence proof), D2 (parked by Yousef),
+  and a GL run of the random tests (too slow at gate level: one random program is about 16k clocks of loading).
 - **Why now, and why this:** Explore ends 2026-12-31 (13 days) and the Converge choice is Yousef's, so the loop works
   on what pays off for either design. Scoring item 4 (verification depth) names directed, random, formal and
   gate-level checking; both designs have only directed tests at RTL (each program run against the cycle-exact
@@ -665,6 +672,37 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   command byte resets it too); one, a pop of an empty RX FIFO, was hidden by the top level's guard except when a
   PUSH lands between the host's load and its first SCK edge, a window the settled random timing never hits; the
   race sweep was written for it and catches it (word lost at 74 clocks).
+
+## P1 full CAN receiver on D1 within the frozen ISA (destuff, resync and ACK together)
+- **Status:** active from R103 (decided in the R102 review).
+- **Why now, and why this:** Yousef put the full CAN receiver in scope once D1 had 64 words (2026-12-18). It is the
+  one protocol class no D1 program has done (FUNDAMENTALS, open questions: a receiver that recovers the clock from
+  data with bit stuffing gets two of destuff, resync and ACK, never three). Held-out credit needs zero RTL change
+  since `c09d6df`, so the first question is whether it fits the frozen ISA; the third counter R089 named is an RTL
+  change and is Yousef's call (STATUS "Questions for you"), to be asked only with a paper count showing no program
+  fits.
+- **Hypothesis:** with 64 words, code replaces the third counter. R089's ACK row (X = host-fed chunk length, Y =
+  run, PC = last bit: destuff, frame end and ACK; about 37 words) plus an unrolled edge search in place of a
+  timeout counter gives a full receiver in about 50-60 words: JMP tests only "pin = 1", so each poll is two words
+  (JMP PIN to the next poll; a fall-through JMP to the shared re-centre code), and 6-8 polls per bit (every 64-80
+  clocks at 125 kbit/s) cost about 12-16 words while keeping a relative rate offset of at least 3.2 % (2 df), since
+  the poll's granularity (at most 80 clocks, a sixth of a bit) eats less than half of the 240-clock half-bit margin
+  over a 10-bit edge gap.
+- **Steps:** R103 paper count (L18) of the whole program, word by word, against R071, R088 and R089's listings,
+  and the timing of every path; R104 the program on the `pioasm` model first (L21) with `CanSender` (destuff, frame
+  end, ACK judged by the sender); R105 RTL tests: exact frames, the rate sweep (+-3.2 %, +-4.5 %; a failing limit
+  kept as a test, L7), the ACK; R106 margins and start-up (L24, L25: from reset with no host data, a late host
+  answer); R107 spare; R108 review (a multiple of 6).
+- **Inherits:** R071 (listen-only destuffing receiver, 31 words), R088 (resync scheme, 20 words), R089 (the ACK row
+  and its host-fed chunks), `can.CanSender` (fractional `cpb`, reads the ACK slot), L18, L21, L24, L25, L27, L28,
+  C26 (watch the whole bit for an edge).
+- **Done when:** a receiver that destuffs, resynchronises and ACKs passes on RTL with a measured rate tolerance of
+  at least 3.2 %, with zero RTL change since `c09d6df` (a held-out-grade measurement, though CAN is listed as a
+  transmitter); or a paper count shows it cannot fit 64 words, written up with the third counter's cost as a
+  question for Yousef; or 2026-12-31.
+- **Budget:** 6 steps (R103-R107, plus R108's review).
+- **Exit / park rule:** if the R103 paper count is over 64 words after structural fixes (L18), or the R105 sweep is
+  under 3.2 % after one more step, stop, write up the gap and the assist, and put the RTL question to Yousef.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

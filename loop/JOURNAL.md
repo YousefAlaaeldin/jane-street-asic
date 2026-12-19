@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R102 · 2026-12-19 16:52 · REVIEW · V1 closed; P1 (full CAN receiver on D1, frozen ISA) chosen
+**Hypothesis:** If this review closes V1 on its evidence and picks the full CAN receiver on D1 with a paper count
+first, the remaining Explore days go to the one protocol class D1 has not done, without an RTL change unless a
+count shows none can fit, which then goes to Yousef.
+**Why a review now:** R102 is a multiple of 6, and V1's "done when" was met at R100.
+**Did:** Read R097-R101; INBOX empty (rechecked); CI read with curl (`gh` still logged out): R101's runs were queued,
+none red. DIRECTIONS: **V1 done** with its outcome (three kinds of checking beyond directed tests, each seen to
+fail; not done: formal, D2, random tests at gate level); **P1** written before starting (hypothesis: an unrolled
+edge search, two words per poll because JMP tests only pin = 1, stands in for R089's missing timeout counter, about
+50-60 of 64 words with at least 3.2 % tolerance; steps, inherits, done when, budget 6, exit rule that hands the RTL
+question to Yousef). LESSONS: R100's and R101's candidates merged into L7 (coverage gate; a mutant behind a guard
+needs a timing sweep); C25 and C26 stay candidates. FUNDAMENTALS (last reviewed R102): the verification evidence and
+P1's open question. STATUS. No code, bench or test change.
+**Measured:** nothing new (a review with no code). V1 in numbers: GL 14/14 on the real netlist; 2000 random programs
+and 3000 random host frames with 0 mismatches; 6 of 7 planted faults caught, 1 equivalent; explore/pio 88 -> 92.
+**Result:** done. P1 starts at R103.
+**Lesson:** L7 widened (R100, R101).
+**Inbox:** none open.
+**Next:** R103 (P1): the paper count of the full receiver, word by word, with every path's timing.
+
+---
+
 ## R101 · 2026-12-19 16:24 · WORK · V1 verification depth (step 4: D1's random host-port test)
 **Hypothesis:** If random host frame sequences (TX writes while full, RX reads while empty, frames cut mid-word,
 stop and restart, clock divider, program-memory writes while running, unknown commands, SCK at clk/8 to clk/12) run

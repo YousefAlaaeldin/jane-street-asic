@@ -38,8 +38,12 @@ Confidence: high.*
 **L7. A check is evidence only once it has been seen to fail.** Pair every model with a negative test for each wrong
 configuration (wrong edge, broken timing); make the feature under test larger than the stimulus' own slack (a 6-clock
 I2C stretch was invisible to a waveform that already waited 10); and when a new suite passes on the first run, narrow
-each limit in the model a little and check a test fails with the matching message. *Evidence: R001 (CPHA), R002
-(stretch 6 -> 20), R005 (3 limit mutations, 3 catches). Confidence: high.*
+each limit in the model a little and check a test fails with the matching message. A random test needs two more
+things: a coverage gate (programs that stall at once on PULL or WAIT pass trivially), and, for each planted fault
+it misses, a look at why: a fault hidden by a guard elsewhere may still show in a timing window the random test's
+settled timing never reaches, which a clock-by-clock sweep across that window does. *Evidence: R001 (CPHA), R002
+(stretch 6 -> 20), R005 (3 limit mutations, 3 catches), R100 (random programs: gate and 3 mutants), R101 (random
+host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep). Confidence: high.*
 
 **L8. On a shared open-drain line, phrase every check as something visible on the wire** (pulse widths, gaps), never
 as "the master did X": a model cannot tell who is pulling. The 1-Wire "master held the line during presence" check
@@ -222,7 +226,8 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   resynchronised (lost at +2 % on 7 frames back to back, while each frame alone passed). One continuous poll, storing
   a 1 on each timeout and polling on, cured it (+-4.5 %). Test resync with long idle gaps and many frames, not one
   frame. *Evidence: R088 (one case, found on the model). Confidence: low.*
-- (R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
+- (R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
+  sweep) merged into L7, two cases; C25 and C26 stay candidates, one case each. R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench
   targets have an output-delay option. R048 merged C15 and C19 into L22, promoted C17 -> L23, merged C18 into L11; C16

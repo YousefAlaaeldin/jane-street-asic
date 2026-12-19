@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R096 (2026-12-18).*
+*Last reviewed: R102 (2026-12-19).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -260,6 +260,14 @@ bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/
   (R079): yes, in 25 instructions; gap-free down to 22 clocks per bit clock batched (26 unbatched), about 2.2x D1,
   as the arithmetic said: a 16-bit PULL halves the host bandwidth per frame. So for streams the width of the
   host-to-engine word matters as much as the engine **[evidence: R079]**.
+- Verification depth (V1, R097-R101), on D1 only: gate-level, random and race checking now beside the directed
+  tests. A 14-test GL subset passed on the real 64-word netlist; 2000 random programs and 3000 random host frames
+  matched their models with no mismatch; 6 of 7 planted faults were caught (the seventh is equivalent). No RTL fault
+  was found, so the directed suite was not hiding one in the engine or the port; formal checking is still untried
+  **[evidence: R099, R100, R101]**.
+- Can D1 do a full CAN receiver (destuff, resync, ACK) with 64 words and no RTL change? R089 said it needs a third
+  counter; an unrolled edge search (two words per poll, since JMP tests only pin = 1) may stand in for the timeout
+  counter. **[belief, to test in P1 from R103]**
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.
