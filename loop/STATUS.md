@@ -27,6 +27,7 @@
    40-45 words), trying code copies (L18) before asking about a third counter.
 
 ## Needs you
+- **`gh` is logged out** (found 2026-12-19 after R100: `gh auth status` says the keyring token is invalid, HTTP 401). `git push` still works (its own credential helper), but reading CI and triggering gds_explore need `gh`. Please run `gh auth login -h github.com` in Git Bash.
 - Nothing blocking. (Answered 2026-12-18: D1 is the Converge design; D2 parked; D1's program memory is 64 words, done in R098.)
 
 ## Questions for you
