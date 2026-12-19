@@ -107,3 +107,4 @@ R094,2026-12-18,b5ba43d,B7,explore/pio,88,88,5,11,9173,1437,,,,,,"R088 RX at CLK
 R095,2026-12-18,9aec211,B7,explore/pru,64,64,4,11,7120,,,,,,,R091 RX at real rates: 3.2% and exact down to 30 clocks/bit; host-bound from 20 (RX FIFO full); timing alone ~20; git diff 11653de empty
 R098,2026-12-18,d6cd4ed,D1,explore/pio,89,89,5,11,12553,2207,,,,,,"64-word program memory (Yousef): AW 5->6, JMP target bit 5 in operand bit 8; every old test unchanged; new ISA freeze"
 R099,2026-12-18,c09d6df,V1,explore/pio,89,89,5,11,12553,2207,15765,23.248,3.631,pass,pass,"gds_explore 50164838288 (64-word RTL, new freeze): GL subset 14/14 on the real netlist; hold +0.112 ns; 11980 synth cells"
+R100,2026-12-19,c09d6df,V1,explore/pio,90,90,5,11,12553,2207,,,,,,"random-program differential test: 2000 programs (seed 1) 0 mismatches, coverage complete; 3 planted faults caught; git diff c09d6df empty"

@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R100 · 2026-12-18 11:48 (committed 2026-12-19 16:25) · WORK · V1 verification depth (step 3: D1's random-program differential test)
+**Hypothesis:** If random legal 64-word programs (every opcode, reserved ones included, random delays, side-set,
+pin windows, clock divider, TX FIFO words) run on the RTL with random input pins, the pins equal the model clock
+for clock and the RX FIFO holds what the model pushed, in a few thousand programs, because the directed suite
+already checks every instruction against the model; a mismatch would be a real fault the directed tests missed.
+**Did:** `explore/pio/test/test.py`: `test_random_programs_differential` (40 programs by default, seed 100;
+`PIO_RANDOM_PROGRAMS` and `PIO_RANDOM_SEED` choose others). Each program from a fresh reset; word 0 is a SET of every
+SET pin's direction so the first pin change aligns RTL and model; `uio_in` takes a random value held 1-24 clocks,
+and the model sees the value written at capture falling edge i 3 clocks later (R010's loopback latency). The RX FIFO
+is read after a stop; its first words must equal the model's pushes. `CoverEngine` tallies what ran, and the test
+fails unless the programs covered every opcode, every JMP condition taken and not taken (6 and 7 never taken), the
+PULL, PUSH and WAIT stalls, words 32-63 and the wrap from 63 to 0. Not in the GL subset (one program is about
+16k clocks of host-port loading). Mutation check in a throwaway copy (`/tmp`, not the repo): stimulus one clock late
+-> 21 of 40 programs differ; RTL OUT-to-Y dropped -> 3 of 40; RTL PUSH keeps the ISR -> 5 of 40; all three fail.
+No RTL change (`git diff c09d6df -- explore/pio/src` empty). README, DIRECTIONS (V1 progress), STATUS.
+**Measured:** explore/pio 89/89 -> 90/90 (the new test about 21 s); 2000 programs with seed 1: **0 mismatches**,
+coverage complete (1024 s of simulation); the GL subset 14/14 at RTL; `src/` 3/3. Session note: the PC slept for
+about 27 hours during this step (from 2026-12-18 about 12:00 to 2026-12-19 15:33), so it is committed late and this
+session ends with it, well past the 2-hour mark in wall time.
+**Result:** worked: no fault found in 2000 random programs, and the mutations show the test would see one.
+**Lesson:** candidate: a random differential test needs a coverage gate as well as a mutation check; without the
+gate, programs that stall at once on PULL or WAIT would pass trivially.
+**Inbox:** none open.
+**Next:** R101 (V1): a random test of the host port as well (random frame sequences: FIFO writes while full, reads
+while empty, imem writes while running), or close V1 at the R102 review and start the full CAN receiver on D1.
+
+---
+
 ## R099 · 2026-12-18 11:50 · WORK · V1 verification depth (step 2: D1's real 64-word build and GL subset)
 **Hypothesis:** If the gds_explore build of the 64-word D1 (`c09d6df`, gl_test) finished, it meets 60 MHz with
 setup slack a little below R046's +4.40 ns (bigger memory, longer fetch mux), about 15-16k cells, and the GL job

@@ -653,6 +653,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   R099 (step 2): the build at `c09d6df` (64 words) ran the subset on the real netlist: **GL 14/14**, the job took the
   Makefile's `COCOTB_TESTCASE` (exit rule does not fire, no workflow input needed). Real numbers: 15765 cells,
   23.2 %, setup +3.63 ns, hold +0.112 ns, precheck 10/10. Whole build 2 h 14 min (queued behind main's gds runs).
+  R100 (step 3): `test_random_programs_differential` in D1's suite (40 random 64-word programs, random config and
+  input pins, RTL against the model every clock, RX FIFO checked, coverage gate). 2000 programs (seed 1): 0
+  mismatches, coverage complete. Mutation check: three planted faults (stimulus one clock late, OUT to Y dropped,
+  PUSH keeps ISR) each fail it. **Done when is met for D1** (a GL subset ran on the real netlist; a random
+  differential test is in the suite).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

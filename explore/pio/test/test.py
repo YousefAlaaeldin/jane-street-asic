@@ -3995,3 +3995,164 @@ async def test_ps2_heldout_late_answer(dut):
     late = await ps2_corner_session(dut, answer_us=10_000)
     dut._log.info(f"PS/2 session: {prompt:.0f} us answered at once, {late:.0f} us with a 10 ms poll")
     assert 29_000 <= late - prompt <= 31_000, (prompt, late)
+
+
+# ---- R100 (V1): random-program differential test, RTL against the reference model ----
+# Random legal 64-word programs (every opcode, reserved ones included, random delays, side-set and pin windows,
+# clock divider, TX FIFO words) run on the RTL with random input pins; the pins must equal the model clock for clock
+# and the RX FIFO must hold the words the model pushed. A coverage tally over all programs checks that the random
+# programs reached what matters (every opcode run, every JMP condition taken and not taken, each stall, words
+# 32-63, the wrap from 63 to 0), so a passing run cannot be a run of programs that stall at once.
+# PIO_RANDOM_PROGRAMS (default 40) and PIO_RANDOM_SEED (default 100) choose the programs.
+
+import os
+import random
+
+
+class CoverEngine(pa.Engine):
+    """Reference model that tallies what each executed or stalled instruction did, into `cov` (a shared set)."""
+
+    def __init__(self, program, cov, **kw):
+        self.cov = cov
+        super().__init__(program, **kw)
+
+    def step(self):
+        t, pc, delay = self.t, self.pc, self.delay
+        super().step()
+        if t % self.div or delay:
+            return
+        w = self.imem[pc]
+        op, arg = w >> 20, w & 0x3FF
+        if self.pc == pc and self.delay == 0 and op in (pa.OP_PULL, pa.OP_PUSH, pa.OP_WAIT):
+            self.cov.add(("stall", op))
+            return
+        self.cov.add(("op", min(op, 7)))
+        if pc >= 32:
+            self.cov.add("high")
+        if pc == pa.DEPTH - 1 and self.pc == 0 and not (op == pa.OP_JMP):
+            self.cov.add("wrap")
+        if op == pa.OP_JMP:
+            target = ((arg >> 8) & 1) << 5 | (arg & 0x1F)
+            taken = self.pc == target and target != (pc + 1) % pa.DEPTH
+            fell = self.pc == (pc + 1) % pa.DEPTH and target != self.pc
+            if taken or fell:
+                self.cov.add(("jmp", (arg >> 5) & 7, taken))
+
+
+def random_program(rng):
+    """64 random words; word 0 drives every SET pin (so the first pin change aligns RTL and model)."""
+    def opt():
+        d = rng.choice([0] * 14 + [rng.randrange(1, 8) for _ in range(5)] + [rng.randrange(8, 40)])
+        return dict(delay=d, side=rng.randrange(4))
+
+    def word():
+        k = rng.randrange(100)
+        if k < 22:
+            return jmp(rng.randrange(pa.DEPTH), rng.randrange(8), **opt())
+        if k < 44:
+            return set_(rng.randrange(4), rng.randrange(256), **opt())
+        if k < 50:
+            return pull(**opt())
+        if k < 62:
+            return out(rng.randrange(8), rng.randrange(1, 33), **opt())
+        if k < 76:
+            return in_(rng.randrange(8), rng.randrange(1, 33), **opt())
+        if k < 84:
+            return push(**opt())
+        if k < 94:
+            return wait(rng.randrange(2), rng.randrange(8), **opt())
+        return nop(op=rng.randrange(7, 16), **opt())
+
+    return [set_(PINDIRS, 0xFF, side=3)] + [word() for _ in range(pa.DEPTH - 1)]
+
+
+def random_config(rng):
+    return dict(base=rng.randrange(8), count=rng.randrange(1, 9), out_base=rng.randrange(8),
+                out_count=rng.randrange(1, 9), shift_right=rng.random() < 0.5, in_base=rng.randrange(8),
+                in_right=rng.random() < 0.5, side_base=rng.randrange(8), side_count=rng.randrange(3),
+                side_dirs=rng.random() < 0.3, jmp_pin=rng.randrange(8), clkdiv=rng.choice([0, 0, 0, 1, 2, 3]),
+                fifo=tuple(rng.getrandbits(32) for _ in range(rng.randrange(5))))
+
+
+def random_stimulus(rng, n):
+    """Input pins that hold each random value for 1-24 clocks."""
+    s = []
+    while len(s) < n:
+        s += [rng.randrange(256)] * rng.randrange(1, 25)
+    return s[:n]
+
+
+async def random_differential(dut, host, prog, cfg, stim, cycles, cov):
+    """Run one random program on the RTL from a fresh reset, with `stim[i]` on uio_in from falling edge i of the
+    capture on. Returns a description of the first mismatch, or None."""
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 3)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 2)
+    await load(host, prog, **cfg)
+    before = pins(dut)
+
+    async def drive_and_capture(n):
+        tr = []
+        for i in range(n):
+            await FallingEdge(dut.clk)
+            tr.append(pins(dut))
+            dut.uio_in.value = stim[i]
+        return tr
+
+    cap = cocotb.start_soon(drive_and_capture(cycles + 200))
+    await start(host)
+    rtl = await cap
+    await host.transfer(pa.write_reg(0, 0))  # stop, then read what it pushed
+    got = []
+    while await status(host) & 0x20:
+        got += await read_words(host, 1)
+    dut.uio_in.value = 0
+    r0 = first_change(rtl)
+    if r0 >= 200:
+        return f"pins never changed within 200 clocks ({r0})"
+    # Word 0 (SET PINDIRS, every SET pin) changes the pins in the model's first step: m0 = 1. A value written at
+    # capture falling edge i is seen by the engine 3 clocks later (R010's loopback: 1 to the flop, 2 synchroniser).
+    m0 = 1
+    eng = CoverEngine(prog, cov, pins_in=lambda t: stim[t + r0 - m0 - 2] if 0 <= t + r0 - m0 - 2 < len(stim) else 0,
+                      **cfg)
+    eng.pins_out, eng.pins_oe = before
+    ref = [before]
+    for _ in range(cycles):
+        eng.step()
+        ref.append((eng.pins_out, eng.pins_oe))
+    assert first_change(ref) == m0
+    for i in range(cycles):
+        if rtl[r0 + i] != ref[m0 + i]:
+            return f"clock {i}: RTL out/oe {rtl[r0 + i]} != model {ref[m0 + i]}"
+    if got[:len(eng.rx)] != eng.rx:
+        return f"RX FIFO: RTL {[hex(w) for w in got]} model {[hex(w) for w in eng.rx]}"
+    return None
+
+
+@cocotb.test()
+async def test_random_programs_differential(dut):
+    """V1 (R100): random 64-word programs with random configuration and input pins; the RTL equals the model clock
+    for clock on every program, the RX FIFO holds what the model pushed, and the programs covered every opcode, every
+    JMP condition both ways, the three stalls, words 32-63 and the wrap from 63 to 0."""
+    n = int(os.environ.get("PIO_RANDOM_PROGRAMS", "40"))
+    seed = int(os.environ.get("PIO_RANDOM_SEED", "100"))
+    rng = random.Random(seed)
+    host = await reset(dut)
+    cov, cycles, bad = set(), 600, []
+    for k in range(n):
+        prog, cfg = random_program(rng), random_config(rng)
+        stim = random_stimulus(rng, cycles + 200)
+        err = await random_differential(dut, host, prog, cfg, stim, cycles, cov)
+        if err:
+            bad.append((k, err))
+            dut._log.error(f"seed {seed} program {k}: {err}; cfg {cfg}; program {[hex(w) for w in prog]}")
+    need = ({("op", op) for op in range(8)} | {("stall", op) for op in (pa.OP_PULL, pa.OP_PUSH, pa.OP_WAIT)}
+            | {("jmp", c, tk) for c in range(6) for tk in (True, False) if not (c == ALWAYS_ and not tk)}
+            | {("jmp", c, False) for c in (6, 7)} | {"high", "wrap"})
+    dut._log.info(f"{n} random programs (seed {seed}), {len(bad)} mismatches; coverage missing: {need - cov}")
+    assert not bad, f"{len(bad)} of {n} programs differ; first: {bad[0]}"
+    assert need <= cov, f"coverage missing: {need - cov}"
+
+
+ALWAYS_ = pa.ALWAYS

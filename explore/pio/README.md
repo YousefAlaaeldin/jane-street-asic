@@ -4,7 +4,9 @@ Prototype for direction D1 (see `loop/DIRECTIONS.md`). Same top module and ports
 unchanged. Tests: `bash loop/test.sh explore/pio/test` in WSL. Area: `bash loop/synth.sh explore/pio/src
 tt_um_yousefalaaeldin_protoemu`. Gate level (R097): the GL job (`gds_explore -f gl_test=true`) runs only
 `GL_TESTS` from `test/Makefile`, 14 fast model-exact tests, one per program class (`make GL_SUBSET=yes` runs the
-same subset at RTL, about 8 s).
+same subset at RTL, about 8 s). Random programs (R100): `test_random_programs_differential` runs 40 random 64-word
+programs (random config, input pins and FIFO words) against the model clock for clock, with a coverage gate;
+`PIO_RANDOM_PROGRAMS=2000 PIO_RANDOM_SEED=1` ran 2000 with no mismatch.
 
 **ISA frozen at `c09d6df` (R098, 64-word program memory).** The first freeze was `e1c89ef` (R014); every held-out program written under it re-passes
 unchanged on the 64-word RTL (R098), so its credit carries over. From R098 on, held-out protocols count only while
