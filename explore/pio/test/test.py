@@ -4927,3 +4927,177 @@ async def test_canrx_full_delim_check(dut):
     assert acks == [True, True, False, False, True, True] and log["errors"] == 1, (acks, log["errors"])
     assert got[:2] == exp[:2] and got[-2:] == exp[3:5], len(got)
     assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
+
+
+# ---- R111 (C0): the text assembler ----
+
+CANRX_FULL_TEXT = """
+; CAN 2.0A full receiver: destuff, resync, ACK, fail-safe errors (R103-R109). 64 of 64 words.
+; Config: CLKDIV 8 (60 ticks per bit at 125 kbit/s, 60 MHz); in_base 1 (RX), jmp pin = in pin 0;
+; side-set 1 pin (pin 0) on directions: side 1 drives the bus dominant (open drain, value 0).
+; Times in ticks are relative to the sample of the bit being handled.
+.define T 60                  ; ticks per bit
+.define S 8                   ; poll spacing
+.define IDLE_POLLS 140        ; 420 ticks (7 bits) of recessive bus, polled every 3 ticks
+
+START:                        ; PC 0: reset, restart and both error paths enter here
+    set x, IDLE_POLLS - 1
+IDLE:
+    jmp pin, IDLE2
+    jmp START                 ; dominant: count again
+IDLE2:
+    jmp x--, IDLE [1]
+FRAME:
+    set x, 18                 ; chunk 1: SOF..DLC, 19 bits
+    set y, 4                  ; Y != 0: EDGE takes SOF as data
+    wait 1 pin 0              ; bus recessive
+    wait 0 pin 0 [12]         ; SOF seen at w: EDGE at w + 13, as after a poll
+EDGE:
+    jmp !y, ST0 [16]          ; edge estimated 13 ticks ago; sample 30 after it
+DATA0:                        ; a data 0 after a 1
+    in pins, 1
+    set y, 3                  ; a run of 0s begins
+    jmp x--, ZC               ; chunk not done
+    push                      ; chunk done
+    pull                      ; next chunk length
+    out x, 32 [T - 6]         ; -> Z at T
+Z:                            ; a data bit after a 0
+    in pins, 1
+    jmp x--, ZT
+    push
+    pull
+    out x, 32
+    jmp !x, ACKZ              ; that bit was the CRC delimiter
+ZD:
+    jmp pin, ZCH              ; 1 = changed
+    jmp y--, Z [T - 8]        ; run < 5: Z at T; else the stuff bit at T
+SF:
+    jmp pin, OK1              ; stuff bit, must be 1
+    jmp ERR                   ; 6 dominant: error
+ZT:
+    jmp ZD [3]                ; as PUSH, PULL, OUT, JMP: ZD at 6
+ZC:
+    jmp Z [T - 4]             ; Z at T
+ZCH:
+    set y, 4                  ; changed to 1, a run of 1s begins
+    jmp C1 [5]                ; C1 at 14
+OK1:
+    set y, 4 [4]              ; stuff 1 accepted, run 1: C0 at 6
+C0: jmp pin, C1 [S - 1]       ; poll k at 6 + 8k ticks after a recessive sample
+    jmp EDGE                  ; pin low at t_k: EDGE at t_k + 9
+C1: jmp pin, C2 [S - 1]
+    jmp EDGE
+C2: jmp pin, C3 [S - 1]
+    jmp EDGE
+C3: jmp pin, C4 [S - 1]
+    jmp EDGE
+C4: jmp pin, C5 [S - 1]
+    jmp EDGE
+C5: jmp pin, C6 [S - 1]
+    jmp EDGE
+C6: jmp pin, NE [4]           ; still recessive: NE at 59
+    jmp EDGE [3]              ; EDGE at t_k + 9
+NE:
+    jmp !y, ERR               ; a stuff 0 was due: 6 recessive, error
+O:                            ; a data 1 after a 1
+    in pins, 1 [3]
+    jmp y--, O + 2            ; one more equal 1 (to the next word either way)
+    jmp x--, C0               ; C0 at 6
+    push
+    pull
+    out x, 32
+    jmp !x, ACK               ; that bit was the CRC delimiter
+    jmp C1 [3]                ; C1 at 14
+ST0:                          ; a stuff 0 (resynced), not stored
+    set y, 3
+    jmp Z [T - 2]             ; Z at T
+ACK:                          ; 6 (Z) or 10 (O) ticks after the delimiter's sample
+    jmp ACK + 1 [21]          ; to the delimiter's end
+    jmp FRAME side 1 [T - 1]  ; drive dominant for one bit
+ACKZ:                         ; 6 ticks after the delimiter's sample
+    jmp pin, ACK              ; recessive: ACK; dominant (a form error): fall into ERR
+ERR:
+    set y, 1
+    in y, 32                  ; ISR = 1: the error word
+    push
+DRAIN:
+    pull                      ; waits for the host, side-set 0: never drives
+    out x, 32
+    jmp x--, DRAIN            ; not yet the list's 0; at 63, falls through the wrap to START
+"""
+
+
+def asm_builder_programs():
+    """Every program builder in this suite, with the parameters the tests use (name -> words)."""
+    progs = {
+        "uart_tx": uart_tx_program(), "uart_tx_div": uart_tx_program_div(), "uart_rx": uart_rx_program(),
+        "i2c_master_4": i2c_master_program(4), "ws2812": ws2812_program(), "onewire": onewire_program(),
+        "nec": nec_program(), "ps2": ps2_program(), "ps2_late_out": ps2_program(out_before_wait=False),
+        "ps2_rts45": ps2_program(rts_ticks=45), "manchester_rx": manchester_rx_program(120),
+        "manchester_rx_comp": manchester_rx_program(120, True), "manchester_tx": manchester_tx_program(40),
+        "manchester_tx_extra": manchester_tx_program(36, zero_first_half_extra=9),
+        "manchester_tx_enc": manchester_tx_encoded_program(40), "manchester_tx_enc8": manchester_tx_encoded_program(8),
+        "manchester_tx_enc_extra": manchester_tx_encoded_program(36, half_extra=9),
+        "swd": swd_program(4), "jtag": jtag_program(4), "jtag_hold_bug": jtag_program(5, hold_bug=True),
+        "jtag_no_exit": jtag_program(5, no_exit_tms=True), "swd_bit": swd_bit_program(4),
+        "jtag_bit": jtag_bit_program(4), "dmx": dmx_program(), "word_pulse": word_pulse_program(),
+        "can_tx": can_program(), "can_tx_nostuff": can_program(stuffing=False), "canrx": canrx_program(),
+        "canrx_resync": canrx_resync_program(), "mdio": mdio_program(), "i2s": i2s_program(),
+        "i2s_lj": i2s_program(left_justified=True), "canrx_full": canrx_full_program(),
+        "canrx_full_idle": canrx_full_program(CANFULL_IDLE),
+        "canrx_full_drain": canrx_full_program(CANFULL_IDLE, err_drain=True),
+        "canrx_full_delim": canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True),
+    }
+    for m in range(4):
+        progs[f"spi_master_{m}"] = spi_master_program(m, 4)
+        progs[f"spi_slave_{m}"] = spi_slave_program(m)
+    return progs
+
+
+@cocotb.test()
+async def test_asm_text(dut):
+    """R111: the text assembler. (1) The canonical 64-word CAN receiver, written as text, assembles to exactly the
+    builder's words (labels past 31 use JMP's target bit 5). (2) disassemble -> assemble gives back every builder
+    program, 2000 random 64-word programs (V1's generator) and 50000 random 24-bit words exactly; the disassembler
+    decodes the bits itself, as Engine.step does, so this does not only compare the encoders with themselves.
+    (3) Bad input is refused with the line number."""
+    import random
+    words, labels = pa.assemble_text(CANRX_FULL_TEXT)
+    ref = canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)
+    assert len(words) == 64 and words == ref, [i for i, (a, b) in enumerate(zip(words, ref)) if a != b]
+    assert labels["DRAIN"] == 61 and labels["START"] == 0
+    assert any(w >> 20 == pa.OP_JMP and (w >> 8) & 1 for w in words), "no JMP reaches past 31"
+
+    named = total = 0
+    for name, prog in asm_builder_programs().items():
+        text = pa.disassemble(prog)
+        assert pa.assemble_text(text)[0] == prog, name
+        assert ".word" not in text, f"{name}: a builder word has no text form"
+        total += len(prog)
+    rng = random.Random(111)
+    for _ in range(2000):
+        prog = random_program(rng)
+        text = pa.disassemble(prog)
+        assert pa.assemble_text(text)[0] == prog
+        named += sum(".word" not in ln for ln in text.splitlines())
+    rw = [rng.randrange(1 << 24) for _ in range(50000)]
+    for i in range(0, len(rw), 64):
+        assert pa.assemble_text(pa.disassemble(rw[i:i + 64]))[0] == rw[i:i + 64]
+    dut._log.info(f"builders: {total} words, all named; random programs: {named} of {2000 * 64} words named")
+    assert named > 0.75 * 2000 * 64   # V1 draws unnamed fields on purpose (OUT 5-7, IN 4-7, JMP 6-7, ops 7-14): ~22 %
+
+    # syntax details
+    assert pa.assemble_text("out x, 32\nin null, 32\nnop side 3 [255]\nwait 1 pin 7 [2] side 1")[0] == \
+        [out(X, 32), in_(SRC_ZEROS, 32), nop(delay=255, side=3), wait(1, 7, delay=2, side=1)]
+    assert pa.assemble_text("A: B: JMP X--, b\nb: .word 0x7FFFFF ; c\n  // d\nset x, 521 // 256 [7 // 2]")[0] == \
+        [jmp(1, X_DEC), 0x7FFFFF, set_(X, 2, delay=3)]
+    for bad, why in [("jmp nowhere", "unknown name"), ("set x, 256", "out of range"), ("nop [256]", "out of range"),
+                     ("out x, 33", "out of range"), ("out sp, 1", "unknown destination"), ("a:\na: nop", "twice"),
+                     ("mov x, y", "unknown mnemonic"), ("push 1", "operand"), ("nop\n" * 65, "holds 64"),
+                     ("nop [1] side 1 [2]", "must end"), ("\n\njmp 1 + ", "line 3")]:
+        try:
+            pa.assemble_text(bad)
+        except pa.AsmError as e:
+            assert why in str(e), (bad, str(e))
+        else:
+            assert False, f"accepted {bad!r}"

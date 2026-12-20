@@ -224,3 +224,207 @@ class Engine:
             self.step()
             out_.append((self.pins_out, self.pins_oe))
         return out_
+
+
+# ---- text assembler and disassembler (R111, C0) ----
+#
+# One instruction per line, PIO-like:   [label:] mnemonic operands [side N] [[delay]]
+#   jmp [cond,] target      cond: !x  x--  !y  y--  pin   (target: a label, a number or an expression)
+#   set pins|pindirs|x|y, value
+#   pull                    always waits for a TX word (no ifempty/noblock forms)
+#   out pins|pindirs|x|y|null, bits      (1-32)
+#   in pins|x|y|null, bits               (null shifts in zeros; 1-32)
+#   push                    always waits for room in the RX FIFO
+#   wait 0|1 pin index      index is relative to INCFG's base (mod 8)
+#   nop                     a reserved opcode (15), not a MOV
+#   .word value             any raw 24-bit word (fields with no name, e.g. JMP cond 6-7, reserved opcodes 7-14)
+#   .define NAME value      a constant for later expressions
+# Comments start with ';' (or '//' at the start of a line: inside a line '//' is integer division). Expressions: integers (0x.., 0b..), names (labels and .define constants),
+# + - * // % and parentheses. Mnemonics and operand keywords are case-insensitive; labels and names are not.
+
+import ast as _ast
+import re as _re
+
+_JMP_CONDS = {"!x": X_ZERO, "x--": X_DEC, "!y": Y_ZERO, "y--": Y_DEC, "pin": PIN}
+_SET_DESTS = {"pins": PINS, "pindirs": PINDIRS, "x": X, "y": Y}
+_OUT_DESTS = {"pins": PINS, "pindirs": PINDIRS, "x": X, "y": Y, "null": NULL}
+_IN_SRCS = {"pins": SRC_PINS, "x": SRC_X, "y": SRC_Y, "null": SRC_ZEROS}
+_NAME = _re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class AsmError(ValueError):
+    pass
+
+
+def _eval(expr: str, names: dict, where: str) -> int:
+    def ev(n):
+        if isinstance(n, _ast.Expression):
+            return ev(n.body)
+        if isinstance(n, _ast.Constant) and isinstance(n.value, int) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, _ast.Name):
+            if n.id not in names:
+                raise AsmError(f"{where}: unknown name {n.id!r}")
+            return names[n.id]
+        if isinstance(n, _ast.UnaryOp) and isinstance(n.op, (_ast.USub, _ast.UAdd)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, _ast.USub) else v
+        if isinstance(n, _ast.BinOp):
+            ops = {_ast.Add: lambda a, b: a + b, _ast.Sub: lambda a, b: a - b, _ast.Mult: lambda a, b: a * b,
+                   _ast.FloorDiv: lambda a, b: a // b, _ast.Mod: lambda a, b: a % b}
+            f = ops.get(type(n.op))
+            if f:
+                return f(ev(n.left), ev(n.right))
+        raise AsmError(f"{where}: bad expression {expr!r}")
+    try:
+        tree = _ast.parse(expr.strip(), mode="eval")
+    except SyntaxError:
+        raise AsmError(f"{where}: bad expression {expr!r}") from None
+    return ev(tree)
+
+
+def _split_line(line: str):
+    """-> (labels, body) with comments removed."""
+    line = line.split(";", 1)[0].strip()
+    if line.startswith("//"):
+        return [], ""
+    labels = []
+    while True:
+        m = _re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*)$", line)
+        if not m or line.startswith("."):
+            break
+        labels.append(m.group(1))
+        line = m.group(2).strip()
+    return labels, line
+
+
+def _opts(body: str, where: str):
+    """Strip the trailing `side N` and `[delay]` (either order) -> (body, side expr, delay expr)."""
+    side = delay = None
+    for _ in range(2):
+        m = _re.search(r"\[([^\]]*)\]\s*$", body)
+        if m and delay is None:
+            delay, body = m.group(1), body[:m.start()].rstrip()
+            continue
+        m = _re.search(r"\bside\s+([^\s\[\]]+)\s*$", body, _re.I)
+        if m and side is None:
+            side, body = m.group(1), body[:m.start()].rstrip()
+            continue
+    if "[" in body or _re.search(r"\bside\b", body, _re.I):
+        raise AsmError(f"{where}: side and [delay] must end the line")
+    return body, side, delay
+
+
+def assemble_text(src: str, defines: dict | None = None):
+    """Assemble D1 program text -> (words, labels). Raises AsmError with the line number on any error."""
+    lines = []          # (lineno, body) of every word-producing line
+    labels: dict = {}
+    names = dict(defines or {})
+    for no, raw in enumerate(src.splitlines(), 1):
+        where = f"line {no}"
+        labs, body = _split_line(raw)
+        for lab in labs:
+            if lab in labels or lab in names:
+                raise AsmError(f"{where}: {lab!r} defined twice")
+            labels[lab] = len(lines)
+        if not body:
+            continue
+        if body.lower().startswith(".define"):
+            parts = body.split(None, 2)
+            if len(parts) != 3 or not _NAME.match(parts[1]):
+                raise AsmError(f"{where}: .define NAME value")
+            if parts[1] in labels or parts[1] in names:
+                raise AsmError(f"{where}: {parts[1]!r} defined twice")
+            names[parts[1]] = _eval(parts[2], names, where)   # constants see earlier constants only
+            continue
+        lines.append((no, body))
+    if len(lines) > DEPTH:
+        raise AsmError(f"{len(lines)} words: program memory holds {DEPTH}")
+    names.update(labels)
+    words = []
+    for no, body in lines:
+        where = f"line {no}"
+        try:
+            words.append(_assemble_one(body, names, where))
+        except AssertionError:
+            raise AsmError(f"{where}: field out of range: {body!r}") from None
+    return words, labels
+
+
+def _assemble_one(body: str, names: dict, where: str) -> int:
+    if body.lower().startswith(".word"):
+        v = _eval(body[5:], names, where)
+        if not 0 <= v < 1 << 24:
+            raise AsmError(f"{where}: .word must fit 24 bits")
+        return v
+    body, side_e, delay_e = _opts(body, where)
+    kw = dict(side=_eval(side_e, names, where) if side_e else 0, delay=_eval(delay_e, names, where) if delay_e else 0)
+    parts = body.split(None, 1)
+    op = parts[0].lower()
+    rest = parts[1] if len(parts) > 1 else ""
+    args = [a.strip() for a in rest.split(",")] if rest.strip() else []
+
+    def need(n):
+        if len(args) != n:
+            raise AsmError(f"{where}: {op} takes {n} operand(s), got {len(args)}")
+
+    def pick(table, name, what):
+        k = name.lower()
+        if k not in table:
+            raise AsmError(f"{where}: {op}: unknown {what} {name!r} (one of {', '.join(table)})")
+        return table[k]
+
+    if op == "jmp":
+        if len(args) == 1:
+            return jmp(_eval(args[0], names, where), ALWAYS, **kw)
+        need(2)
+        return jmp(_eval(args[1], names, where), pick(_JMP_CONDS, args[0], "condition"), **kw)
+    if op == "set":
+        need(2)
+        return set_(pick(_SET_DESTS, args[0], "destination"), _eval(args[1], names, where), **kw)
+    if op == "out":
+        need(2)
+        return out(pick(_OUT_DESTS, args[0], "destination"), _eval(args[1], names, where), **kw)
+    if op == "in":
+        need(2)
+        return in_(pick(_IN_SRCS, args[0], "source"), _eval(args[1], names, where), **kw)
+    if op in ("pull", "push", "nop"):
+        need(0)
+        return {"pull": pull, "push": push, "nop": nop}[op](**kw)
+    if op == "wait":
+        m = _re.match(r"(\S+)\s+pin\s+(.+)$", rest.strip(), _re.I)
+        if not m:
+            raise AsmError(f"{where}: wait LEVEL pin INDEX")
+        return wait(_eval(m.group(1), names, where), _eval(m.group(2), names, where), **kw)
+    raise AsmError(f"{where}: unknown mnemonic {parts[0]!r}")
+
+
+def disassemble_word(w: int) -> str:
+    """One word -> text that assemble_text turns back into exactly w (`.word` where a field has no name)."""
+    assert 0 <= w < 1 << 24
+    op, delay, side, arg = w >> 20, (w >> 12) & 0xFF, (w >> 10) & 3, w & 0x3FF
+    sel, n = (arg >> 5) & 7, (arg & 0x1F) or 32
+    inv = lambda t: {v: k for k, v in t.items()}
+    text = None
+    if op == OP_JMP and not arg >> 9 and sel in inv(_JMP_CONDS) | {ALWAYS: None}:
+        target = ((arg >> 8) & 1) << 5 | (arg & 0x1F)
+        text = f"jmp {target}" if sel == ALWAYS else f"jmp {inv(_JMP_CONDS)[sel]}, {target}"
+    elif op == OP_SET:
+        text = f"set {inv(_SET_DESTS)[arg >> 8]}, {arg & 0xFF}"
+    elif op in (OP_PULL, OP_PUSH) and arg == 0:
+        text = "pull" if op == OP_PULL else "push"
+    elif op == OP_OUT and not arg >> 8 and sel in inv(_OUT_DESTS):
+        text = f"out {inv(_OUT_DESTS)[sel]}, {n}"
+    elif op == OP_IN and not arg >> 8 and sel in inv(_IN_SRCS):
+        text = f"in {inv(_IN_SRCS)[sel]}, {n}"
+    elif op == OP_WAIT and not arg & 0x378:
+        text = f"wait {(arg >> 7) & 1} pin {arg & 7}"
+    elif op == 15 and arg == 0:
+        text = "nop"
+    if text is None:
+        return f".word 0x{w:06x}"
+    return text + (f" side {side}" if side else "") + (f" [{delay}]" if delay else "")
+
+
+def disassemble(words) -> str:
+    return "\n".join(f"{disassemble_word(w):<32}; {i}" for i, w in enumerate(words)) + "\n"

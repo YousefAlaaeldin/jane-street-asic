@@ -806,6 +806,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   reasons and the day's steps. Rehearsal: GL subset 14/14 in the promoted `test/`, full suite 102/102 (1057 s), D0 3/3 in
   `explore/d0/test`. Found: generic-gate synthesis of byte-identical files gives 12553 cells from `explore/pio/src`
   and 12524 from `src` (the path alone), so local counts compare only from the same folder.
+  R111 (step 2 of 4): the text assembler is `pioasm.assemble_text` (PIO-like: labels, `side`, `[delay]`,
+  `.define`, expressions, `.word` for fields with no name) plus `disassemble`, and `tools/d1asm.py` (command line,
+  `--frame` gives the WRITE_IMEM bytes). `test_asm_text`: the canonical 64-word CAN receiver as text equals
+  `canrx_full_program(420, err_drain=True, delim_check=True)` word for word; disassemble -> assemble is exact on all
+  44 builder programs (952 words, none needing `.word`), 2000 random programs and 50000 random words. README section
+  "Program text" lists every difference from RP2040 PIO assembly.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

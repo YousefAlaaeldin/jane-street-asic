@@ -85,6 +85,41 @@ the PC moves, so the memory read is off the execute path. Programs cannot see it
 The executable specification is `test/pioasm.py` (`Engine`): every RTL test also runs the program on it and the pin
 traces must match clock for clock.
 
+## Program text (R111)
+
+Programs can be written as text and assembled by `pioasm.assemble_text` (the tests use it) or from the command line
+by `python tools/d1asm.py prog.pio [--frame]` (hex words, or the host's WRITE_IMEM bytes; `-d` disassembles). One
+instruction per line: `[label:] mnemonic operands [side N] [[delay]]`.
+
+| Text | Word |
+|---|---|
+| `jmp target`, `jmp !x, target`, `jmp x--, target`, `jmp !y, ...`, `jmp y--, ...`, `jmp pin, ...` | JMP cond 0-5 |
+| `set pins\|pindirs\|x\|y, value` | SET |
+| `pull`, `push` | PULL, PUSH |
+| `out pins\|pindirs\|x\|y\|null, bits` (1-32) | OUT |
+| `in pins\|x\|y\|null, bits` (1-32; `null` shifts in zeros) | IN |
+| `wait 0\|1 pin index` | WAIT |
+| `nop` | reserved opcode 15 |
+| `.word value` | any raw word (fields with no name: JMP cond 6-7, OUT dest 5-7, IN source 4-7, opcodes 7-14) |
+| `.define NAME value` | a constant |
+
+Targets, values, delays and side-sets are expressions: numbers, labels, constants, `+ - * // %` and parentheses
+(`jmp y--, O + 2`, `out x, 32 [T - 6]`). Comments start with `;`. `test_asm_text` checks that the canonical 64-word
+CAN receiver written as text (`CANRX_FULL_TEXT` in `test/test.py`) assembles to the builder's words, and that
+disassembling and reassembling gives back every builder program, 2000 random programs and 50000 random words exactly.
+
+**Where it differs from RP2040 PIO assembly** (the syntax looks the same on purpose; the meaning is D1's):
+- every instruction takes 1 + delay clocks, and the delay field is 8 bits (`[0]` to `[255]`), not 5;
+- side-set is always 2 bits in the word and is not optional per instruction: SIDECFG decides how many pins (0-2)
+  it drives and whether it drives values or directions; there is no `.side_set` directive and no `opt`;
+- `pull` and `push` always block (no `ifempty`, `iffull`, `noblock`), and there is no autopull or autopush;
+- `jmp pin` tests the JMP pin (a register, counted from INCFG's base); there is no `jmp x!=y` and no `!osre`;
+- `wait` waits only on an input pin, relative to INCFG's base; there is no `gpio` or `irq` source;
+- there is no `mov` or `irq`; X and Y are 16 bits, `set` loads 0-255 and `out x, 32` keeps the low 16 bits;
+- `nop` is a reserved opcode, not `mov y, y`;
+- there is no `.wrap`: a program that runs off address 63 continues at 0 (the CAN receiver uses this);
+- pin bases, counts, shift directions and the clock divider are host registers, not directives in the text.
+
 ## Measurements
 
 | Step | Tests | Local cells / flip-flops | Logic depth (ltp) | Notes |

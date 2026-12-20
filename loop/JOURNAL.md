@@ -17,6 +17,40 @@ Template:
 
 ---
 
+## R111 · 2026-12-20 20:10 · WORK · C0 promotion readiness (step 2: the text assembler)
+**Hypothesis:** If `pioasm.py` gains a PIO-like text assembler (labels, `side`, `[delay]`, constants and expressions)
+and a disassembler that decodes the bits itself, then the canonical 64-word CAN receiver written as text assembles
+to exactly the builder's words, and disassemble -> assemble is exact on every builder program and on random words,
+with no RTL or builder change, because every D1 field has a name or a `.word` fallback.
+**Did:** Preflight: no lock, clean tree, up to date; INBOX empty; `gh` still logged out, CI read with curl (R110's
+`test`, `docs` and `gds` green). Advisor consulted: put the parser in `pioasm.py` (promote.sh copies only `test.py`,
+`pioasm.py` and `tb.v`), make the round trip non-tautological with a disassembler and V1's random programs, keep
+the CAN text in `test.py` this step (files on disk are R112's). `explore/pio/test/pioasm.py`: `assemble_text(src,
+defines)` -> (words, labels), `AsmError` with line numbers, `disassemble_word`/`disassemble` (`.word` for any field
+with no name: JMP cond 6-7, OUT dest 5-7, IN source 4-7, opcodes 7-14, nonzero unused bits). `test.py`:
+`CANRX_FULL_TEXT`, `asm_builder_programs()` (44 programs with the tests' parameters), `test_asm_text` (not in
+`GL_TESTS`). New `tools/d1asm.py` (thin CLI: hex words, `--frame` for the WRITE_IMEM bytes, `-d`, `-D`). README
+section "Program text" with every difference from RP2040 PIO assembly. Found while trying the CLI: `//` as an inline
+comment broke `[CPB // 256]`; comments are now `;` (or `//` at the start of a line). Throwaway, not committed: three
+planted faults (a delay typo in the CAN text, `!x`/`x--` swapped in the name table, the disassembler printing 32 as
+31). No RTL, builder or bench change.
+**Measured:** CAN receiver text: 64 words, equal to `canrx_full_program(420, err_drain=True, delim_check=True)`,
+labels past 31 (DRAIN at 61). Round trip exact: 44 builder programs (952 words, none needing `.word`), 2000 random
+64-word programs (99745 of 128000 words in named forms; V1 draws unnamed fields on purpose, about 22 %), 50000
+random 24-bit words. Planted faults: all three caught; the swapped names only by the CAN text (the round trip
+reads the same table). `test_asm_text` 1.3 s. explore/pio 102/102 -> 103/103 (1078 s); `src/` 3/3; promote.sh
+rehearsal: GL subset 14/14, D0 3/3, `promote_ok=1`, and `tools/d1asm.py` finds `test/pioasm.py` in the promoted
+tree; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: every D1 program the suite builds has an exact text form, and the text tool and the tests share
+one implementation.
+**Lesson:** candidate C29: a round trip through one shared table cannot catch an error in that table; pair it with
+an independently written source.
+**Inbox:** none open.
+**Next:** R112 (C0): example programs as `.pio` files (UART TX and RX, SPI master, I2C master, the CAN receiver)
+that the tests load and compare word for word with the builders; `promote.sh` copies them.
+
+---
+
 ## R110 · 2026-12-20 18:25 · WORK · C0 promotion readiness (step 1: checklist and dry run)
 **Hypothesis:** If a script builds the tree the promotion produces in a scratch folder (D1 in `src/` and `test/`, D0
 kept under `explore/d0/`, `info.yaml` updated) and runs the suites there, then every file promotion touches is known
