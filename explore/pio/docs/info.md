@@ -140,6 +140,22 @@ target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
 | MDIO station (IEEE 802.3 clause 22) | 26 |
 | I2S controller (16-bit stereo) | 17 |
 
+### How it is verified
+
+Four kinds of checking, each seen to fail on faults planted in a copy of the design (17 planted faults; 16 were
+caught, and the other one turned out to behave exactly like the original):
+
+| Kind | What it checks | Size |
+|---|---|---|
+| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | 106 tests in all, about 17 minutes |
+| Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
+| Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
+| Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |
+
+The formal proofs also pinned down one detail: in the clock after the host writes the instruction the engine is
+about to fetch, the engine may still execute the old instruction once. Load programs with the engine stopped, as
+the steps below do.
+
 ## How to test
 
 The host can be any SPI master (mode 0, SCK at most clk/8: 7.5 MHz with the 60 MHz clock); the demo board's RP2350

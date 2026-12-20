@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R119 · 2026-12-21 00:45 · WORK · V2 formal checks (spare step: verification in the datasheet)
+**Hypothesis:** If D1's datasheet draft gets a short "How it is verified" section (the four kinds of checking, what
+each covers, their sizes and the planted-fault evidence), then the write-up shows scoring item 4 at a glance on the
+page judges read first, because today the datasheet says only "checked in simulation" and the evidence sits in the
+README and journal.
+**Did:** INBOX empty (rechecked); CI: R117's `test` and `docs` green, R116-R118's gds runs queued or in progress,
+none red. `explore/pio/docs/info.md`: "### How it is verified" after the protocol table: a table (directed: 106
+tests, about 17 min; random: 2000 programs and 3000 host frames without mismatch, 40 and 300 per run; formal: the
+three property groups, about 4 s, run with the tests; gate level: 14 of 14 on the IHP netlist) and the planted-fault
+count (17: V1's 7 with one equivalent, V2's 10), plus the R117 fetch finding as advice (load programs with the
+engine stopped, as its How to test does). README intro: one line pointing at "Formal checks". Every number is from
+the journal (R099-R101, R115-R118). No RTL, test or bench change.
+**Measured:** `test_info_md_examples` passes; `promote.sh`: the section reaches the promoted `docs/info.md`, GL subset
+14/14, text and formal 4/4, D0 3/3, `promote_ok=1`. `src/` 3/3. Not checked: the TT docs action on the draft (it runs
+on `docs/` only, after promotion).
+**Result:** worked: the datasheet now states D1's verification depth with numbers.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R120 review (a multiple of 6): close V2 (4 steps + spare used), judge candidates C30-C33, add a held-out
+model, choose the last Explore steps before Converge on 2027-01-01.
+
+---
+
 ## R118 · 2026-12-21 00:41 · WORK · V2 formal checks (step 4: the proofs run with the suite)
 **Hypothesis:** If a cocotb test runs `formal/run.sh` and requires every `*_props.sv` to be proven, then the three
 proofs guard every later change (the promotion included) for about 4 s of suite time, because `make` in the test

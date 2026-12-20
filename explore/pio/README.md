@@ -12,6 +12,8 @@ mid-word, stop and restart, clock divider, program writes while running, unknown
 with an echo program, and checks every status byte, MISO byte and RX word against a transaction-level model, with a
 coverage gate (`PIO_HOST_FRAMES`, `PIO_HOST_SEED`); `test_read_empty_push_race` sweeps an engine PUSH across the
 first word of a read that found the RX FIFO empty, one clock at a time (the word must come out exactly once).
+Formal (R115-R118): three property files proven by induction, run with the suite by `test_formal_proofs`; see
+"Formal checks" below.
 
 **ISA frozen at `c09d6df` (R098, 64-word program memory).** The first freeze was `e1c89ef` (R014); every held-out program written under it re-passes
 unchanged on the 64-word RTL (R098), so its credit carries over. From R098 on, held-out protocols count only while

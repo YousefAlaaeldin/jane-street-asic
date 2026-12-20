@@ -886,6 +886,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   after promotion (`formal/run.sh`, `src/`); `promote.sh` copies `formal/` and adds `yowasp-yosys` to the promoted
   `test/requirements.txt`. explore/pio 106/106; the test fails on a copy with a planted engine fault; promoted tree
   GL 14/14, text and formal 4/4.
+  R119 (spare): D1's datasheet draft gets "How it is verified" (directed, random, formal, gate level, with sizes and
+  the planted-fault count). V2's budget is used; the R120 review closes it.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
