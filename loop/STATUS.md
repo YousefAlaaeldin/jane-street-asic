@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R121 on 2026-12-21. The loop rewrites this page every run.*
+*Updated by run R122 on 2026-12-21. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -13,16 +13,16 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); every gds run through R098's follow-up green; R103's `test` and `docs` green (read with curl; `gh` logged out); gds_explore of D1 at `c09d6df` green with GL 14/14 (R099) |
 
 ## Last runs
+- R122 (work, B8): SENT on D1: pause pulses (RTL = model), no pin driver ever on from reset (L25), model limit 10 clocks per tick with +-20 % sensors (18x below the nominal tick); explore/pio 110/110.
 - R121 (work, B8): SENT receiver on D1 as a 12-word edge timestamper (X counts every 3 clocks, pushed at each falling edge; the host decodes): RTL = model word for word, nominal and +-20 % sensors exact, bad CRC / 3 % drift / cut frame refused. Host-assisted (R054). Held-out D1 11 -> 12.
 - R120 (review): V2 done (outcome in DIRECTIONS); L30 from C32+C33; datasheet verification claims corrected (gate level never fault-tested; "106 tests" mixed kinds); CI `test` installs `test/requirements.txt` (so yosys after promotion); new direction B8 (held-out models on D1, one per review); SENT model written (4 self-tests, 5 mutations, sourced). Self-tests 68/68.
 - R119 (work, V2 spare): `explore/pio/docs/info.md` "How it is verified": directed 106 tests, random 2000 programs + 3000 host frames, formal 3 property groups (~4 s, with the tests), gate level 14/14; 17 planted faults (16 caught, 1 equivalent); promoted tree OK.
 - R118 (work, V2): `test_formal_proofs` runs `formal/run.sh` from the repo root (3.7 s, fails without yosys); `run.sh` finds its design from its own path; `promote.sh` copies `formal/` and adds `yowasp-yosys` to the promoted requirements. explore/pio 106/106; promoted tree GL 14/14, text+formal 4/4; the test fails on a planted fault.
 - R117 (work, V2): `explore/pio/formal/engine_props.sv` on `pio_engine` with every input free: 12 assertions proven at induction length 1 (~1.6 s); 4 planted faults and 4 false variants give counterexamples from reset at depth 2-3; finding: `instr` keeps the old word for a clock after a host write to the fetched address (header comment overstates; harmless, programs load while stopped).
-- R116 (work, V2): `explore/pio/formal/order_props.sv`: every word leaves each FIFO unchanged and in order (induction, ~1 s); `run.sh` flattens, maps memories, keeps exposed wires, adds `--bmc N`; 3 new planted faults caught; bounded checks from reset cannot reach a FIFO push (~85 clocks deep; 100 steps exhaust WebAssembly memory), so reachability rests on simulation.
 
 ## Next up
-1. **B8 (R122-R123):** SENT on D1: from-reset check (L25), the measuring error against the tick (how short a tick
-   still decodes), a pause pulse; R123 spare. **R126 review:** fix the bench sensor's first-edge timing (it must
+1. **B8 (R123, spare):** SENT is complete on D1 (R121-R122); R123 optional (a status-in-CRC sensor option, or
+   start the R126 work early). **R126 review:** fix the bench sensor's first-edge timing (it must
    start on a falling clock edge; a clock short otherwise) and add the second model.
 2. Converge starts 2027-01-01: promote D1 to `src/`.
 

@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R122 · 2026-12-21 01:16 · WORK · B8 held-out round on D1 (step 2: SENT pause, from reset, shortest tick)
+**Hypothesis:** If the harness adds a pause pulse, watches the pin drivers from reset, and sweeps the tick on the
+model, then SENT on D1 needs no program change for any of it, because the program only timestamps falling edges
+(a pause is one more interval, and it never touches a driver), and the measuring error (a few clocks) only matters
+at ticks far shorter than SENT's 3 us.
+**Did:** INBOX empty (rechecked). `explore/pio/test/test.py`: `sent_line`/`sent_rx_model` take a pause, the host
+decode takes `pause=True` (10 intervals per frame, the pause checked to be 12-768 ticks), `sent_rx_run` passes the
+pause to the bench sensor and can log `uio_oe` every clock; `test_sent_heldout_pause_and_reset` (3 frames with a
+100-tick pause: RTL = model, decoded; `uio_oe` 0 on every clock; read without the pause flag they are refused as not
+whole frames) and `test_sent_heldout_short_tick` (model sweep, constant `SENT_MIN_TICK = 10`). First version also
+ran the RTL at the limit; dropped before running it on the suite, since at 8-10 clocks per tick a nibble is about
+100 clocks and one host read costs a few hundred, so the port (L26) would fill the FIFO and the test would measure
+the harness. README row and DIRECTIONS. No program, RTL or bench change.
+**Measured:** pause frames: RTL = model word for word, decoded exactly; `uio_oe` = {0}. Model sweep with the exact,
++20 % and -20 % sensors: exact at 10-40 clocks per tick, fails at 7, 8, 9 (at 9 the fast sensor's 3rd frame decodes
+to a bad CRC). The 4 SENT tests take 26 s. explore/pio 108/108 -> 110/110 (full run); `src/` 3/3; `git diff c09d6df --
+explore/pio/src` empty.
+**Result:** worked; the hypothesis held (no program change).
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R123 (B8 spare) or the next session's first step; R126 review: the bench sensor's first-edge fix and the
+second model.
+
+---
+
 ## R121 · 2026-12-21 00:58 · WORK · B8 held-out round on D1 (step 1: SENT receiver)
 **Hypothesis:** If D1 timestamps every falling edge (X counting down at one rate through the low and high parts of
 each pulse, pushed per edge), then SENT decodes on the host from 12 words with zero RTL change, accurate to a few
