@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R109 · 2026-12-20 18:00 · WORK · P1 full CAN receiver on D1 (extra step: the CRC delimiter checked before the ACK)
+**Hypothesis:** If DRAIN's last JMP gives way to the 63 -> 0 wrap and the freed word checks on the Z path that the CRC
+delimiter is recessive before the ACK, then a dominant delimiter (a form error) is no longer ACKed, every R107 check
+still passes, and some of the early ACKs at +6 % go away, because a frame misread past the rate limit ends its list
+on an arbitrary bit.
+**Did:** INBOX empty. `explore/pio/test/test.py`: `canrx_full_program(..., delim_check)` (Z path's ACK jump goes to
+ACKZ: `JMP ACK PIN`, falling through into ERR on a dominant delimiter; DRAIN loses `JMP START`; the builder asserts
+64 words and DRAIN's last word at 63). Test `test_canrx_full_delim_check`: model at 0, +-3.2 %; RTL R107's three
+unstuffed frames at 0 and +-3.2 %; `CANFULL_FORM_FRAMES` (0x2A5 [0x7E, 0x55] with `crc_delim=0` among the 8, its
+delimiter after a 0); and frame 0x7FF with `crc_delim=0` (its delimiter after a 1). Throwaway, not committed: the
+planted fault (the test on R107's program), the after-1 case on both programs, a rate sweep. My first version built
+the expected bits without each frame's `rtr` keyword (frame 7 is an RTR frame): a test bug, fixed before measuring.
+README row, DIRECTIONS (P1 R109), STATUS. No RTL or bench change.
+**Measured:** 64 of 64 words. R107's checks: unchanged (3 error words, good frames exact and ACKed, no pull outside).
+Dominant delimiter after a 0: frame read to its end, not ACKed, the error word right after its last chunk, the next
+6 frames exact and ACKed; R107's program ACKs it (the planted fault, fails the test). After a 1: that frame and the
+next lost and not ACKed (the engine takes the ACK slot as a chunk, then the EOF as a stuff error), the rest exact, no
+pull outside a slot, the same on R107's program. Model: 0, +-3.2, +3.5, -4.5 % received; +4, -5 % lost (as before).
+RTL +5.5 % and +6.5 %: no pull outside; +6 %: the same two early pulses as R107; +7 %: one. explore/pio 101/101 -> 102/102 (1054 s);
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** partial, as expected for one word: the form error after a 0 is now refused (a real CAN rule R107 broke),
+at no cost in tolerance. The early ACKs past the rate limit are not touched: they follow a recessive sample, so only
+a CRC check (no XOR on D1) would stop them. P1 is closed; the memory is full.
+**Lesson:** none new (L18 again: the last word of a full memory buys one check, not a class of them).
+**Inbox:** none open.
+**Next:** R110 (C0): the promotion checklist and a dry run that builds the promoted tree in a scratch folder and
+runs D1's suite there, `src/` untouched.
+
+---
+
 ## R108 · 2026-12-20 17:55 · REVIEW · P1 closed (done); C0 promotion readiness chosen
 **Hypothesis:** If this review closes P1 on its evidence, merges the recovery candidates into one lesson and picks
 promotion readiness as the next direction, then the 11 Explore days left go to making the 2027-01-01 promotion a

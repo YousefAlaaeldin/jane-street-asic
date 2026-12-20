@@ -685,6 +685,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   a restart does not clear the TX FIFO). Limits, measured: no CRC check (no XOR on D1), so it ACKs a corrupt frame;
   past the rate limit (+6 %) a misread frame that hits no stuff error is ACKed 5-11 bits early. Not a held-out pass
   (CAN is listed as a transmitter); it answers FUNDAMENTALS' "two of three, never all three" with "all three".
+  R109 (the extra step): `delim_check=True` (64 words; DRAIN ends at 63 and falls through the 63 -> 0 wrap, the freed
+  word checks the delimiter on the Z path). A dominant delimiter after a 0: read, not ACKed, error word right after
+  its last chunk, next frames exact and ACKed (R107's program ACKs it: the planted fault). After a 1 (a data 0 path
+  with no ACK check): that frame and the next lost and not ACKed, the rest exact, no pull outside a slot (measured,
+  same on R107's program, kept as a test). The +6 % early ACKs remain (same two pulses; +7 % one): they follow a
+  recessive sample, so only a CRC check would stop them. Canonical listing for the write-up: R109's.
 - **Why now, and why this:** Yousef put the full CAN receiver in scope once D1 had 64 words (2026-12-18). It is the
   one protocol class no D1 program has done (FUNDAMENTALS, open questions: a receiver that recovers the clock from
   data with bit stuffing gets two of destuff, resync and ACK, never three). Held-out credit needs zero RTL change

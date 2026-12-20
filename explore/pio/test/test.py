@@ -4368,7 +4368,7 @@ def assemble(items):
     return [it(labels) for it in items if not isinstance(it, str)], labels
 
 
-def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
+def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False, delim_check: bool = False):
     """Full CAN receiver, 53 words. Times in ticks are written relative to the sample of the bit being handled.
     `idle_ticks` > 0 (R106, 57 words): START (PC 0, where a restart and both error paths enter) first waits for the
     bus to stay recessive that long, polling every 3 ticks, so a restart or an error in the middle of a frame cannot
@@ -4376,7 +4376,11 @@ def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
     `err_drain` (R107, 7 more words; 64 with the idle wait): both error exits (a dominant stuff bit, 6 recessive)
     go to ERR, which pushes the word 1 (IN Y 32 replaces the ISR, so a partial chunk is dropped; with chunks of at
     most 31 bits every chunk word has bit 0 = 0, so the host can tell it apart) and then pulls TX words until the 0
-    that ends a frame's list ("ACK next"), so no stale chunk length is left for the next frame; then START."""
+    that ends a frame's list ("ACK next"), so no stale chunk length is left for the next frame; then START.
+    `delim_check` (R109, with both above, still 64 words): when the CRC delimiter came by the Z path (after a 0, the
+    only path where it can be dominant), ACKZ checks it is recessive before the ACK; a dominant one (a form error)
+    falls through into ERR. The word comes from DRAIN's last JMP: DRAIN then ends at address 63 and falls through the
+    wrap to START (address 0)."""
     T, S, NP = CANFULL_T, CANFULL_S, CANFULL_NP
     it = []
     a = it.append
@@ -4408,7 +4412,7 @@ def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
     a(lambda l: push())                                   # 2
     a(lambda l: pull())                                   # 3
     a(lambda l: out(X, 32))                               # 4
-    a(lambda l: jmp(l["ACK"], X_ZERO))                    # 5: that bit was the CRC delimiter
+    a(lambda l: jmp(l["ACKZ" if delim_check else "ACK"], X_ZERO))   # 5: that bit was the CRC delimiter
     a("ZD")
     a(lambda l: jmp(l["ZCH"], PIN))                       # 6: 1 = changed
     a(lambda l: jmp(l["Z"], Y_DEC, delay=T - 8))          # 7: run < 5: Z at T; else the stuff bit at T
@@ -4449,6 +4453,9 @@ def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
     a("ACK")                                              # 6 (Z) or 10 (O) ticks after the delimiter's sample
     a(lambda l: jmp(l["ACK"] + 1, delay=21))              # to the delimiter's end
     a(lambda l: jmp(l["FRAME"], delay=T - 1, side=1))     # drive dominant for one bit (side-set: pin 0 driven)
+    if delim_check:
+        a("ACKZ")                                         # 6 ticks after the delimiter's sample
+        a(lambda l: jmp(l["ACK"], PIN))                   # recessive: ACK (7 ticks after); dominant: ERR
     if err_drain:
         a("ERR")
         a(lambda l: set_(Y, 1))
@@ -4458,8 +4465,11 @@ def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
         a(lambda l: pull())                               # waits for the host, side-set 0: never drives
         a(lambda l: out(X, 32))
         a(lambda l: jmp(l["DRAIN"], X_DEC))               # not yet the list's 0
-        a(lambda l: jmp(l["START"]))
-    return assemble(it)[0]
+        if not delim_check:
+            a(lambda l: jmp(l["START"]))
+    prog, labels = assemble(it)
+    assert not delim_check or (err_drain and len(prog) == 64 and labels["DRAIN"] + 2 == 63), "DRAIN must end at 63"
+    return prog
 
 
 def canfull_chunks(ident, data=(), rtr=False, dlc=None, cap=32, **_):
@@ -4864,3 +4874,56 @@ async def test_canrx_full_error_rate_limit(dut):
     dut._log.info(f"+5 %: errors {log['errors']}, frames {len(log['frames'])}, acks {acks}, pulls {runs}")
     assert log["errors"] > 0, "the error exit should be taken at +5 %"
     assert all(inside for _, _, inside in runs), runs
+
+
+# ---- P1 (R109): the spare word checks the CRC delimiter before the ACK ----
+# R107's 64 words ACK whatever the Z path sampled as the CRC delimiter; a dominant delimiter is a form error, and a
+# frame misread past the rate limit ends its chunk list early on a bit that may be dominant. ACKZ checks it on the Z
+# path (the O path only reaches the ACK after a recessive sample), for the word DRAIN's last JMP used to take.
+
+CANFULL_FORM_FRAMES = CANFULL_FRAMES[:3] + [(0x2A5, (0x7E, 0x55), dict(crc_delim=0))] + CANFULL_FRAMES[3:]
+
+
+@cocotb.test()
+async def test_canrx_full_delim_check(dut):
+    """P1 (R109): the 64-word receiver with the delimiter check passes R107's checks unchanged (model at 0, +-3.2 %;
+    RTL with R107's 3 unstuffed frames at 0 and +-3.2 %: one error word each, the good frames exact and ACKed, no
+    pull outside a slot); and a frame whose CRC delimiter is dominant is read to its end but not ACKed: the program
+    gives the error word right after its last chunk, and the next frames are exact and ACKed. A dominant delimiter
+    after a 1 (it arrives as a data 0, on a path with no ACK check and no word left) is measured, not fixed: that frame
+    and the next are lost and not ACKed (the engine takes the ACK slot as one more chunk, then 6 recessive bits as a
+    stuff error), the frames after are exact and ACKed, and nothing is pulled outside a slot."""
+    prog = canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)
+    assert len(prog) == 64
+    for e in (0.0, 0.032, -0.032):
+        assert canfull_ok(*canfull_model_run(CANFULL_FRAMES, e, program=prog, cap=31), CANFULL_FRAMES, 31), e
+    for e in (0.0, 0.032, -0.032):
+        log = {}
+        words, acks = await canfull_session(dut, CANFULL_ERR_FRAMES, cpb=CAN_CPB * (1 + e), program=prog,
+                                            give_up=2400, cap=31, log=log)
+        assert log["aborted"] == 0 and log["errors"] == len(CANFULL_ERR_LOST), (e, log["aborted"], log["errors"])
+        canfull_check_safe(dut, log, acks, len(CANFULL_ERR_FRAMES), CANFULL_ERR_LOST, CANFULL_ERR_FRAMES, cap=31)
+    log = {}
+    words, acks = await canfull_session(dut, CANFULL_FORM_FRAMES, program=prog, give_up=2400, cap=31, log=log)
+    bad = 3
+    exp = [canfull_expected(i, d, **{k: v for k, v in kw.items() if k != "crc_delim"})
+           for i, d, kw in CANFULL_FORM_FRAMES]
+    exp[bad] = exp[bad][:-1] + [0]                         # the frame as sent: its delimiter dominant
+    got = [canfull_frame_bits(f, 31) for f in log["frames"]]
+    assert got == exp, "frames differ: " + str([(k, len(g), len(x), [b for b in range(min(len(g), len(x)))
+                                                                   if g[b] != x[b]]) for k, (g, x) in enumerate(zip(got, exp)) if g != x])
+    assert acks == [k != bad for k in range(len(CANFULL_FORM_FRAMES))], acks
+    assert log["errors"] == 1, log["errors"]
+    k = sum(len(f) for f in log["frames"][:bad + 1])      # the error word follows the bad frame's last chunk
+    assert words[k] == 1, [hex(w) for w in words[k - 2:k + 2]]
+    assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
+    i, d, kw = CANFULL_FRAMES[1]                           # its last bit before the delimiter is a 1
+    assert can_wire_bits(i, d, **kw)[-11] == 1
+    frames = CANFULL_FRAMES[:2] + [(i, d, dict(kw, crc_delim=0))] + CANFULL_FRAMES[2:5]
+    log = {}
+    words, acks = await canfull_session(dut, frames, program=prog, give_up=2400, cap=31, log=log)
+    exp = [canfull_expected(i, d, **kw) for i, d, kw in CANFULL_FRAMES[:5]]
+    got = [canfull_frame_bits(f, 31) for f in log["frames"]]
+    assert acks == [True, True, False, False, True, True] and log["errors"] == 1, (acks, log["errors"])
+    assert got[:2] == exp[:2] and got[-2:] == exp[3:5], len(got)
+    assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
