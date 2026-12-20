@@ -876,6 +876,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   break it while `fifo_props.sv` still proves; R115's three faults still break `fifo_props.sv`. Limit: a bounded check
   from reset cannot reach a FIFO push (about 85 clocks; 60 steps 49 s, 100 steps out of WebAssembly memory), so
   reachability rests on the simulation tests.
+  R117 (step 3 of 4): `engine_props.sv` on `pio_engine` alone with every input free (`// top:` line in `run.sh`):
+  fetch (`instr == imem[pc]` except the clock after a host write to the fetched address), FIFO handshakes, stall,
+  stop and "only an executed instruction changes state" (12 assertions), proven at induction length 1 (~1.6 s,
+  111k variables). Four planted faults and four false variants each give a real counterexample from reset at depth
+  2-3. Three property groups are now proven with planted faults, which meets V2's "done when".
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

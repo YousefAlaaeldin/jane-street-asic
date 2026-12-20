@@ -17,6 +17,38 @@ Template:
 
 ---
 
+## R117 · 2026-12-21 00:21 · WORK · V2 formal checks (step 3: the engine)
+**Hypothesis:** If `pio_engine` is proven on its own with every input free (configuration, FIFO flags and data, pins,
+program writes, `run`), comparing each clock with the one before, then the stall, stop and "only an executed
+instruction changes state" rules and the FIFO handshakes prove at induction length 1, because each is a one-clock
+consequence of how `exec`, `stall` and `pc_next` gate the registers; and, with free inputs, false assertions and
+planted faults give real counterexamples from reset within a few clocks (unlike R116, where the host port made FIFO
+events about 85 clocks deep).
+**Did:** INBOX empty (rechecked); CI: R116 just pushed, runs queued. `run.sh`: optional `// top:` line (default the
+chip's top). New `explore/pio/formal/engine_props.sv` (12 assertions; the 64 program words exposed as `imem[0]`..
+`imem[63]`; yosys selection patterns take `[0123456789]`, not `[0-9]`, found by a missing-port error). PC "stays in
+0-63" from V2's plan was dropped as a property: the PC is 6 bits, so it says nothing; replaced by the fetch property.
+README row and a paragraph: the fetch property corrects the engine's header comment ("`instr` always holds
+`imem[pc]`"): after a host write to the word being fetched, `instr` keeps the old word until the PC moves (one clock
+when stopped). Programs are loaded with the engine stopped, so no test meets it; the RTL comment is left as is (any
+edit under `src/` would end the freeze, rule 6). Throwaway in `loop/.build/r117/`: 4 planted faults, 4 false
+variants. No RTL, test or bench change. Slip: one command ran a read-only `git status` inside WSL (output discarded),
+against GUARDRAILS rule 10; no effect, not repeated.
+**Measured:** `engine_props.sv` proven at induction length 1 (base 114k, step 111k variables, ~1.6 s); all three files
+3.8 s. Planted faults (stalled instruction still executes; pins updated while stopped; PULL pops an empty FIFO;
+fetch reads `imem[pc]` instead of `imem[pc_next]`) and false variants (no stall ever, no fetch-address hit ever, run
+never low, pins never move in a stall): each "model found for base case", at depth 2-3. `src/` 3/3; explore/pio not
+re-run (105/105 at R113, no change under its `src/` or `test/`); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. Three property groups (FIFO bounds and status, FIFO order, engine stall/stop/fetch) are proven on
+the unchanged RTL, each broken by planted faults: V2's "done when" is met at step 3 of 4.
+**Lesson:** candidate C33: prove a block on its own with free inputs where the property allows it: it is a stronger
+statement than through the top, and non-vacuity comes for free as short counterexamples.
+**Inbox:** none open.
+**Next:** R118 (V2): run the proofs with the suite (a cocotb test or `loop/test.sh` hook that calls `run.sh`, so a
+future RTL change that breaks a property fails the suite), then R119 spare and the R120 review.
+
+---
+
 ## R116 · 2026-12-21 00:17 · WORK · V2 formal checks (step 2: FIFO order)
 **Hypothesis:** If a wrapper follows one word chosen by a free input through each FIFO (its value and how many words
 are ahead of it) and asserts that the pop taking it comes when none are ahead and delivers its value, then induction

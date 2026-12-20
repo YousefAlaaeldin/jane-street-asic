@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # V2: prove D1's formal properties by induction with yosys's built-in SAT solver (no other tool).
 # Run inside WSL from the repo root:   bash explore/pio/formal/run.sh [props.sv ...] [--src DIR]
-# Each property file is a wrapper `formal_top` around the unchanged RTL; its "// expose:" line names internal
+# Each property file is a wrapper `formal_top` around the unchanged RTL (the top module, or the module named on an
+# optional "// top:" line, e.g. pio_engine with every input free); its "// expose:" line names internal
 # signals that yosys's `expose` turns into ports of the top module first (this yosys has no `bind`), so GUARDRAILS
 # rule 6 holds. The design is flattened and its memories mapped to flip-flops before `expose`, so a FIFO word is
 # the wire txf[0] (port \txf[0] ) and an engine port is the wire u_eng0.tx_data. Exposed wires are marked keep
@@ -29,10 +30,11 @@ ok=1
 for f in "${files[@]}"; do
   log="/tmp/formal_$(basename "$f" .sv).log"
   sigs=$(sed -n 's#^// expose: ##p' "$f" | head -1)
+  top=$(sed -n 's#^// top: ##p' "$f" | head -1); top=${top:-tt_um_yousefalaaeldin_protoemu}
   # names are yosys selection patterns (txf?[0123]? matches the memory words txf[0]..txf[3]): no shell globbing
   sel=$(set -f; for s in $sigs; do printf 'w:%s ' "$s"; done)
   yowasp-yosys -p "read_verilog -sv $src/host_spi.v $src/pio_engine.v $src/project.v;
-    hierarchy -top tt_um_yousefalaaeldin_protoemu; proc; flatten; cd tt_um_yousefalaaeldin_protoemu; setattr -set keep 1 $sel;
+    hierarchy -top $top; proc; flatten; cd $top; setattr -set keep 1 $sel;
     memory -nordff; expose $sel; cd ..;
     read_verilog -sv -formal $f; hierarchy -top formal_top; prep -top formal_top; flatten; memory; chformal -lower; opt_clean;
     $satcmd" \

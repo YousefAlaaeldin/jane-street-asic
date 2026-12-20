@@ -135,7 +135,7 @@ the bytes that load SPI mode 3.
 `bash explore/pio/formal/run.sh` (WSL, about 1 s per file) proves properties of the unchanged RTL by induction with
 yosys's built-in SAT solver (`yowasp-yosys`, no other tool). Each `formal/*_props.sv` is a wrapper `formal_top`
 around the top module; its `// expose:` line names internal signals that yosys's `expose` makes ports first (this
-yosys has no `bind`), so `src/` is not edited. The proof starts from reset (rst_n low in step 1, free afterwards);
+yosys has no `bind`), so `src/` is not edited; an optional `// top:` line proves a submodule instead. The proof starts from reset (rst_n low in step 1, free afterwards);
 `-set-init-zero` keeps undefined-value modelling off, which otherwise makes the induction step fail on states that
 cannot occur. `--src DIR` proves the same properties on another copy of the RTL (for planted faults; it must be
 inside the repo, since the WebAssembly yosys cannot see `/tmp`). Before `expose` the design is flattened and its
@@ -147,7 +147,13 @@ reset instead (a bounded check, to show a deliberately false assertion is reacha
 | File | Proven (for every input sequence) | Planted faults that break it |
 |---|---|---|
 | `fifo_props.sv` (R115) | TX and RX FIFOs hold 0-4 words; write pointer = read pointer + level (mod 4); status bits 0-6 equal full, empty, level, not empty, full | a push accepted while full and an RX pop while empty (the induction step fails up to length 8); TX full and empty swapped in the status byte (a counterexample in the first step) |
+| `engine_props.sv` (R117) | on `pio_engine` alone (`// top: pio_engine`), every input free on every clock: `instr == imem[pc]` except in the clock after a host write to the address being fetched (the read returns the old word); PULL pops only a non-empty TX FIFO and PUSH never pushes to a full RX FIFO, and neither happens while stopped or stalled; a stalled PULL, PUSH or WAIT changes no register (PC, delay, X, Y, OSR, ISR) and the pins only inside the side-set window; run low keeps X, Y, OSR, ISR and the pins and sends PC and the delay count to 0; only an executed instruction changes X, Y, OSR, ISR, the pins change only on a tick with no delay pending, and between ticks or during a delay only the delay count moves (one per tick) | a stalled instruction that still executes (`exec` without `!stall`), the pins updated while stopped, PULL popping an empty FIFO, the fetch reading `imem[pc]` instead of `imem[pc_next]` (each: a counterexample from reset at depth 2-3) |
 | `order_props.sv` (R116) | every word leaves each FIFO unchanged, on exactly the pop after the words that were ahead of it when it was pushed (first in, first out), checked against the word the engine is actually given (`u_eng0.tx_data`) and the word the host reads (`rxf_head`); a one-word scoreboard follows a word chosen by a free input, so this covers every word | the TX memory written on a host write while full (overwrites the oldest word; `fifo_props.sv` still proves), the host reading the RX word at the write pointer, the engine given the TX word at the write pointer (each: the induction step fails up to length 8) |
+
+For the engine alone the inputs are free, so false assertions and planted faults show up as real counterexamples
+from reset within 3 clocks. The fetch exception is a correction to the engine's header comment ("`instr` always holds
+`imem[pc]`"): a host write to the word being fetched leaves the old word in `instr` until the PC moves (or, with the
+engine stopped, for one clock). Programs are loaded with the engine stopped, so no test meets it.
 
 Limits. Induction proves a property from every state that satisfies the assertions, so a planted fault shows up as a
 failed induction step even when the base case finds no counterexample within 8 steps: a host frame takes about 85
