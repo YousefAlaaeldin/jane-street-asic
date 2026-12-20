@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R114 · 2026-12-20 21:16 · REVIEW · C0 closed (done); V2 formal checks chosen
+**Hypothesis:** If this review closes C0 on its evidence and picks formal checking as the work between reviews, then
+the remaining Explore steps raise verification depth (scoring item 4, the one kind of checking D1 lacks) while
+held-out models keep coming one per review, because rule 5 allows models only in reviews and C0 left promotion a
+rehearsed copy.
+**Why a review now:** R114 is a multiple of 6, and C0 used its budget (4 of 4).
+**Did:** Read R109-R113; INBOX empty (rechecked); CI through curl: R112's `test` and `docs` green, R111-R113's gds
+runs in progress, none red. DIRECTIONS: **C0 done** with its outcome (dry run, assembler, program files, datasheet,
+all rehearsed in the promoted tree; left for the day: the commit, README's top paragraph, the docs action on the
+new `docs/info.md`). Feasibility probe for formal checking: a toy counter property proved by induction with
+`yowasp-yosys` (`read_verilog -formal; prep; chformal -lower; sat -tempinduct -prove-asserts`; without `chformal
+-lower` the `$check` cells have no SAT model). **V2** written before starting: hypothesis (FIFO bounds and status
+agreement, FIFO order, PC range and stalls, CTRL freeze, each proven by induction on the unchanged RTL with a planted
+fault), steps R115-R118, done when, budget 4 (+1 spare), exit rule (bounded depth if induction will not close; no
+RTL change). FUNDAMENTALS (last reviewed R114): clarity evidence from C0 and the formal-checking gap. LESSONS: C29
+stays a candidate (one case); nothing else new from R110-R113. STATUS. No held-out model this review: it began 67
+minutes into the session, and a model with self-tests and mutation checks is a full step; the R120 review adds one.
+No code, bench or test change.
+**Measured:** nothing new (a review). C0 in numbers: explore/pio 102 -> 105 tests (three text and datasheet tests),
+promoted tree GL subset 14/14 + text tests 3/3 + D0 3/3, six `.pio` files, zero RTL change since `c09d6df`.
+**Result:** done. C0 closes; V2 starts at R115.
+**Lesson:** none new (C29 stays a candidate).
+**Inbox:** none open.
+**Next:** R115 (V2): `explore/pio/formal/` harness and `run.sh` proving the TX/RX FIFO bounds and that the status
+byte agrees with them, with one planted fault that the proof catches.
+
+---
+
 ## R113 · 2026-12-20 20:55 · WORK · C0 promotion readiness (step 4: D1's datasheet draft)
 **Hypothesis:** If D1's `docs/info.md` is drafted now from the README tables, with a "How to test" written as exact
 host bytes and a test that checks its listing and frames against the UART tests, then promotion installs a datasheet

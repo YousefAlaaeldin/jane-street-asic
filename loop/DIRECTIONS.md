@@ -775,7 +775,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   the CRC delimiter is recessive before ACKing).
 
 ## C0 promotion readiness: make the 2027-01-01 promotion of D1 a mechanical copy
-- **Status:** chosen in the R108 review; starts at R110 (after P1's extra step, R109).
+- **Status:** **done (R114 review): 4 of 4 steps (R110-R113), "done when" met.**
+- **Outcome (R114):** promotion is rehearsed end to end in a scratch tree: `tools/promote.sh` moves D0 to
+  `explore/d0/`, installs D1's RTL, tests, `programs/` and the datasheet, rewrites `info.yaml`, and passes the GL
+  subset 14/14, the full suite (R110: 102/102), the three text tests 3/3 and D0 3/3. Every D1 program has an exact
+  text form (R111: disassemble -> assemble exact on 44 builder programs, 2000 random programs, 50000 random words);
+  six example programs are `.pio` files proven equal to the builders (R112); the datasheet draft's listing and frames
+  are checked by a test (R113). Hypothesis (a) and (b) held; no RTL change (`git diff c09d6df -- explore/pio/src`
+  empty throughout). Left for Converge, as planned: the commit itself, the README's top paragraph, and the docs
+  action on the new `docs/info.md` (it only runs on `docs/`).
 - **Why now, and why this:** Yousef (2026-12-18): spend the rest of Explore on whatever makes D1 stronger or makes its
   promotion on 2027-01-01 smooth. Converge (10 days) must promote D1, build protocols, the assembler and example
   programs; Freeze then allows only tests, timing and documentation. Today every D1 program exists only as Python
@@ -823,6 +831,36 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   listing and the five frames against the UART tests' program and registers. `promote.sh` installs it as
   `docs/info.md` without its draft note and runs the three text tests in the promoted tree (3/3). C0's steps are
   done: the R114 review scores it.
+
+## V2 formal checks of D1's RTL with yosys's built-in SAT solver
+- **Status:** chosen in the R114 review; starts at R115.
+- **Why now, and why this:** scoring item 4 names directed, random, formal and gate-level checking; D1 has all but
+  formal (V1, R102: "formal checking (no property or equivalence proof)" not done). The held-out score (item 1)
+  grows only through new models, which GUARDRAILS rule 5 allows only in reviews (one per review; the STATUS question
+  to Yousef stands), so work runs between reviews are free for this. R114 checked feasibility: `yowasp-yosys`
+  (already installed) proves a toy property by induction with `read_verilog -formal; prep; chformal -lower; sat
+  -tempinduct -prove-asserts`, with no new tool. The RTL must not change (rule 6): properties go in a separate
+  harness (`explore/pio/formal/`) that instantiates the design or uses yosys's `expose` on internal signals.
+- **Hypothesis:** properties that the directed and random tests check only on the paths they happen to take can be
+  proven for every input sequence on the real RTL: (1) the TX and RX FIFOs never hold more than 4 words, the status
+  byte's full, empty and level bits always agree with them, and words leave in the order they came (a two-word
+  scoreboard); (2) the engine's PC stays in 0-63 and a stalled PULL, PUSH or WAIT changes no state but the side-set
+  pins; (3) CTRL 0 freezes every engine register. Expected: each proves by induction within minutes, or the solver
+  finds a counterexample, which is either a real bug (fixed only through a new freeze: stop and tell Yousef) or a
+  missing invariant (strengthen and retry).
+- **Steps:** R115 the harness and script (`explore/pio/formal/run.sh`, run from `loop/`-style WSL commands) with the
+  FIFO-level and status properties, plus a planted fault showing the proof fails; R116 FIFO order; R117 the engine's
+  stall and CTRL-freeze properties; R118 a test or CI-free check that runs the proofs with the suite (a cocotb test
+  that calls the script, or a line in `loop/test.sh`'s caller); then the R120 review (R119 spare).
+- **Inherits:** V1's planted-fault habit (L7: every check seen to fail), L24 (a passing suite is not robustness),
+  `loop/synth.sh` (yowasp-yosys in WSL).
+- **Done when:** at least three property groups above are proven by induction on the unchanged RTL, each with a
+  planted fault that breaks it; or 2026-12-31.
+- **Budget:** 4 steps (R115-R118), plus R119 spare; review R120.
+- **Exit / park rule:** if induction cannot close a property in two steps of strengthening, record the bounded depth
+  reached (`sat -seq N`) as the result and move on; no RTL change in this direction.
+- **Held-out models:** the R120 review adds the next model (R114 wrote none: the review began 67 minutes into the
+  session, and a model with its self-tests and mutation checks is a full step on its own).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

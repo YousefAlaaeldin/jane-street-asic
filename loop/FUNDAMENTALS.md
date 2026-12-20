@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R108 (2026-12-20).*
+*Last reviewed: R114 (2026-12-20).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -274,6 +274,12 @@ bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/
   L29). What is still missing is arithmetic: no CRC check (no XOR), so it ACKs a corrupt frame, and past the rate
   limit (+6 %) it ACKs a misread frame early. So "two of three, never all three" (R089) was a 32-word limit; at 64
   words the limits are the memory (full) and the missing XOR.
+- Clarity (R110-R113, C0): every D1 program has an exact text form in a PIO-like syntax (labels, `side`,
+  `[delay]`, constants), proven by round trips over every builder program and random words, and the main programs
+  are `.pio` files the tests check against the builders **[evidence: R111, R112]**. The syntax borrows PIO's look,
+  so the differences (8-bit delays, side-set set up by register, blocking `pull`/`push`, no `mov`, `irq`, `.wrap`)
+  are written down for readers who know PIO. Formal checking is the one kind of checking still untried on D1;
+  `yowasp-yosys`'s built-in SAT can do induction proofs with no new tool **[evidence: R114 probe]** (V2).
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

@@ -242,7 +242,8 @@ on it. *Evidence: R105, R106, R107 (one program, three failure modes, each seen 
   swapped (planted in R111); only the hand-written CAN receiver text, compared with the Python builder's words,
   caught it. Pair every round-trip test with one source written independently of the code under test. *Evidence:
   R111 (one case, a planted fault). Confidence: low.*
-- (R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
+- (R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.
+  R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
   R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
   sweep) merged into L7, two cases; C25 and C26 stay candidates, one case each. R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
