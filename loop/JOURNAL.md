@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R115 · 2026-12-20 21:17 · WORK · V2 formal checks (step 1: FIFO bounds and the status byte)
+**Hypothesis:** If a wrapper around the unchanged top module asserts that each FIFO holds 0-4 words, that its write
+pointer equals its read pointer plus its level, and that the status byte's bits 0-6 equal what they claim, then
+yosys's built-in SAT proves all of it by induction in seconds, because pushes and pops are gated by full and empty
+and the status byte is combinational from the levels; and planted faults in a copy of the RTL break the proof.
+**Did:** INBOX empty; CI through curl: R112's `test`/`docs` green, gds runs in progress, none red. New
+`explore/pio/formal/fifo_props.sv` (module `formal_top`: instantiates the top, 9 assertions while rst_n is high) and
+`explore/pio/formal/run.sh` (reads the RTL, `expose`s the signals on the file's `// expose:` line, reads the
+wrapper, `prep; flatten; memory; chformal -lower`, then `sat -tempinduct -prove-asserts -set-init-zero -set-at 1
+rst_n 0 -seq 1 -maxsteps 8`; `--src DIR` for another RTL copy; prints `formal_ok`). Four obstacles, each found by a
+failed run: `bind` is a syntax error in this yosys (Yosys 0.71 WebAssembly), so a wrapper plus `expose`;
+`$mem_v2` has no SAT model until `memory`; with `-set-init-undef` the induction step failed up to length 8 (undefined
+values admit impossible states), with `-set-init-zero` it proves at length 1; the WebAssembly yosys cannot open
+`/tmp`, so planted copies live in `loop/.build/` (gitignored). README section "Formal checks". Throwaway: three
+planted faults in copies (`txf_push = fifo_we`, `rxf_pop = rx_pop_host`, status TX full and empty swapped). No RTL,
+test or bench change.
+**Measured:** `fifo_props.sv` proven: base case and induction step at length 1, 84700 variables, about 1 s. Planted
+faults: push while full and RX pop while empty: induction fails at every length to 8 (no proof); status swap: a
+counterexample in the base case at step 1. `src/` 3/3; explore/pio not re-run (no change under `test/` or `src/`;
+105/105 at R113); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: the first formal proof on D1, on the real RTL, with the tool already installed.
+**Lesson:** candidate C30: when an induction proof fails with undefined-value modelling on, rerun with defined
+initial values before strengthening invariants; the failure may be states with x that cannot occur.
+**Inbox:** none open.
+**Next:** R116 (V2): FIFO order: a scoreboard in the wrapper (an arbitrary chosen word index, its data on push and on
+pop) proving every word leaves the TX and RX FIFOs unchanged and in order.
+
+---
+
 ## R114 · 2026-12-20 21:16 · REVIEW · C0 closed (done); V2 formal checks chosen
 **Hypothesis:** If this review closes C0 on its evidence and picks formal checking as the work between reviews, then
 the remaining Explore steps raise verification depth (scoring item 4, the one kind of checking D1 lacks) while

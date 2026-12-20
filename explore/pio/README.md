@@ -130,6 +130,20 @@ the bytes that load SPI mode 3.
 - there is no `.wrap`: a program that runs off address 63 continues at 0 (the CAN receiver uses this);
 - pin bases, counts, shift directions and the clock divider are host registers, not directives in the text.
 
+## Formal checks (V2, R115-)
+
+`bash explore/pio/formal/run.sh` (WSL, about 1 s per file) proves properties of the unchanged RTL by induction with
+yosys's built-in SAT solver (`yowasp-yosys`, no other tool). Each `formal/*_props.sv` is a wrapper `formal_top`
+around the top module; its `// expose:` line names internal signals that yosys's `expose` makes ports first (this
+yosys has no `bind`), so `src/` is not edited. The proof starts from reset (rst_n low in step 1, free afterwards);
+`-set-init-zero` keeps undefined-value modelling off, which otherwise makes the induction step fail on states that
+cannot occur. `--src DIR` proves the same properties on another copy of the RTL (for planted faults; it must be
+inside the repo, since the WebAssembly yosys cannot see `/tmp`).
+
+| File | Proven (for every input sequence) | Planted faults that break it |
+|---|---|---|
+| `fifo_props.sv` (R115) | TX and RX FIFOs hold 0-4 words; write pointer = read pointer + level (mod 4); status bits 0-6 equal full, empty, level, not empty, full | a push accepted while full and an RX pop while empty (the induction step fails up to length 8); TX full and empty swapped in the status byte (a counterexample in the first step) |
+
 ## Measurements
 
 | Step | Tests | Local cells / flip-flops | Logic depth (ltp) | Notes |

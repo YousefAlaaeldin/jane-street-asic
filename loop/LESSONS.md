@@ -242,6 +242,10 @@ on it. *Evidence: R105, R106, R107 (one program, three failure modes, each seen 
   swapped (planted in R111); only the hand-written CAN receiver text, compared with the Python builder's words,
   caught it. Pair every round-trip test with one source written independently of the code under test. *Evidence:
   R111 (one case, a planted fault). Confidence: low.*
+- **C30 (R115). An induction proof that fails with undefined-value modelling may be failing on states that cannot
+  occur.** D1's FIFO properties failed the induction step at every length to 8 with `-set-init-undef`, and proved at
+  length 1 with `-set-init-zero` (the induction step then ranges over all defined states). Before strengthening an
+  invariant, check the failure is not an x artefact. *Evidence: R115 (one case). Confidence: low.*
 - (R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.
   R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
   R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing

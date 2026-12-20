@@ -861,6 +861,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   reached (`sat -seq N`) as the result and move on; no RTL change in this direction.
 - **Held-out models:** the R120 review adds the next model (R114 wrote none: the review began 67 minutes into the
   session, and a model with its self-tests and mutation checks is a full step on its own).
+- **Progress:** R115 (step 1 of 4): `explore/pio/formal/run.sh` and `fifo_props.sv`: both FIFOs' bounds, pointer and
+  level agreement and the status byte's bits 0-6 are proven by induction at length 1 (about 1 s, 85k variables).
+  Found on the way: this yosys has no `bind` (so a wrapper plus `expose`), `$mem` needs `memory` before `sat`,
+  undefined-value modelling (`-set-init-undef`) makes the induction step fail on impossible states (so
+  `-set-init-zero`), and the WebAssembly yosys cannot read `/tmp` (planted copies go in `loop/.build/`). Three planted
+  faults break the proof (push while full, RX pop while empty: no induction up to 8; status TX full/empty swapped:
+  a counterexample at step 1).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
