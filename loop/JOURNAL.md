@@ -17,6 +17,39 @@ Template:
 
 ---
 
+## R105 · 2026-12-20 16:20 · WORK · P1 full CAN receiver on D1 (step 3: start-up and the host deadline)
+**Hypothesis:** If the full receiver starts from reset with no host, it stores frame 1's chunk 1 and then waits at
+PULL without ever driving the bus (every instruction before the ACK has side-set 0); and a host later than the
+chunk-2 deadline (8 bit times, 3840 clocks, less its read time) loses frames, because the engine waits at PULL past
+the bits it should have sampled. What a late host does after that (one frame lost, or more) is the open question.
+**Did:** INBOX empty (rechecked). `canfull_session` gains `host_delay` (clocks between reading a frame's chunk 1
+and queuing its chunk words), `with_host=False` (no TX word at all) and `log` (every clock the design pulls the line,
+and each frame's ACK slot); `canfull_pull_runs` turns the pulls into pulses, each marked inside or outside its slot
+(+-700 clocks). New tests: `test_canrx_full_no_host` and `test_canrx_full_host_deadline` (3000 clocks late: all 8
+exact and ACKed, every pulse inside a slot; 4000 late: frames lost). Found on the way and fixed before measuring: my
+first no-host run had a host after all, because the parameter `host` was overwritten by `host = await reset(dut)`
+(renamed `with_host`); that wrong run is the proof the no-host check can fail (with a host, 8 ACK pulses). Measured
+with a throwaway sweep of the delay (2000, 3000, 3400, 4000, 6000, 12000 clocks). README row, DIRECTIONS (P1 R105
+and the R106 plan), LESSONS (candidate C27), STATUS. No RTL or bench change.
+**Measured:** no host: 1 RX word (frame 1's SOF..DLC, exact), no pull, no ACK across 8 frames. Host delay 2000 and
+3000 clocks: 8/8 exact and ACKed, 8 pulses all in slot. 3400: 0 of 7 decoded frames right, 1 of 8 ACKed, 7 pulses
+of which 5 outside a slot (frame 1's ACK one bit late). 4000: 0 ACKed, 7 pulses all outside a slot; 6000 and 12000
+the same pattern. New tests 11 s and 29 s. explore/pio 95/95 -> 97/97; `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** partial: start-up is safe, but a late host is not just a lost frame: the engine resumes a bit late and
+out of step with the host's chunk queue, every later frame is lost and the receiver pulls the bus for a whole bit in
+the middle of other frames. On a real bus that is a bit error that destroys other nodes' frames, so it needs a fix
+before the receiver is shown as a working node.
+**Lesson:** candidate C27: a program that blocks on the host mid-transfer turns a late host into wrong output; give
+every host-fed program a deadline test with a late host (the from-reset check, L25, cannot see it).
+**Inbox:** none open.
+**Next:** R106 (P1): make a late host fail safe with no RTL change: the host knows when it read chunk 1, so past its
+budget it stops and restarts the engine instead of writing (the engine is then waiting at PULL, side-set 0), and
+START waits for 11 recessive bits so a restart mid-frame cannot take a data edge as SOF; test with 4000 and 12000
+clocks late: the late frame lost, the next frames exact and ACKed, no pulse outside a slot.
+
+---
+
 ## R104 · 2026-12-20 16:05 · WORK · P1 full CAN receiver on D1 (step 2: the program on the RTL)
 **Hypothesis:** If R103's 53-word program runs on the RTL with the bench's `CanSender` and the design's pin 0 sharing
 one open-drain bus, the 8 frames come out exact and ACKed at 0 and +-3.2 % and the rate limit falls where the model

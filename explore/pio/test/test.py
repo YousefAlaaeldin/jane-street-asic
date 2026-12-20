@@ -4543,17 +4543,21 @@ async def test_canrx_full_model(dut):
 # soon as it has read a frame's chunk 1 queues the rest of that frame's chunk words and the next frame's 7, one word
 # whenever the TX FIFO is not full. No RTL change: `git diff c09d6df -- explore/pio/src` stays empty.
 
-async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3):
-    """Returns (RX words, ACK seen by the sender per frame)."""
+async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_host=True, log=None):
+    """Returns (RX words, ACK seen by the sender per frame). `host_delay`: clocks the host waits after reading a
+    frame's chunk 1 before it queues that frame's chunk words (R105); `with_host=False`: no host at all, not even the 7
+    before the first frame. `log`, a dict, gets "pulls": the clocks (from the first frame's SOF) at which the design
+    pulled the line, and "slots": each frame's ACK slot as (first clock, last clock)."""
     host = await reset(dut)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: int(dut.uio_out.value) & 1,
                                                          lambda: int(dut.uio_oe.value) & 1)],
                          observers=[in_bit(dut, "uio_in", 1)])
     lt = cocotb.start_soon(line.run())
     snd = CanSender(dut.clk, lambda b: line.pull("sender", 1 - b), line.level, cpb=cpb)
-    await load(host, canrx_full_program(), fifo=(7,), **CANFULL_CFG)
+    await load(host, canrx_full_program(), fifo=(7,) if with_host else (), **CANFULL_CFG)
     await start(host)
-    words, pend, state = [], [], dict(first=1, fi=0, stray=0)
+    words, pend, state = [], [], dict(first=1, fi=0, stray=0, clk=0, due=[])
+    pulls = []
 
     async def hostloop():
         while True:
@@ -4563,22 +4567,32 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3):
                 if state["fi"] < len(frames) and len(words) == state["first"]:   # chunk 1: the host has the DLC
                     ident, data, kw = frames[state["fi"]]
                     ch = canfull_chunks(ident, data, **kw)
-                    pend.extend(ch + [7])
+                    state["due"].append((state["clk"] + host_delay, ch + [7]))
                     state["first"] += 2 + len(ch) - 1
                     state["fi"] += 1
+            while state["due"] and state["due"][0][0] <= state["clk"]:
+                pend.extend(state["due"].pop(0)[1])
             if pend and not st & 0x01:
                 await host.transfer(pa.write_fifo(pend.pop(0)))
 
     async def watch():
         while True:
             await FallingEdge(dut.clk)
-            if int(dut.uio_oe.value) & ~1:
+            state["clk"] += 1
+            oe = int(dut.uio_oe.value)
+            if oe & ~1:
                 state["stray"] += 1
+            if oe & 1:
+                pulls.append(state["clk"])
 
     ht, wt = cocotb.start_soon(hostloop()), cocotb.start_soon(watch())
+    if not with_host:
+        ht.cancel()
     await snd.idle(12)
-    acks = []
+    acks, slots, t0 = [], [], state["clk"]
     for ident, data, kw in frames:
+        a0 = state["clk"] - t0 + (len(can_wire_bits(ident, data, **kw)) - 9) * cpb
+        slots.append((int(a0), int(a0 + cpb)))
         acks.append(await snd.send(ident, data, **kw))
         await snd.idle(gap)
     await snd.idle(20)
@@ -4587,6 +4601,8 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3):
     line.stop()
     await FallingEdge(dut.clk)
     assert state["stray"] == 0, "the receiver drove a pin other than pin 0's direction"
+    if log is not None:
+        log["pulls"], log["slots"] = [c - t0 for c in pulls], slots
     while (await status(host)) & 0x20:
         words.extend(await read_words(host, 1))
     return words, acks
@@ -4615,3 +4631,48 @@ async def test_canrx_full_limit(dut):
     ok = (len(got) == len(CANFULL_FRAMES) and not extra and all(acks)
           and all(g == canfull_expected(i, d, **kw) for g, (i, d, kw) in zip(got, CANFULL_FRAMES)))
     assert not ok, "5 % slow should be lost"
+
+
+
+
+def canfull_pull_runs(log):
+    """The design's pulls as (first clock, length, inside an ACK slot), a pull counted inside if it lies within its
+    slot widened by 700 clocks each way (the sender's rate and the receiver's resync move it)."""
+    runs, cur = [], None
+    for c in log["pulls"]:
+        if cur and c == cur[1] + 1:
+            cur[1] = c
+        else:
+            cur = [c, c]
+            runs.append(cur)
+    return [(r[0], r[1] - r[0] + 1, any(a - 700 <= r[0] and r[1] <= b + 700 for a, b in log["slots"])) for r in runs]
+
+
+@cocotb.test()
+async def test_canrx_full_no_host(dut):
+    """P1 (R105, L25): from reset with no host at all (not even the 7 before the first frame), the receiver stores
+    frame 1's chunk 1 (SOF..DLC, exact), then waits at PULL for the rest of the 8 frames: it never pulls the bus (no
+    ACK, so a node with no host behind it is silent), and pushes nothing else."""
+    log = {}
+    words, acks = await canfull_session(dut, CANFULL_FRAMES, with_host=False, log=log)
+    i, d, kw = CANFULL_FRAMES[0]
+    assert len(words) == 1 and [(words[0] >> (13 + b)) & 1 for b in range(19)] == canfull_expected(i, d, **kw)[:19], \
+        [hex(w) for w in words]
+    assert not any(acks) and not log["pulls"], (acks, canfull_pull_runs(log))
+
+
+@cocotb.test()
+async def test_canrx_full_host_deadline(dut):
+    """P1 (R105): the host's deadline. It must queue chunk 3's word before chunk 2 (8 bits, 3840 clocks) ends, less
+    its own read time. A host answering 3000 clocks after it has read chunk 1 receives and ACKs all 8 frames; one
+    answering 4000 clocks after loses frames (measured in R105: from 3400 clocks on, the engine resumes a bit late
+    and its later chunk words come out of step with the frames, every later frame is lost, and most of its ACK
+    pulses land outside an ACK slot)."""
+    log = {}
+    words, acks = await canfull_session(dut, CANFULL_FRAMES, host_delay=3000, log=log)
+    assert canfull_ok(words, acks, CANFULL_FRAMES), f"host 3000 clocks late: acks {acks}"
+    assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
+    log = {}
+    words, acks = await canfull_session(dut, CANFULL_FRAMES, host_delay=4000, log=log)
+    assert not canfull_ok(words, acks, CANFULL_FRAMES), "a host past the deadline should lose frames"
+    dut._log.info(f"host 4000 clocks late: acks {acks}, pulls {canfull_pull_runs(log)}")

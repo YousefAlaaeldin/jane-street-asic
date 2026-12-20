@@ -725,6 +725,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   +4.0, +4.5, -5.0 % lost); removing the ACK side-set fails the test. Zero RTL change since `c09d6df`. Left in the
   budget: R105 start-up and host margins (L24, L25: from reset with no host data, a host slower than chunk 2),
   R106-R107 spare, R108 review.
+  R105 (step 3): start-up and the host deadline. From reset with no host (no TX word at all) it stores frame 1's
+  chunk 1 exactly, then waits at PULL and never pulls the bus (`test_canrx_full_no_host`). A host answering 3000
+  clocks after reading chunk 1 is fine; 3400 and later is not (`test_canrx_full_host_deadline`; the budget is chunk
+  2, 3840 clocks, less the port's read time). Worse than a lost frame: the engine resumes a bit late, the host's
+  chunk words go out of step with the frames, every later frame is lost and 6 of 7 ACK pulses fall outside an ACK
+  slot (a bit error for other nodes on a real bus). Found because the harness logged every pull against the slots.
+  R106: make a late host fail safe: the host notices (it knows when it read chunk 1) and recovers by stop/restart
+  instead of writing; START must then not take a mid-frame falling edge as SOF (wait for 11 recessive bits, about 4
+  of the 11 spare words). Not an RTL change.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
