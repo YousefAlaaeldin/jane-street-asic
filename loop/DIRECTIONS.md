@@ -903,6 +903,13 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 ## B8 held-out round on D1 (one model per review, until Converge)
 - **Status:** active from the R120 review. *R120: the SENT model is written (`bench/protocols/sent.py`, 4
   self-tests, 5 mutation checks, sources in `bench/CHANGELOG.md`). Next: R121 paper count and the program on D1.*
+- **Progress:** step 1 (R121): SENT on D1, paper count 12 words, came out at 12: an edge timestamper (X down one
+  per 3 clocks through both parts of every pulse; push at each falling edge). **Host-assisted** (R054): the chip
+  measures, the host divides by the tick and decodes; D1 has no division, increment or XOR, so decoding on the chip
+  is out of reach, which answers the hypothesis's open question. RTL timestamps equal the model's; nominal and
+  +-20 % sensors decode exactly. Held-out D1 11 -> 12 (11 chip-handled + 1 host-assisted). Found: the bench sensor's
+  first segment is a clock short for a rising-edge sampler unless started on a falling edge (harness aligns it; bench
+  fix for R126).
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

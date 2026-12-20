@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R121 · 2026-12-21 00:58 · WORK · B8 held-out round on D1 (step 1: SENT receiver)
+**Hypothesis:** If D1 timestamps every falling edge (X counting down at one rate through the low and high parts of
+each pulse, pushed per edge), then SENT decodes on the host from 12 words with zero RTL change, accurate to a few
+clocks against a 180-clock tick, so nominal and +-20 % sensors decode exactly; and because D1 cannot divide, the
+pass is host-assisted under R054's rule (decided on paper before code).
+**Did:** INBOX empty (rechecked). Paper count first (L18): 12 words: SET X 0 and JMP X-- to make X 0xFFFF; WAIT 1,
+WAIT 0 for the first edge; IN X 16, PUSH; a low loop (JMP X-- next, JMP PIN, JMP back: 3 clocks) and a high loop (JMP
+X-- next [1], JMP PIN: 3 clocks), then JMP to the push. Both X-- jumps target the next instruction, so the fall-through
+when X passes 0 is harmless (a first draft had the low loop's X-- jump backward, which at X = 0 would have fallen
+into the high loop and timestamped a false edge). In `explore/pio/test/test.py`: `sent_rx_program`, `sent_line` (the
+line as `SentSensor` drives it), `sent_rx_model` (cycle-exact `pa.Engine`), `sent_host_decode` (differences mod 2^16,
+tick per sync, nibbles, CRC-4 and 1/64 checks), `sent_rx_run` (bench `SentSensor` on `uio_in[0]`, a reader task
+draining the RX FIFO), `test_sent_heldout`, `test_sent_heldout_negative`. README program row, datasheet (protocol
+table, "twelve protocols", SENT named as host-decoded). First RTL run: words off by one count from the model in some
+places; cause: `SentSensor` sets its first level at once and later levels at falling clock edges, so started just
+after a rising edge its first segment is one clock short for a design sampling on rising edges. The harness now
+starts it on a falling edge; the bench fix (start `send` on a falling edge) is a benchmark change, left for the R126
+review (rule 5), noted in STATUS.
+**Measured:** 12 words, as counted. RTL timestamps equal the model's word for word (6 frames, 54 intervals, nominal
+tick 180 clocks); sensors at 216 and 144 clocks per tick (+-20 %) decode exactly; refused: a wrong CRC nibble, a 3 %
+per-frame clock drift (1/64 rule), a frame cut short; accepted: 1 % drift. The two tests take 22 s. explore/pio
+106/106 -> 108/108 (full run below); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: SENT is D1's 12th held-out protocol, host-assisted (11 chip-handled + 1 host-assisted).
+**Lesson:** candidate C34: a bench sender that sets its first level at once and later ones on clock edges makes its
+first interval a clock short for one kind of sampler; start every timed sender on the edge it uses for the rest.
+**Inbox:** none open.
+**Next:** R122 (B8): SENT from reset (L25: never drives the pin), the shortest tick that still decodes (the measuring
+error against the tick), and a pause pulse (needs the host to know the frame length: 10 intervals).
+
+---
+
 ## R120 · 2026-12-21 00:53 · REVIEW · V2 closed (done); B8 held-out round on D1 chosen; SENT model
 **Hypothesis:** If this review closes V2 on its evidence, fixes what it overstated, and starts a held-out round on
 D1 with a model chosen for an untested primitive (measuring pulse lengths), then the remaining Explore reviews raise

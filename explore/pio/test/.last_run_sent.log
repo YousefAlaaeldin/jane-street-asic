@@ -1,0 +1,29 @@
+rm -f results.xml
+rm -f results.xml
+COCOTB_TEST_MODULES=test COCOTB_TESTCASE=test_sent_heldout,test_sent_heldout_negative  COCOTB_TOPLEVEL=tb TOPLEVEL_LANG=verilog       \
+	 /usr/bin/vvp -m /home/yousef/.venvs/tt/lib/python3.11/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/rtl/sim.vvp -fst   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/home/yousef/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/libpython3.11.so.1.0'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:233  in gpi_load_users                  Running entry func 'initialize' from loaded library '/home/yousef/.venvs/tt/lib/python3.11/site-packages/cocotb/simulator.cpython-311-x86_64-linux-gnu.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:114  in initialize                      Using Python 3.11.14 interpreter at /home/yousef/.venvs/tt/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1797800069
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /home/yousef/.venvs/tt/lib/python3.11/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 12.0 (stable)
+     0.00ns WARNING  py.warnings                        /home/yousef/.venvs/tt/lib/python3.11/site-packages/cocotb/regression.py:1190: DeprecationWarning: COCOTB_TESTCASE is deprecated in favor of COCOTB_TEST_FILTER
+                                                          _setup_regression_manager()
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test.test_sent_heldout (1/2)
+                                                            Held-out protocol SENT (receiver) from a program alone: six frames from the bench sensor at the nominal 3 us
+7733548.98ns INFO     cocotb.regression                  test.test_sent_heldout passed
+7733548.98ns INFO     cocotb.regression                  running test.test_sent_heldout_negative (2/2)
+                                                            Checks seen to fail (L7): a wrong CRC nibble in the 2nd frame and a sensor clock drifting 3 % per frame are
+13651903.90ns INFO     cocotb.regression                  test.test_sent_heldout_negative passed
+13651903.90ns INFO     cocotb.regression                  *****************************************************************************************
+                                                        ** TEST                             STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        *****************************************************************************************
+                                                        ** test.test_sent_heldout            PASS     7733548.98          11.78     656349.70  **
+                                                        ** test.test_sent_heldout_negative   PASS     5918354.92           9.81     603550.68  **
+                                                        *****************************************************************************************
+                                                        ** TESTS=2 PASS=2 FAIL=0 SKIP=0              13651903.90          21.59     632292.82  **
+                                                        *****************************************************************************************
+FST info: dumpfile tb.fst opened for output.

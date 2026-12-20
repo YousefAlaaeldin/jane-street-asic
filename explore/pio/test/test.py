@@ -27,6 +27,7 @@ from bench.protocols.mdio import MdioLine, MdioPhy
 from bench.protocols.can import CanSender, CanReceiver, crc15 as can_crc15, frame_bits as can_frame_bits, wire_bits as can_wire_bits
 from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
+from bench.protocols.sent import SentSensor, crc4 as sent_crc4, SYNC_TICKS as SENT_SYNC
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -5112,3 +5113,147 @@ async def test_formal_proofs(dut):
     assert r.returncode == 0 and "formal_ok=1" in r.stdout, r.stdout + r.stderr
     for p in props:
         assert f"{_os.path.relpath(p, root)} proven" in r.stdout, p
+
+
+# ---- R121 (B8): held-out SENT receiver (SAE J2716; ISA frozen at c09d6df, no RTL change) ----
+
+def sent_rx_program():
+    """SENT receiver as an edge timestamper on input pin 0 (in_base 0, JMP pin 0, IN shifting left), full clock
+    rate. X counts down by one every 3 clocks, in the low and in the high part of every pulse alike, and at every
+    falling edge the program pushes X (bits [15:0] of the RX word). The host takes the differences (mod 2^16), so
+    each word after the first is one falling-edge-to-falling-edge interval in units of 3 clocks; the host takes the
+    tick from each 56-tick sync interval and decodes the nibbles and the CRC. Host-assisted under R054's rule: the
+    chip measures, the host decides the values. 12 instructions.
+
+    Both X-- jumps target the next instruction, so X passing 0 (a JMP X-- falls through there) changes nothing."""
+    return [
+        set_(X, 0),                 # 0
+        jmp(2, X_DEC),              # 1: X = 0 -> 0xFFFF (falls through either way)
+        wait(1, 0),                 # 2: idle high
+        wait(0, 0),                 # 3: the first falling edge
+        in_(SRC_X, 16),             # 4: edge: timestamp
+        push(),                     # 5
+        jmp(7, X_DEC),              # 6: low part: count
+        jmp(9, PIN),                # 7: line high: the high part
+        jmp(6),                     # 8
+        jmp(10, X_DEC, delay=1),    # 9: high part: count
+        jmp(9, PIN),                # 10: still high
+        jmp(4),                     # 11: fell: timestamp
+    ]
+
+
+SENT_TICK = 180  # clocks per tick: 3 us at 60 MHz, the nominal SENT tick
+SENT_RX_FRAMES = [(0x0, [0x0] * 6), (0xF, [0xF] * 6), (0x3, [1, 2, 3, 4, 5, 6]), (0x8, [0xA, 0x5, 0x0, 0xF, 0x7, 0x8]),
+                  (0x5, [0xF, 0x5, 0xA, 0x2, 0x8, 0x0]), (0xC, [0x9, 0x1, 0xE, 0x6, 0xB, 0x3])]
+
+
+def sent_line(frames, tick, low=5, lead=400, tail=4000):
+    """The line clock by clock, as bench SentSensor drives it (same rounding), after `lead` idle clocks."""
+    edges, t = [], 0.0
+    for status, data in frames:
+        c = sent_crc4(data)
+        for n in [SENT_SYNC, 12 + status] + [12 + d for d in data] + [12 + c]:
+            edges.append((round(t), round(t + low * tick)))
+            t += n * tick
+    edges.append((round(t), round(t + low * tick)))  # closing pulse
+    line = [1] * (lead + edges[-1][1] + tail)
+    for a, b in edges:
+        line[lead + a:lead + b] = [0] * (b - a)
+    return line
+
+
+def sent_rx_model(frames, tick):
+    line = sent_line(frames, tick)
+    eng = pa.Engine(sent_rx_program(), in_base=0, jmp_pin=0, in_right=False,
+                    pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 1)
+    got = []
+    for _ in range(len(line)):
+        eng.step()
+        got += eng.rx
+        eng.rx = []
+    return got
+
+
+def sent_host_decode(words, n_data=6):
+    """The host's part: timestamps -> intervals -> frames. Raises AssertionError like a SENT receiver must: a nibble
+    outside 12-27 ticks, successive syncs more than 1/64 apart, a CRC mismatch, a frame cut short."""
+    ts = [w & 0xFFFF for w in words]
+    iv = [(a - b) & 0xFFFF for a, b in zip(ts, ts[1:])]
+    per = n_data + 3
+    assert iv and len(iv) % per == 0, f"{len(iv)} intervals is not whole frames of {per}"
+    frames, prev = [], None
+    for f in range(len(iv) // per):
+        sync, rest = iv[f * per], iv[f * per + 1:(f + 1) * per]
+        tick = sync / SENT_SYNC
+        if prev is not None:
+            assert abs(tick - prev) <= prev / 64, f"frame {f}: sync {sync} differs from the previous by more than 1/64"
+        prev = tick
+        nib = [round(x / tick) - 12 for x in rest]
+        assert all(0 <= n <= 15 for n in nib), f"frame {f}: nibble out of 12-27 ticks: {nib}"
+        status, data, c = nib[0], nib[1:1 + n_data], nib[-1]
+        assert c == sent_crc4(data), f"frame {f}: CRC {c}, expected {sent_crc4(data)}"
+        frames.append((status, data))
+    return frames
+
+
+async def sent_rx_run(dut, frames, tick, **sensor_kw):
+    """Load the program, let the bench SentSensor send `frames`, reading the RX FIFO whenever it holds a word."""
+    host = await reset(dut)
+    snd = SentSensor(dut.clk, in_bit(dut, "uio_in", 0), tick=tick, **sensor_kw)  # idle high before the program runs
+    await load(host, sent_rx_program(), in_base=0, jmp_pin=0, in_right=False)
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    got, done = [], [False]
+
+    async def reader():
+        while not done[0]:
+            if (await status(host)) & 0x20:
+                got.extend(await read_words(host, 1))
+            else:
+                await ClockCycles(dut.clk, 200)
+
+    r = cocotb.start_soon(reader())
+    # SentSensor sets its first level at once and every later one at a falling clock edge, so started just after a
+    # rising edge its first segment is a clock short for a design that samples on rising edges; start it on a
+    # falling edge so every interval is what the reference model sees (bench fix noted for the R126 review)
+    await FallingEdge(dut.clk)
+    await snd.send(frames)
+    done[0] = True
+    await r
+    while (await status(host)) & 0x20:
+        got.extend(await read_words(host, 1))
+    return got
+
+
+@cocotb.test()
+async def test_sent_heldout(dut):
+    """Held-out protocol SENT (receiver) from a program alone: six frames from the bench sensor at the nominal 3 us
+    tick (180 clocks) give timestamps equal to the reference model's, word for word, and the host decodes them
+    exactly; sensors 20 % slow and 20 % fast (the spec's clock tolerance) are decoded exactly too."""
+    want = sent_rx_model(SENT_RX_FRAMES, SENT_TICK)
+    assert sent_host_decode(want) == SENT_RX_FRAMES
+    got = await sent_rx_run(dut, SENT_RX_FRAMES, SENT_TICK)
+    assert got == want, f"RTL {[hex(w) for w in got[:12]]} model {[hex(w) for w in want[:12]]}"
+    for tick in (SENT_TICK * 1.2, SENT_TICK * 0.8):
+        got = await sent_rx_run(dut, SENT_RX_FRAMES[:3], tick)
+        assert sent_host_decode(got) == SENT_RX_FRAMES[:3], f"tick {tick}"
+
+
+@cocotb.test()
+async def test_sent_heldout_negative(dut):
+    """Checks seen to fail (L7): a wrong CRC nibble in the 2nd frame and a sensor clock drifting 3 % per frame are
+    refused by the host decode; a frame cut short is refused; a 1 % drift is accepted."""
+    for kw, reason in ((dict(bad_crc=(1,)), "CRC"), (dict(drift=SENT_TICK * 0.03), "1/64")):
+        got = await sent_rx_run(dut, SENT_RX_FRAMES[:3], SENT_TICK, **kw)
+        try:
+            sent_host_decode(got)
+            raise RuntimeError(f"{kw} was accepted")
+        except AssertionError as e:
+            assert reason in str(e), f"{kw}: {e}"
+    got = await sent_rx_run(dut, SENT_RX_FRAMES[:3], SENT_TICK, drift=SENT_TICK * 0.01)
+    assert sent_host_decode(got) == SENT_RX_FRAMES[:3]
+    try:
+        sent_host_decode(got[:-1])
+        raise RuntimeError("a cut frame was accepted")
+    except AssertionError as e:
+        assert "whole frames" in str(e), str(e)
