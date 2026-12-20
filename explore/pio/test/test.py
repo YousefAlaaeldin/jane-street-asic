@@ -4337,3 +4337,200 @@ async def test_read_empty_push_race(dut):
         assert sorted(got) == [0, w], f"push after {d}: reads {[hex(v) for v in got]} (the word must come out once)"
         seen.add(tuple(got))
     assert seen == {(w, 0), (0, w)}, f"the sweep must cross the load point: {seen}"
+
+
+# ---- P1 (R103): full CAN 2.0A receiver on D1 within the frozen ISA (destuff, resync and ACK), 53 of 64 words ----
+# R089 counted that a receiver doing all three needs a third counter. This one keeps the timeout counter out: after a
+# recessive sample the edge search is an unrolled chain of 7 polls (JMP tests only "pin = 1", so each poll is two
+# words: JMP PIN to the next poll, and a fall-through JMP to EDGE). PC = the last bit (code copies Z: last 0, O and the
+# chain: last 1), Y = the run (0-copy: SET Y 3 and JMP Y-- as R071; 1-copy: SET Y 4, Y-- per equal 1, Y == 0 = a
+# stuff 0 is due), X = the bits left in the chunk (destuffed). Chunks: SOF..DLC is SET X 18; then one TX word per
+# chunk, n - 1 (2 <= n <= 32), the first one (8 bits) queued before the frame so the host has 8 bit times to read
+# chunk 1 and queue the rest from the DLC; a word 0 after the chunk that ends at the CRC delimiter means "ACK next".
+# Each chunk is one RX word, its bits at the top (IN shifts right). The ACK is side-set on pin 0's direction (pin 0
+# is TX, open drain: its value stays 0). Not checked: the CRC (no XOR on D1: it ACKs a corrupt frame), error frames
+# (6 equal bits jump back to START; the host's queued chunk words are then out of step).
+# R103 is the listing and a model check only; R104 runs it on the RTL.
+
+CANFULL_T, CANFULL_S, CANFULL_NP = 60, 8, 7   # ticks per bit (CLKDIV 8 at 480 clocks), poll spacing, polls
+CANFULL_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=True, in_base=1, in_right=True, jmp_pin=0,
+                   clkdiv=CAN_CPB // CANFULL_T, side_base=0, side_count=1, side_dirs=True)
+
+
+def assemble(items):
+    """Labels (strings) and words (functions of the label map) -> (program, labels)."""
+    addr, labels = 0, {}
+    for it in items:
+        if isinstance(it, str):
+            labels[it] = addr
+        else:
+            addr += 1
+    return [it(labels) for it in items if not isinstance(it, str)], labels
+
+
+def canrx_full_program():
+    """Full CAN receiver, 53 words. Times in ticks are written relative to the sample of the bit being handled."""
+    T, S, NP = CANFULL_T, CANFULL_S, CANFULL_NP
+    it = []
+    a = it.append
+    a("START")
+    a(lambda l: set_(X, 18))                              # chunk 1: SOF..DLC, 19 bits
+    a(lambda l: set_(Y, 4))                               # Y != 0: EDGE takes SOF as data
+    a(lambda l: wait(1, 0))                               # bus recessive
+    a(lambda l: wait(0, 0, delay=12))                     # SOF seen at w: EDGE at w + 13, as after a poll
+    a("EDGE")
+    a(lambda l: jmp(l["ST0"], Y_ZERO, delay=16))          # edge estimated 13 ticks ago; sample 30 after it
+    a("DATA0")                                            # a data 0 after a 1
+    a(lambda l: in_(SRC_PINS, 1))                         # 0: sample
+    a(lambda l: set_(Y, 3))                               # 1: a run of 0s begins
+    a(lambda l: jmp(l["ZC"], X_DEC))                      # 2: chunk not done
+    a(lambda l: push())                                   # 3: chunk done
+    a(lambda l: pull())                                   # 4: next chunk length
+    a(lambda l: out(X, 32, delay=T - 6))                  # 5: -> Z at T
+    a("Z")                                                # a data bit after a 0
+    a(lambda l: in_(SRC_PINS, 1))                         # 0
+    a(lambda l: jmp(l["ZT"], X_DEC))                      # 1
+    a(lambda l: push())                                   # 2
+    a(lambda l: pull())                                   # 3
+    a(lambda l: out(X, 32))                               # 4
+    a(lambda l: jmp(l["ACK"], X_ZERO))                    # 5: that bit was the CRC delimiter
+    a("ZD")
+    a(lambda l: jmp(l["ZCH"], PIN))                       # 6: 1 = changed
+    a(lambda l: jmp(l["Z"], Y_DEC, delay=T - 8))          # 7: run < 5: Z at T; else the stuff bit at T
+    a("SF")
+    a(lambda l: jmp(l["OK1"], PIN))                       # 0: stuff bit, must be 1
+    a(lambda l: jmp(l["START"]))                          # 6 dominant: error
+    a("ZT")
+    a(lambda l: jmp(l["ZD"], delay=3))                    # 2: as PUSH, PULL, OUT, JMP: ZD at 6
+    a("ZC")
+    a(lambda l: jmp(l["Z"], delay=T - 4))                 # 3: Z at T
+    a("ZCH")
+    a(lambda l: set_(Y, 4))                               # 7: changed to 1, a run of 1s begins
+    a(lambda l: jmp(l["C1"], delay=5))                    # 8: C1 at 14
+    a("OK1")
+    a(lambda l: set_(Y, 4, delay=4))                      # 1: stuff 1 accepted, run 1: C0 at 6
+    for k in range(NP):                                   # poll k at 6 + 8k ticks after a recessive sample
+        a(f"C{k}")
+        if k < NP - 1:
+            a(lambda l, k=k: jmp(l[f"C{k + 1}"], PIN, delay=S - 1))
+            a(lambda l: jmp(l["EDGE"]))                   # pin low at t_k: EDGE at t_k + 9
+        else:
+            a(lambda l: jmp(l["NE"], PIN, delay=4))       # 54: still recessive: NE at 59
+            a(lambda l: jmp(l["EDGE"], delay=3))          # EDGE at t_k + 9
+    a("NE")
+    a(lambda l: jmp(l["START"], Y_ZERO))                  # 59: a stuff 0 was due: 6 recessive, error
+    a("O")                                                # a data 1 after a 1
+    a(lambda l: in_(SRC_PINS, 1, delay=3))                # 0
+    a(lambda l: jmp(l["O"] + 2, Y_DEC))                   # 4: one more equal 1 (to the next word either way)
+    a(lambda l: jmp(l["C0"], X_DEC))                      # 5: C0 at 6
+    a(lambda l: push())                                   # 6
+    a(lambda l: pull())                                   # 7
+    a(lambda l: out(X, 32))                               # 8
+    a(lambda l: jmp(l["ACK"], X_ZERO))                    # 9: that bit was the CRC delimiter
+    a(lambda l: jmp(l["C1"], delay=3))                    # 10: C1 at 14
+    a("ST0")                                              # a stuff 0 (resynced), not stored
+    a(lambda l: set_(Y, 3))                               # 0
+    a(lambda l: jmp(l["Z"], delay=T - 2))                 # 1: Z at T
+    a("ACK")                                              # 6 (Z) or 10 (O) ticks after the delimiter's sample
+    a(lambda l: jmp(l["ACK"] + 1, delay=21))              # to the delimiter's end
+    a(lambda l: jmp(l["START"], delay=T - 1, side=1))     # drive dominant for one bit (side-set: pin 0 driven)
+    return assemble(it)[0]
+
+
+def canfull_chunks(ident, data=(), rtr=False, dlc=None):
+    """Host: the TX words after chunk 2 (8 bits), from the DLC: n - 1 per chunk (2 <= n <= 32) up to the CRC
+    delimiter, then 0 (ACK next)."""
+    rest = (0 if rtr else 8 * len(data)) + 15 + 1 - 8
+    words = []
+    while rest:
+        n = min(32, rest)
+        n -= rest - n == 1                                 # never leave a 1-bit chunk (its word would be 0)
+        words.append(n - 1)
+        rest -= n
+    return words + [0]
+
+
+def canfull_expected(ident, data=(), rtr=False, dlc=None):
+    """SOF..CRC delimiter, destuffed: what the chunks hold."""
+    return can_expected_bits(ident, data, rtr, dlc) + [1]
+
+
+def canfull_decode(words, frames):
+    """Host: chunk words -> each frame's destuffed bits. Returns (frames' bits, words left over)."""
+    out_, k = [], 0
+    for ident, data, kw in frames:
+        bits = []
+        for n in [19, 8] + [w + 1 for w in canfull_chunks(ident, data, **kw)[:-1]]:
+            if k >= len(words):
+                return out_, []
+            bits += [(words[k] >> (32 - n + b)) & 1 for b in range(n)]
+            k += 1
+        out_.append(bits)
+    return out_, words[k:]
+
+
+def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400):
+    """The program on the reference model against a sender e off the nominal rate (CAN_CPB * (1 + e) clocks per
+    bit); the chip's side-set drive is ANDed into the bus with a 3-clock loop delay. The host reads one RX word per
+    `read_gap` clocks at best and, `host_lat` clocks after reading a frame's chunk 1, queues the rest of its chunks
+    and the next frame's 7 (the TX FIFO holds 4). Returns (RX words, ACK seen by the sender per frame)."""
+    c = CAN_CPB * (1 + e)
+    segs, t0 = [], 12 * c
+    for ident, data, kw in frames:
+        wb = can_wire_bits(ident, data, **kw)
+        segs.append((t0, wb))
+        t0 += (len(wb) + 3) * c
+    end = int(t0 + 20 * c)
+
+    def sender(t):
+        for s, wb in segs:
+            k = int((t - s) // c)
+            if t >= s and k < len(wb):
+                return wb[k]
+        return 1
+
+    oe = [0] * (end + 1)
+    eng = pa.Engine(canrx_full_program(), pins_in=lambda t: (sender(t) & (1 - (oe[max(t - 3, 0)] & 1))) << 1,
+                    **CANFULL_CFG)
+    pend, got, next_read, events, first, fi = [7], [], 0, [], 1, 0
+    for t in range(end):
+        while pend and len(eng.fifo) < pa.FIFO_DEPTH:
+            eng.fifo.append(pend.pop(0))
+        eng.step()
+        oe[t] = eng.pins_oe
+        if eng.rx and t >= next_read:
+            got.append(eng.rx.pop(0))
+            next_read = t + read_gap
+            events.append((t, len(got)))
+        while events and events[0][0] + host_lat <= t:
+            _, n = events.pop(0)
+            if fi < len(frames) and n == first:            # chunk 1 of frame fi: the host has the DLC
+                ident, data, kw = frames[fi]
+                ch = canfull_chunks(ident, data, **kw)
+                pend += ch + [7]
+                first += 2 + len(ch) - 1
+                fi += 1
+    acks = [oe[int(s + (len(wb) - 9 + 0.5) * c)] & 1 == 1 for s, wb in segs]   # the ACK slot is len - 9
+    return got + eng.rx, acks
+
+
+CANFULL_FRAMES = CANRX_FRAMES + [CANRS_GAP10]
+
+
+def canfull_ok(words, acks, frames):
+    got, extra = canfull_decode(words, frames)
+    return (len(got) == len(frames) and not extra and all(acks)
+            and all(g == canfull_expected(i, d, **kw) for g, (i, d, kw) in zip(got, frames)))
+
+
+@cocotb.test()
+async def test_canrx_full_model(dut):
+    """P1 (R103): the full receiver is 53 of 64 words and, on the reference model, receives R071's 7 frames and the
+    10-bit-gap frame back to back, every bit SOF..CRC delimiter exact and every frame ACKed in its slot, from senders
+    0 and +-3.2 % off (two CAN nodes may differ by 2 df, about 3.2 %); 5 % slow is lost (the check can fail)."""
+    assert len(canrx_full_program()) == 53
+    for e in (0.0, 0.032, -0.032):
+        words, acks = canfull_model_run(CANFULL_FRAMES, e)
+        assert canfull_ok(words, acks, CANFULL_FRAMES), f"model, sender {e:+.3f}: acks {acks}"
+    words, acks = canfull_model_run(CANFULL_FRAMES, 0.05)
+    assert not canfull_ok(words, acks, CANFULL_FRAMES), "5 % slow should be lost"

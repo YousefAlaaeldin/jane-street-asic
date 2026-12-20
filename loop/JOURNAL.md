@@ -17,6 +17,39 @@ Template:
 
 ---
 
+## R103 · 2026-12-19 16:55 · WORK · P1 full CAN receiver on D1 (step 1: the listing, counted and run on the model)
+**Hypothesis:** If the resync timeout counter R089 said D1 lacks is replaced by an unrolled chain of polls (two words
+each, since JMP tests only pin = 1) shared by every path after a recessive sample, then R089's ACK row (host-fed
+chunks in X, the run in Y, the last bit in the PC) plus resync fits in about 50-60 of 64 words and keeps a relative
+rate offset of at least 3.2 %, because 8-tick polls (64 clocks) cost under 0.07 bit of phase against the 0.5 bit a
+10-bit edge gap leaves.
+**Did:** Advisor consulted first: write the listing as code (`len()` is exact, hand counts run high, L18) and check
+it on the pure-Python model only; one shared chain; fixed chunks by SET X; the ACK loopback in `explore/pio/test`,
+not the bench; state the no-CRC caveat. `explore/pio/test/test.py`: a label assembler (`assemble`),
+`canrx_full_program` (53 words, every instruction's tick written beside it), host helpers (`canfull_chunks`,
+`canfull_decode`, `canfull_expected`), `canfull_model_run` (sender at a fractional rate ANDed with the chip's
+side-set drive through a 3-clock loop delay; host reading one word per 400 clocks, answering 2000 clocks after a
+frame's chunk 1, TX FIFO capped at 4) and `test_canrx_full_model`. Two harness bugs found on the way, neither in the
+program: the ACK slot is `len(wire_bits) - 9`, not 10, and the model's RX list is the 4-deep FIFO, so the host must
+drain it. README program row, DIRECTIONS (P1 progress), STATUS (the stale GL-subset and host-assisted questions
+removed: answered by R099 and moot since D1 was chosen). No RTL change.
+**Measured:** 53 of 64 words (hand count before coding: 53). Model, R071's 7 frames + the 10-bit-gap frame back to
+back: every bit SOF..CRC delimiter exact and all 8 ACKed at 0, +-1.6 %, +-3.2 %, -4.0 %, -4.5 %; +4.0 % and +5.0 %
+lost (asymmetric: a slow sender's edge comes after the last useful poll). Sample points 0.43-0.50 bit into each
+bit at 0 % (the poll estimate puts resynced samples up to 32 clocks early). explore/pio 92/92 -> 93/93; `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty (full suite 826 s). Session note: the PC slept twice during this step's
+final suite run (about 2.5 h, then about 20 h), so it is committed 2026-12-20 15:58, far past the 2-hour mark in wall
+time; no further step was started.
+**Result:** worked on the model: D1 does destuff, resync and ACK together with no third counter, 11 words to spare.
+The RTL run (R104) decides it.
+**Lesson:** candidate: a timeout counter can be traded for words when the wait is short and bounded: unroll the polls,
+share one chain between every context, and keep the context in a counter that is already there (Y == 0 here).
+**Inbox:** none open.
+**Next:** R104 (P1): the program on the RTL with the bench `CanSender`, the design's pin 0 looped into the bus; the
+8 frames exact and ACKed at 0 and +-3.2 %, and a failing limit kept as a test.
+
+---
+
 ## R102 · 2026-12-19 16:52 · REVIEW · V1 closed; P1 (full CAN receiver on D1, frozen ISA) chosen
 **Hypothesis:** If this review closes V1 on its evidence and picks the full CAN receiver on D1 with a paper count
 first, the remaining Explore days go to the one protocol class D1 has not done, without an RTL change unless a

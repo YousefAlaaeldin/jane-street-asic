@@ -703,6 +703,20 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 6 steps (R103-R107, plus R108's review).
 - **Exit / park rule:** if the R103 paper count is over 64 words after structural fixes (L18), or the R105 sweep is
   under 3.2 % after one more step, stop, write up the gap and the assist, and put the RTL question to Yousef.
+- **Progress:** R103 (step 1 of 5): written as code instead of on paper (L18's hand counts run 1-2 words high, and
+  `len()` does not), and checked on the reference model only. **53 of 64 words, no RTL change.** One shared poll
+  chain (7 polls, 6-54 ticks after a recessive sample, 8 apart, 14 words) stands in for the timeout counter; entries
+  that arrive late join it at the second poll (ZCH, a chunk end in O). Y == 0 in the 1-copy marks "a stuff 0 is
+  due", so EDGE splits data from stuff after the shared chain; fixed chunk 1 (SET X 18), the 8-bit chunk 2 queued
+  before the frame, the rest from the host, a word 0 = ACK next (ACK check in both copies, since the CRC delimiter
+  is stored by Z when the last CRC bit is 0). ACK by side-set on pin 0's direction. Model (sender ANDed with the
+  chip's drive, 3-clock loop delay; host reads one word per 400 clocks and answers 2000 clocks after chunk 1): the
+  8 frames exact and ACKed at 0 and +-3.2 %, also at -4.0 % and -4.5 %; lost at +4 % and +5 % (a slow sender: the
+  last polls before the sample come too late). The host's deadline is chunk 2: 8 bit times (3840 clocks at
+  125 kbit/s; 480 at 1 Mbit/s, too short for the bench host). R104 becomes the RTL step (the model check already
+  covers R104's plan); the ACK at RTL needs a loopback of the design's pin 0 into the bus, built in
+  `explore/pio/test` (no bench change: rule 5). Caveat for the outcome: it ACKs without a CRC check (D1 has no XOR),
+  so the claim is "destuff, resync and ACK", not a full CAN node.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
