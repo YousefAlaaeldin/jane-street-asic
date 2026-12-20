@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R113 · 2026-12-20 20:55 · WORK · C0 promotion readiness (step 4: D1's datasheet draft)
+**Hypothesis:** If D1's `docs/info.md` is drafted now from the README tables, with a "How to test" written as exact
+host bytes and a test that checks its listing and frames against the UART tests, then promotion installs a datasheet
+that is correct on the day and cannot drift later, because every number a reader would type comes from the code.
+**Did:** INBOX empty; CI through curl: R112's runs queued, R111's `test` and `docs` green, gds in progress, none
+red. New `explore/pio/docs/info.md` (kept outside `docs/`, which describes `src/` until promotion): How it works
+(the engine, the 11 held-out protocols, real build numbers from R099: 60 MHz with +3.6 ns, 15765 cells, 23 %, GL
+subset), pins, host commands, status byte, registers, the ISA with each instruction's text form, programs as text
+with the 13-word UART listing, the protocol table with instruction counts; How to test (stop, load, registers,
+start, send "Hi", check the status byte), each frame as bytes; External hardware. `test.py`:
+`test_info_md_examples` (the three datasheet headings; the listing assembles to `uart_tx_program()`; the five frames
+equal `write_reg`/`write_imem`/`write_fifo` of the UART test's program and registers). `tools/promote.sh` writes it
+to `docs/info.md` without the draft note and runs the three text tests in the promoted `test/`. `loop/PROMOTION.md`
+row. Throwaway: a planted fault (SHIFTCFG 03 -> 01 in the doc's register frame). No RTL, builder or bench change.
+**Measured:** `test_info_md_examples` passes; the planted fault fails it. explore/pio 104/104 -> 105/105 (1066 s);
+`src/` 3/3; promote.sh: GL subset 14/14, text tests 3/3, D0 3/3, `promote_ok=1`, `docs/info.md` without the note;
+`git diff c09d6df -- explore/pio/src` empty. Not checked: the TT docs action on the draft (it runs on `docs/` only,
+after promotion).
+**Result:** worked: C0's four steps are done (dry run, assembler, program files, datasheet), all rehearsed in the
+promoted tree.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R114 review (a multiple of 6; C0's budget is used): score C0 against its exit criteria, judge C29, pick the
+last Explore steps before 2027-01-01 (candidates: a held-out model, the README top paragraph, docs for the write-up).
+
+---
+
 ## R112 · 2026-12-20 20:34 · WORK · C0 promotion readiness (step 3: example programs as text files)
 **Hypothesis:** If the main example programs live as `.pio` files whose `.define` lines are their parameters, then
 each file assembles, with its defaults and with every parameter set the other tests use, to exactly the words of the

@@ -1,0 +1,166 @@
+<!---
+
+This file is used to generate your project datasheet. Please fill in the information below and delete any unused
+sections.
+
+You can also include images in this folder and reference them in the markdown. Each image must be less than
+512 kb in size, and the combined size of all images must be less than 1 MB.
+
+(R113 draft for D1. It replaces docs/info.md when D1 is promoted to src/, see loop/PROMOTION.md; until then
+docs/info.md describes src/.)
+-->
+
+## How it works
+
+A protocol emulator: one small programmable engine that speaks a digital protocol by running a program, in the
+style of the RP2040's PIO. The chip is not built for any one protocol. UART, SPI and I2C are programs, and so are
+eleven protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
+infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX512, CAN 2.0A transmit, MDIO and I2S.
+
+A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
+64 instructions, sets a few registers (which pins the program uses, shift directions, a clock divider), starts the
+engine, and then exchanges 32-bit words with it through two 4-word FIFOs. The engine moves the 8 bidirectional pins
+`uio[7:0]` with exact, countable timing: **every instruction takes 1 + delay clocks**, so a program's edges land on
+clock cycles you can work out from the listing.
+
+Inside the engine: a 6-bit program counter, two 16-bit scratch registers X and Y, a 32-bit output shift register
+(OSR, filled from the TX FIFO by `PULL`) and a 32-bit input shift register (ISR, emptied into the RX FIFO by `PUSH`).
+Built in the IHP flow it meets 60 MHz with 3.6 ns of setup slack, in 15765 cells (23 % of the 8x4-tile core), and
+passes its gate-level test subset.
+
+### Pins
+
+| Pin | Use |
+|---|---|
+| `ui_in[0]`, `ui_in[1]`, `ui_in[2]` | host SPI SCK, MOSI, CS_N (SPI mode 0, MSB first, SCK at most clk/8) |
+| `uo_out[0]` | host SPI MISO: the status byte during the first byte of every frame, then data or 0 |
+| `uio[7:0]` | engine pins: `uio_out` = values, `uio_oe` = directions (1 = drive). Open drain = keep the value 0 and switch the direction. Inputs pass a 2-flip-flop synchroniser: a pin the engine drives and reads back is seen by `IN` 3 clocks after the instruction that drove it |
+
+`ui_in[7:3]` and `uo_out[7:1]` are unused.
+
+### Host commands (one per CS-low frame)
+
+| First byte | Then | Effect |
+|---|---|---|
+| `0x01` WRITE_IMEM | address, then 3 bytes per instruction (big-endian) | writes instructions; the address auto-increments |
+| `0x02` WRITE_REG | index, then 1 byte per register | writes registers; the index auto-increments |
+| `0x03` WRITE_FIFO | 4 bytes per 32-bit word (big-endian) | pushes words into the 4-deep TX FIFO; a word sent while it is full is dropped |
+| `0x04` READ_FIFO | clock 4 bytes per word | MISO returns RX FIFO words, MSB first (0 when empty); a word is removed when its first bit is clocked, so stopping at a word boundary loses nothing |
+| any other, e.g. `0x00` | | nothing; use it to read the status byte |
+
+Status byte (MISO during the first byte of every frame): bit 0 TX FIFO full, bit 1 TX FIFO empty, `[4:2]` TX FIFO
+level (0-4), bit 5 RX FIFO not empty, bit 6 RX FIFO full, bit 7 engine running.
+
+| Register | Bits |
+|---|---|
+| 0 CTRL | bit 0: run the engine. Writing 1 after 0 restarts it at address 0; 0 freezes it (pins keep their values) |
+| 1 SETCFG | `[2:0]` SET pin base, `[7:4]` SET pin count (1-8, 0 = 8). Reset: base 0, count 8 |
+| 2 OUTCFG | `[2:0]` OUT pin base, `[7:4]` OUT pin count, as SETCFG |
+| 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset 1); 0 = left, from the MSB end. Bit 1: IN shifts right, new bits entering at the MSB end (reset 1); 0 = left, entering at the LSB end |
+| 4 INCFG | `[2:0]` IN pin base: that pin is bit 0 of what `IN PINS` reads, then upward, wrapping past pin 7 |
+| 5 SIDECFG | `[2:0]` side-set pin base, `[5:4]` side-set pin count (0 = off, 1, 2), bit 7: side-set drives pin directions instead of values |
+| 6 JMPCFG | `[2:0]` the pin `JMP PIN` tests, counted from the IN base |
+| 7 CLKDIV_LO, 8 CLKDIV_HI | 16-bit clock divider: 0 or 1 = the engine acts every clock; N = every Nth clock, so each instruction takes (1 + delay) x N clocks |
+
+### Instruction set (24 bits)
+
+`[23:20]` opcode, `[19:12]` delay (0-255 extra clocks), `[11:10]` side-set, `[9:0]` operand. When SIDECFG enables
+side-set pins, every instruction also drives them with its side-set bits, already while it waits, so a program can
+move a clock pin in the same instruction that shifts data. `PULL` from an empty TX FIFO, `PUSH` to a full RX FIFO
+and `WAIT` hold the program until they can complete; their delay starts afterwards.
+
+| Opcode | Text | Effect |
+|---|---|---|
+| 0 JMP | `jmp [cond,] target` | cond: always; `!x` (X == 0); `x--` (X != 0, then X is decremented); `!y`; `y--`; `pin` (the JMP pin is 1). Target: 6 bits, `{[8], [4:0]}` |
+| 1 SET | `set pins\|pindirs\|x\|y, value` | pins or directions through the SET window, or X / Y = value (0-255) |
+| 2 PULL | `pull` | OSR = next TX FIFO word (waits while it is empty) |
+| 3 OUT | `out pins\|pindirs\|x\|y\|null, n` | shift n bits (1-32) out of the OSR to the OUT window's pins or directions, X, Y or nowhere |
+| 4 IN | `in pins\|x\|y\|null, n` | shift n bits (1-32) of the pins (from the IN base), X, Y or zeros into the ISR |
+| 5 PUSH | `push` | RX FIFO = ISR, then ISR = 0 (waits while the RX FIFO is full) |
+| 6 WAIT | `wait 0\|1 pin index` | wait until input pin (IN base + index) has that level |
+| 7-15 | `nop` (15) | no-op, 1 + delay clocks |
+
+A loop of `JMP x--` runs X + 1 times; `JMP PIN` in a loop with `JMP x--` is a wait with a timeout. A program that
+runs past address 63 continues at 0.
+
+### Programs as text
+
+Programs are written in a PIO-like text and assembled by `tools/d1asm.py` (`--frame` prints the WRITE_IMEM bytes):
+one instruction per line, `[label:] mnemonic operands [side N] [[delay]]`, with `.define` constants and expressions.
+The syntax looks like RP2040 PIO on purpose, but the meaning is this chip's (8-bit delays, side-set set up by
+register, blocking `pull` and `push`, no `mov`, `irq` or `.wrap`). The UART transmitter, 13 instructions:
+
+```
+.define CPB 521               ; clocks per bit: 115200 baud at 60 MHz
+.define A 256
+.define B 256
+.define REST CPB - A - B
+    set pins, 1               ; idle high, before the pin is driven
+    set pindirs, 1
+next:
+    pull                      ; wait for a byte
+    set x, 7
+    set pins, 0 [A - 1]       ; start bit (three instructions: one delay reaches only 256 clocks)
+    nop [B - 1]
+    nop [REST - 1]
+bit:
+    out pins, 1 [A - 1]       ; data bits, LSB first
+    nop [B - 1]
+    jmp x--, bit [REST - 1]
+    set pins, 1 [A - 1]       ; stop bit; PULL and SET X complete it
+    nop [B - 1]
+    jmp next [REST - 3]
+```
+
+More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
+receiver with destuffing, resynchronisation and ACK in 64 instructions) are in `programs/`. Each file's header lists
+the register settings and the host's word format.
+
+### What has been shown to work
+
+Every program is checked in simulation against a cycle-exact reference model of the engine and against
+independent protocol models (a UART receiver, SPI and I2C slaves, a 1-Wire device, a keyboard, a JTAG and an SWD
+target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
+
+| Protocol | Instructions |
+|---|---|
+| UART TX / RX, 8N1 at 115200 | 13 / 10 |
+| SPI master, modes 0-3 | 11 |
+| SPI slave, modes 0-3 | 14 (CPHA 0), 11 (CPHA 1) |
+| I2C master (START, repeated START, STOP, ACK, clock stretching) | 23 |
+| 1-Wire master | 21 |
+| WS2812 LED chain | 9 |
+| NEC infrared transmitter | 22 |
+| PS/2 host | 26 |
+| Manchester transmit / receive | 29 / 14 |
+| SWD host (debug probe) | 29 |
+| JTAG host | 26 |
+| DMX512 transmitter | 17 |
+| CAN 2.0A transmitter (bit stuffing, ACK read back) | 30 |
+| MDIO station (IEEE 802.3 clause 22) | 26 |
+| I2S controller (16-bit stereo) | 17 |
+
+## How to test
+
+The host can be any SPI master (mode 0, SCK at most clk/8: 7.5 MHz with the 60 MHz clock); the demo board's RP2350
+drives `ui_in` and reads `uo_out`. Example: send "Hi" as UART at 115200 baud on `uio[0]`.
+
+1. Run the chip at 60 MHz and reset it.
+2. Stop the engine: `02 00 00`.
+3. Load the UART program (`python tools/d1asm.py --frame programs/uart_tx.pio` prints this frame):
+   `01 00 10 00 01 10 01 01 20 00 00 10 02 07 1f f0 00 ff f0 00 f0 80 00 3f f0 01 ff f0 00 00 80 47 1f f0 01 ff f0 00 00 60 02`
+4. Set registers 1-8 (SET window pin 0 count 8, OUT window pin 0 count 1, both shifts right, no side-set, no
+   divider): `02 01 80 10 03 00 00 00 00 00`.
+5. Start it: `02 00 01`.
+6. Queue the bytes, one per 32-bit word: `03 00 00 00 48 00 00 00 69`. `uio[0]` sends them at 115200 baud, 8N1.
+7. Before queueing more, read the status byte (`00`): bit 0 set means the TX FIFO is full.
+
+For a receiving program (UART RX, SPI, I2C reads), read words back with `04` followed by 4 bytes per word, and check
+the status byte's bit 5 (RX FIFO not empty) first.
+
+## External hardware
+
+None to load and run programs: the host port is driven by the demo board. What the engine pins need depends on the
+protocol: a 3.3 V USB-serial adapter on `uio[0]` for the UART example; pull-up resistors (for example 4.7 kOhm) on
+open-drain buses such as I2C, 1-Wire and PS/2; a CAN transceiver for CAN; a WS2812 LED strip (with a level shifter
+if it runs at 5 V) for WS2812.

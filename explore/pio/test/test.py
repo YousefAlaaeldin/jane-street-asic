@@ -5062,3 +5062,30 @@ async def test_program_files(dut):
         assert "twice" in str(e)
     else:
         assert False, "accepted a double .define"
+
+
+# ---- R113 (C0): the datasheet's examples ----
+
+@cocotb.test()
+async def test_info_md_examples(dut):
+    """R113: the datasheet draft (docs/info.md next to src/ and test/: explore/pio/docs/ before promotion, docs/
+    after) shows the UART listing and the exact host frames of its "How to test"; they must be the program and the
+    frames the UART tests use, so the datasheet cannot drift from the chip."""
+    import re
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "docs", "info.md")
+    with open(path, encoding="utf-8") as f:
+        doc = f.read()
+    for h in ("## How it works", "## How to test", "## External hardware"):
+        assert h in doc, h
+    listing = re.search(r"```\n(.*?)```", doc, re.S).group(1)
+    ref = uart_tx_program()
+    assert pa.assemble_text(listing)[0] == ref
+    hexes = lambda b: " ".join(f"{x:02x}" for x in b)
+    frames = [hexes(pa.write_reg(0, 0)), hexes(pa.write_imem(ref)),
+              hexes(pa.write_reg(1, pa.setcfg(0, 8), pa.setcfg(0, 1), 3, 0, pa.sidecfg(), 0, 0, 0)),
+              hexes(pa.write_reg(0, 1)), hexes(pa.write_fifo(ord("H"), ord("i")))]
+    shown = re.findall(r"`((?:[0-9a-f]{2} )+[0-9a-f]{2})`", doc)
+    for fr in frames:
+        assert fr in shown, fr
+    # the registers in step 4 are the ones test_uart_tx_exact loads (load(host, uart_tx_program(), out_count=1))
+    assert pa.setcfg(0, 8) == 0x80 and pa.setcfg(0, 1) == 0x10

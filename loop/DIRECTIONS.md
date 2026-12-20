@@ -817,6 +817,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   format in the header; `test_program_files` checks 23 (file, parameters) cases word for word against the builders
   the other tests load, and fails on a file without a case. A caller's defines now replace a file's `.define`
   values. `promote.sh` copies the folder to `programs/` and runs the two text tests in the promoted `test/` (2/2).
+  R113 (step 4 of 4): D1's datasheet drafted as `explore/pio/docs/info.md` (how it works, pins, host commands,
+  registers, ISA with its text form, the UART listing, the protocol table, a byte-exact "How to test" that sends
+  "Hi" as UART, external hardware); `docs/info.md` still describes `src/`. `test_info_md_examples` checks the
+  listing and the five frames against the UART tests' program and registers. `promote.sh` installs it as
+  `docs/info.md` without its draft note and runs the three text tests in the promoted tree (3/3). C0's steps are
+  done: the R114 review scores it.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
