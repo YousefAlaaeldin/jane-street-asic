@@ -674,7 +674,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   race sweep was written for it and catches it (word lost at 74 clocks).
 
 ## P1 full CAN receiver on D1 within the frozen ISA (destuff, resync and ACK together)
-- **Status:** active from R103 (decided in the R102 review).
+- **Status:** active from R103 (decided in the R102 review); done-when met at R104 (RTL).
 - **Why now, and why this:** Yousef put the full CAN receiver in scope once D1 had 64 words (2026-12-18). It is the
   one protocol class no D1 program has done (FUNDAMENTALS, open questions: a receiver that recovers the clock from
   data with bit stuffing gets two of destuff, resync and ACK, never three). Held-out credit needs zero RTL change
@@ -717,6 +717,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   covers R104's plan); the ACK at RTL needs a loopback of the design's pin 0 into the bus, built in
   `explore/pio/test` (no bench change: rule 5). Caveat for the outcome: it ACKs without a CRC check (D1 has no XOR),
   so the claim is "destuff, resync and ACK", not a full CAN node.
+  R104 (step 2): **on the RTL, done-when met.** `canfull_session`: the bench's `CanSender` and the design's pin 0
+  direction share one `OpenDrainLine` (pin 0 never driven high, no other pin driven), the design reads it on pin 1,
+  the host polls as fast as its port allows and queues chunk words when the TX FIFO has room. The 8 frames exact
+  (destuffed on the chip, no stray word) and ACKed at 0 and +-3.2 % (`test_canrx_full`); 5 % slow lost
+  (`test_canrx_full_limit`). A one-off sweep agrees with the model at all 8 points (+-1.6, +3.5, -4.0, -4.5 % ok;
+  +4.0, +4.5, -5.0 % lost); removing the ACK side-set fails the test. Zero RTL change since `c09d6df`. Left in the
+  budget: R105 start-up and host margins (L24, L25: from reset with no host data, a host slower than chunk 2),
+  R106-R107 spare, R108 review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

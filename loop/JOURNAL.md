@@ -17,6 +17,36 @@ Template:
 
 ---
 
+## R104 · 2026-12-20 16:05 · WORK · P1 full CAN receiver on D1 (step 2: the program on the RTL)
+**Hypothesis:** If R103's 53-word program runs on the RTL with the bench's `CanSender` and the design's pin 0 sharing
+one open-drain bus, the 8 frames come out exact and ACKed at 0 and +-3.2 % and the rate limit falls where the model
+put it (+4 % lost, -4.5 % kept), because the model already matches the RTL clock for clock on every instruction
+(R100) and the only new parts are the testbench's bus and host.
+**Did:** Preflight: no lock, clean tree, up to date; INBOX empty; `gh` still logged out (HTTP 401), so CI was read
+with curl: R103's `test` and `docs` green, its gds in progress; every earlier run green. `explore/pio/test/test.py`:
+`canfull_session` (bench `OpenDrainLine` with `design_puller` on pin 0, observed on pin 1; `CanSender` pulls the same
+line and reads the ACK slot from it; host polls status back to back, reads every RX word, queues a frame's chunk
+words plus the next frame's 7 once it has read chunk 1, one word whenever the TX FIFO is not full; any pin other than
+pin 0's direction driven fails), `test_canrx_full` (0, +3.2, -3.2 %) and `test_canrx_full_limit` (5 % slow must be
+lost). Throwaway checks, not committed: a sweep of 8 rates on RTL and model side by side; the ACK side-set planted
+out (side=0), which fails `test_canrx_full` with all 8 ACKs missing. README program row, DIRECTIONS (P1: done-when
+met), STATUS. No RTL or bench change.
+**Measured:** RTL, R071's 7 frames + the 10-bit-gap frame back to back: all 8 exact SOF..CRC delimiter, no stray
+word, all ACKed at 0, +-1.6, +-3.2, +3.5, -4.0, -4.5 %; lost at +4.0, +4.5, -5.0, +5.0 % (frames good/ACKed 7/7 or
+7/8). The model gives the same pass/fail at every point. New tests 46 s and 13 s of wall time. explore/pio 93/93 ->
+95/95; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: P1's done-when is met. D1 destuffs, resynchronises and ACKs a CAN 2.0A frame in 53 of 64 words
+with zero RTL change since the freeze, tolerance +3.5 / -4.5 % (two CAN nodes may differ by about 3.2 %). Caveat
+kept: no CRC check (D1 has no XOR), so it ACKs a corrupt frame; not a full CAN node, and not a held-out pass (CAN is
+listed as a transmitter).
+**Lesson:** none new; L21 held again (a program checked on the model first passed on the RTL on its first run, and
+the rate limit landed at the same points).
+**Inbox:** none open.
+**Next:** R105 (P1): start-up and host margins (L24, L25): from reset with no chunk word queued, and a host slower
+than the chunk-2 deadline (8 bit times): what the receiver does, and that it recovers on the next frame.
+
+---
+
 ## R103 · 2026-12-19 16:55 · WORK · P1 full CAN receiver on D1 (step 1: the listing, counted and run on the model)
 **Hypothesis:** If the resync timeout counter R089 said D1 lacks is replaced by an unrolled chain of polls (two words
 each, since JMP tests only pin = 1) shared by every path after a recessive sample, then R089's ACK row (host-fed

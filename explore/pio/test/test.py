@@ -4534,3 +4534,84 @@ async def test_canrx_full_model(dut):
         assert canfull_ok(words, acks, CANFULL_FRAMES), f"model, sender {e:+.3f}: acks {acks}"
     words, acks = canfull_model_run(CANFULL_FRAMES, 0.05)
     assert not canfull_ok(words, acks, CANFULL_FRAMES), "5 % slow should be lost"
+
+
+# ---- P1 (R104): the full CAN receiver on the RTL ----
+# The bus is one open-drain line (OpenDrainLine): the bench's CanSender pulls it for its dominant bits and the design
+# pulls it through pin 0's direction (design_puller also fails the test if pin 0 is ever driven high). The design
+# reads the line on pin 1. The host polls the status byte as fast as its port allows, reads every RX word, and as
+# soon as it has read a frame's chunk 1 queues the rest of that frame's chunk words and the next frame's 7, one word
+# whenever the TX FIFO is not full. No RTL change: `git diff c09d6df -- explore/pio/src` stays empty.
+
+async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3):
+    """Returns (RX words, ACK seen by the sender per frame)."""
+    host = await reset(dut)
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: int(dut.uio_out.value) & 1,
+                                                         lambda: int(dut.uio_oe.value) & 1)],
+                         observers=[in_bit(dut, "uio_in", 1)])
+    lt = cocotb.start_soon(line.run())
+    snd = CanSender(dut.clk, lambda b: line.pull("sender", 1 - b), line.level, cpb=cpb)
+    await load(host, canrx_full_program(), fifo=(7,), **CANFULL_CFG)
+    await start(host)
+    words, pend, state = [], [], dict(first=1, fi=0, stray=0)
+
+    async def hostloop():
+        while True:
+            st = await status(host)
+            if st & 0x20:
+                words.extend(await read_words(host, 1))
+                if state["fi"] < len(frames) and len(words) == state["first"]:   # chunk 1: the host has the DLC
+                    ident, data, kw = frames[state["fi"]]
+                    ch = canfull_chunks(ident, data, **kw)
+                    pend.extend(ch + [7])
+                    state["first"] += 2 + len(ch) - 1
+                    state["fi"] += 1
+            if pend and not st & 0x01:
+                await host.transfer(pa.write_fifo(pend.pop(0)))
+
+    async def watch():
+        while True:
+            await FallingEdge(dut.clk)
+            if int(dut.uio_oe.value) & ~1:
+                state["stray"] += 1
+
+    ht, wt = cocotb.start_soon(hostloop()), cocotb.start_soon(watch())
+    await snd.idle(12)
+    acks = []
+    for ident, data, kw in frames:
+        acks.append(await snd.send(ident, data, **kw))
+        await snd.idle(gap)
+    await snd.idle(20)
+    ht.cancel()
+    wt.cancel()
+    line.stop()
+    await FallingEdge(dut.clk)
+    assert state["stray"] == 0, "the receiver drove a pin other than pin 0's direction"
+    while (await status(host)) & 0x20:
+        words.extend(await read_words(host, 1))
+    return words, acks
+
+
+@cocotb.test()
+async def test_canrx_full(dut):
+    """P1 (R104): the 53-word full receiver on the RTL receives R071's 7 frames and the 10-bit-gap frame back to back
+    from the bench's CanSender, every bit SOF..CRC delimiter exact (destuffed on the chip), no stray RX word, and
+    every frame ACKed in its slot (the sender sees the bus dominant mid-slot), at the nominal rate and from senders
+    3.2 % slow and fast (two CAN nodes may differ by 2 df)."""
+    for e in (0.0, 0.032, -0.032):
+        words, acks = await canfull_session(dut, CANFULL_FRAMES, cpb=CAN_CPB * (1 + e))
+        got, extra = canfull_decode(words, CANFULL_FRAMES)
+        assert len(got) == len(CANFULL_FRAMES) and not extra, f"sender {e:+.3f}: {len(got)} frames, extra {extra}"
+        for g, (i, d, kw) in zip(got, CANFULL_FRAMES):
+            assert g == canfull_expected(i, d, **kw), f"sender {e:+.3f}, frame {i:#x}"
+        assert all(acks), f"sender {e:+.3f}: acks {acks}"
+
+
+@cocotb.test()
+async def test_canrx_full_limit(dut):
+    """P1 (R104): the rate check can fail (L7): a sender 5 % slow is lost on the RTL, as on the model (R103)."""
+    words, acks = await canfull_session(dut, CANFULL_FRAMES, cpb=CAN_CPB * 1.05)
+    got, extra = canfull_decode(words, CANFULL_FRAMES)
+    ok = (len(got) == len(CANFULL_FRAMES) and not extra and all(acks)
+          and all(g == canfull_expected(i, d, **kw) for g, (i, d, kw) in zip(got, CANFULL_FRAMES)))
+    assert not ok, "5 % slow should be lost"
