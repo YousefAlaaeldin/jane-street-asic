@@ -138,11 +138,24 @@ around the top module; its `// expose:` line names internal signals that yosys's
 yosys has no `bind`), so `src/` is not edited. The proof starts from reset (rst_n low in step 1, free afterwards);
 `-set-init-zero` keeps undefined-value modelling off, which otherwise makes the induction step fail on states that
 cannot occur. `--src DIR` proves the same properties on another copy of the RTL (for planted faults; it must be
-inside the repo, since the WebAssembly yosys cannot see `/tmp`).
+inside the repo, since the WebAssembly yosys cannot see `/tmp`). Before `expose` the design is flattened and its
+memories mapped to flip-flops without merging registers into read ports (`memory -nordff`), and the exposed wires are
+marked `keep`, so a FIFO word is the port `\txf[0] `, an engine port is `\u_eng0.tx_data `, and a planted fault that
+leaves a pointer unused yields a failed proof rather than a missing port. `--bmc N` checks the first N steps from
+reset instead (a bounded check, to show a deliberately false assertion is reachable).
 
 | File | Proven (for every input sequence) | Planted faults that break it |
 |---|---|---|
 | `fifo_props.sv` (R115) | TX and RX FIFOs hold 0-4 words; write pointer = read pointer + level (mod 4); status bits 0-6 equal full, empty, level, not empty, full | a push accepted while full and an RX pop while empty (the induction step fails up to length 8); TX full and empty swapped in the status byte (a counterexample in the first step) |
+| `order_props.sv` (R116) | every word leaves each FIFO unchanged, on exactly the pop after the words that were ahead of it when it was pushed (first in, first out), checked against the word the engine is actually given (`u_eng0.tx_data`) and the word the host reads (`rxf_head`); a one-word scoreboard follows a word chosen by a free input, so this covers every word | the TX memory written on a host write while full (overwrites the oldest word; `fifo_props.sv` still proves), the host reading the RX word at the write pointer, the engine given the TX word at the write pointer (each: the induction step fails up to length 8) |
+
+Limits. Induction proves a property from every state that satisfies the assertions, so a planted fault shows up as a
+failed induction step even when the base case finds no counterexample within 8 steps: a host frame takes about 85
+clocks (5 bytes of SPI, two clocks per bit after the synchronisers), so FIFO events are deeper than 8 steps from
+reset. A bounded check deep enough to reach them does not fit: 60 steps take 49 s with no FIFO push yet, and 100
+steps exhaust the WebAssembly yosys's memory. That the scoreboard's antecedents occur is shown by simulation instead
+(every UART TX test pushes host words through the TX FIFO and the engine pops them; the chosen-word input is free),
+and deliberately false variants (the scoreboard never following a word; the checked pop one position late) fail their induction step.
 
 ## Measurements
 

@@ -868,6 +868,14 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   `-set-init-zero`), and the WebAssembly yosys cannot read `/tmp` (planted copies go in `loop/.build/`). Three planted
   faults break the proof (push while full, RX pop while empty: no induction up to 8; status TX full/empty swapped:
   a counterexample at step 1).
+  R116 (step 2 of 4): `order_props.sv`: FIFO order and integrity for both FIFOs (a one-word scoreboard on a free
+  "pick" input; the word the engine is given and the word the host reads equal the pushed word, on exactly the pop
+  after the words ahead of it), proven by induction at length 1 (about 1 s, 129k variables). `run.sh` now flattens,
+  maps memories (`memory -nordff`) and marks exposed wires `keep` before `expose`, and has `--bmc N`. Three new
+  planted faults (TX write while full, RX head at the write pointer, engine given the TX word at the write pointer)
+  break it while `fifo_props.sv` still proves; R115's three faults still break `fifo_props.sv`. Limit: a bounded check
+  from reset cannot reach a FIFO push (about 85 clocks; 60 steps 49 s, 100 steps out of WebAssembly memory), so
+  reachability rests on the simulation tests.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

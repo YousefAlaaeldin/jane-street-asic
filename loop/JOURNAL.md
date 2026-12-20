@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R116 · 2026-12-21 00:17 · WORK · V2 formal checks (step 2: FIFO order)
+**Hypothesis:** If a wrapper follows one word chosen by a free input through each FIFO (its value and how many words
+are ahead of it) and asserts that the pop taking it comes when none are ahead and delivers its value, then induction
+proves first-in-first-out order and integrity for every word in about a second, because the memory words, pointers
+and level are all exposed and the invariant "the followed word sits at read pointer + ahead, unchanged" is
+inductive; and planted faults that R115's proof cannot see (data and read-index faults) break it.
+**Did:** INBOX empty; CI through curl: R115's `test`, `docs` and `gds` green, none red; `gh` still logged out.
+New `explore/pio/formal/order_props.sv` (TX: host push `txf_push`/`fifo_wdata`, engine pop `tx_pop`, checked
+against `u_eng0.tx_data`, the word the engine is actually given; RX: engine push `rx_push`/`rx_data`, host pop
+`rxf_pop`, checked against `rxf_head`; 4 supporting invariants + 3 per FIFO). `run.sh`: flatten and map memories
+before `expose` (memory words become wires `txf[0]`..; selection pattern `txf?[0123]?`, `set -f` against shell
+globbing), `memory -nordff` and `setattr keep` on the exposed wires (both found by failed runs: in two planted faults
+the read pointer feeds only itself, so `memory_dff`/`opt_clean` removed it and the wrapper's port went missing),
+and `--bmc N` for bounded checks. README "Formal checks": row and a Limits paragraph. Throwaway in `loop/.build/r116/`
+(gitignored): 3 new planted faults, R115's 3 faults redone against the changed script, 3 deliberately false
+variants. No RTL, test or bench change.
+**Measured:** `order_props.sv` proven at induction length 1 (128640 variables, ~1 s); `fifo_props.sv` still proven.
+New faults (TX memory written on a host write while full; host reads RX word at the write pointer; engine given TX
+word at the write pointer): `order_props.sv` fails (induction step fails to length 8) and `fifo_props.sv` still
+proves in all three, so the new file catches what R115's could not. R115's faults (push while full, RX pop while
+empty, status swap) still break `fifo_props.sv`. False variants (`assert(!tx_trk)`, `assert(!rx_trk)`, the checked
+pop one position late): induction fails. Bounded check from reset of `assert(!tx_trk)`: 60 steps no counterexample
+(49 s; a host FIFO frame is about 85 clocks), 100 steps: out of WebAssembly memory. `src/` 3/3; explore/pio not
+re-run (no change under its `src/` or `test/`; 105/105 at R113); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: order and integrity of both FIFOs proven on the unchanged RTL. Partial on non-vacuity: shown by
+simulation (every UART TX test pushes and pops words; the pick input is free) and by false variants failing
+induction, not by a reachable counterexample.
+**Lesson:** candidate C31: in yosys, expose internal signals only after marking them `keep`, or a planted fault that
+leaves a register feeding only itself turns into a missing-port error instead of a failed proof. Candidate C32: on
+a design driven through a serial host port, bounded checks from reset cannot reach datapath events (tens of clocks
+per frame), so prove datapath properties by induction and show reachability by simulation.
+**Inbox:** none open.
+**Next:** R117 (V2): engine properties: the PC stays in 0-63, a stalled PULL/PUSH/WAIT changes no state but the
+side-set pins, and CTRL 0 freezes every engine register.
+
+---
+
 ## R115 · 2026-12-20 21:17 · WORK · V2 formal checks (step 1: FIFO bounds and the status byte)
 **Hypothesis:** If a wrapper around the unchanged top module asserts that each FIFO holds 0-4 words, that its write
 pointer equals its read pointer plus its level, and that the status byte's bits 0-6 equal what they claim, then
