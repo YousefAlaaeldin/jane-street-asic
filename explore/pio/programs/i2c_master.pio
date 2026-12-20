@@ -1,0 +1,40 @@
+; I2C master: START, repeated START, STOP, 9-bit transfers (data and ACK), clock stretching. 23 words.
+; Pins: 0 SDA, 1 SCL, both open drain: their values stay 0 and a direction of 1 pulls the line low.
+; Registers: SET and OUT windows pin 0, 1 pin, OUT shifts left; in_base 0, IN shifts left (IN reads SDA, wait pin 1
+; is SCL);
+; side-set 1 pin at pin 1 on directions (side 1 pulls SCL low); CLKDIV 0.
+; Host: one TX word per byte: [31] START (or repeated START) before the byte, [30:22] 9 bits to put on SDA as
+; pull-low bits (8 data bits inverted, then the ACK bit: 0 = release for the slave's ACK, 1 = master ACK),
+; [21] STOP after the byte. One RX word back per byte: the 9 SDA bits as read, (byte << 1) | ack.
+.define HALF 4                ; clocks per SCL half period
+.define H HALF - 1
+
+idle:
+    set pindirs, 0 side 0     ; both lines released
+next:
+    pull side 0
+    out x, 1 side 0           ; START flag
+    jmp !x, byte side 0
+start:
+    wait 1 pin 1 side 0 [H]   ; SCL really high
+    set pindirs, 1 side 0 [H] ; START: SDA low while SCL high
+byte:
+    set y, 8 side 1           ; SCL low; 9 bits
+bit:
+    out pindirs, 1 side 1 [H] ; SDA changes while SCL is low
+    wait 1 pin 1 side 0 [H]   ; release SCL, wait for it (stretching), hold
+    in pins, 1 side 0         ; sample SDA while SCL is high
+    jmp y--, bit side 1       ; SCL low
+    push side 1 [H]
+    out x, 1 side 1           ; STOP flag
+    jmp !x, more side 1
+    set pindirs, 1 side 1 [H] ; SDA low while SCL low
+    wait 1 pin 1 side 0 [H]
+    set pindirs, 0 side 0 [H] ; STOP: SDA released while SCL high
+    jmp next side 0
+more:
+    pull side 1               ; next byte, SCL held low meanwhile
+    out x, 1 side 1
+    jmp !x, byte side 1
+    set pindirs, 0 side 1 [H] ; repeated START: release SDA while SCL low,
+    jmp start side 0          ; then release SCL and go to START

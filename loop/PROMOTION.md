@@ -23,6 +23,7 @@ promoted `src/` synthesises.
 | `src/config.json` | stays | the IHP flow settings (60 MHz, density) are not design-specific |
 | `src/host_spi.v`, `src/pio_engine.v`, `src/project.v` | copied from `explore/pio/src/` | D1, byte for byte |
 | `test/test.py`, `test/pioasm.py`, `test/tb.v`, `test/Makefile` | copied from `explore/pio/test/`; Makefile header and `PYTHONPATH` (`$(PWD)/..:$(PWD)`) for depth 1; `requirements.txt` kept | D1's suite; `tb.v` is identical to D0's |
+| `programs/*.pio` | copied from `explore/pio/programs/` (R112) | D1's example programs as text; `test/test.py` reads them as `../programs` (`test_program_files` checks them against the builders) |
 | `info.yaml` | `source_files` = the three D1 files; pinout: `ui[0..2]` HOST_SCK, HOST_MOSI, HOST_CS_N, `uo[0]` HOST_MISO, `uio[0..7]` ENGINE_PIN0-7, the rest blank | the datasheet and the flow read these |
 | `docs/info.md` | rewritten for D1 (R113 drafts it) | judged heavily; describes D0 today |
 | `README.md` | the top paragraph names D1 | first thing a judge reads |

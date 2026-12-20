@@ -1,0 +1,26 @@
+; SPI master, MSB first, one CS frame per 8-bit word, any mode. 11 words.
+; Pins: 0 SCK (side-set), 1 MOSI (OUT), 2 CS (SET), 3 MISO (IN).
+; Registers: SET window pins 0-2 (base 0, count 3); OUT window pin 1, 1 pin, shift left; in_base 3, IN shifts left;
+; side-set 1 pin at pin 0 (values); CLKDIV 0.
+; Host: one TX word per byte in [7:0]; one RX word back per byte, in [7:0].
+.define MODE 0                ; SPI mode 0-3
+.define HALF 4                ; clocks per SCK half period (>= 3: MISO reaches IN 3 clocks after it changes)
+.define CPOL MODE // 2
+.define CPHA MODE % 2
+.define IDLE CPOL
+.define LEAD (CPOL + CPHA) % 2        ; SCK level while MOSI is set up
+.define TRAIL (CPOL + 1 - CPHA) % 2   ; SCK level while MISO is sampled
+
+frame:
+    set pins, 0b100 side IDLE         ; CS high, SCK idle, before the pins are driven (C22)
+    set pindirs, 0b111 side IDLE
+    pull side IDLE
+    out null, 24 side IDLE            ; keep the low byte at the top of the OSR
+    set x, 7 side IDLE
+    set pins, 0b000 side IDLE [HALF - 1]   ; CS low, setup time
+bit:
+    out pins, 1 side LEAD [HALF - 1]       ; CPHA 0: MOSI changes while SCK is idle; CPHA 1: on the leading edge
+    in pins, 1 side TRAIL [HALF - 2]       ; IN runs on the sampling edge and reads MISO as it was before it
+    jmp x--, bit side TRAIL
+    push side IDLE [HALF - 1]              ; SCK idle, hold before CS rises
+    jmp frame side IDLE

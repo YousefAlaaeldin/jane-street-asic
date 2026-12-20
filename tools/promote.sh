@@ -7,6 +7,7 @@
 # What promotion changes (loop/PROMOTION.md lists the same, with the reasons):
 #   src/       D1's RTL (explore/pio/src/*.v) replaces D0's project.v and uart_tx.v; config.json stays.
 #   test/      D1's test.py, pioasm.py and Makefile (PROJECT_SOURCES and PYTHONPATH for depth 1); tb.v is the same.
+#   programs/  D1's example programs as text (R112: explore/pio/programs/*.pio), which test/ reads as ../programs.
 #   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
 #   info.yaml  source_files and the pinout (host SPI on ui[0..2] / uo[0], engine pins on uio[0..7]).
 # Prints the steps, the test summary and the local area, then "promote_ok=1" if everything passed.
@@ -36,6 +37,7 @@ cp explore/pio/src/*.v src/
 mkdir test
 cp explore/pio/test/test.py explore/pio/test/pioasm.py explore/pio/test/tb.v explore/d0/test/requirements.txt test/
 [ -f explore/d0/test/tb.gtkw ] && cp explore/d0/test/tb.gtkw test/
+cp -r explore/pio/programs programs
 sed -e 's#^export PYTHONPATH := $(PWD)/../../..:$(PWD):$(PYTHONPATH)#export PYTHONPATH := $(PWD)/..:$(PWD):$(PYTHONPATH)#' \
     -e 's#^\# D1 pio prototype tests.*#\# D1 (the PIO-style engine) tests. Run in WSL from the repo root:  bash loop/test.sh test#' \
     explore/pio/test/Makefile > test/Makefile
@@ -74,6 +76,16 @@ cases = list(r.iter("testcase"))
 fail = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
 print(f"   GL subset in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
 sys.exit(1 if fail or not cases else 0)
+PY
+  # R112: the program files are found from the promoted test/ (../programs) and match the builders
+  (cd test && make COCOTB_TESTCASE=test_asm_text,test_program_files > .last_run_text.log 2>&1) || true
+  python3 - <<'PY' || ok=0
+import sys, xml.etree.ElementTree as ET
+r = ET.parse("test/results.xml").getroot()
+cases = list(r.iter("testcase"))
+fail = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
+print(f"   program text tests in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
+sys.exit(1 if fail or len(cases) != 2 else 0)
 PY
 fi
 bash loop/test.sh explore/d0/test | tail -1 || ok=0

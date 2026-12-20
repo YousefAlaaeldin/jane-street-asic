@@ -812,6 +812,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   `canrx_full_program(420, err_drain=True, delim_check=True)` word for word; disassemble -> assemble is exact on all
   44 builder programs (952 words, none needing `.word`), 2000 random programs and 50000 random words. README section
   "Program text" lists every difference from RP2040 PIO assembly.
+  R112 (step 3 of 4): `explore/pio/programs/` holds `uart_tx.pio`, `uart_rx.pio`, `spi_master.pio` (any mode by
+  `.define` defaults), `i2c_master.pio`, `ws2812.pio` and `can_rx_full.pio`, each with its registers and host word
+  format in the header; `test_program_files` checks 23 (file, parameters) cases word for word against the builders
+  the other tests load, and fails on a file without a case. A caller's defines now replace a file's `.define`
+  values. `promote.sh` copies the folder to `programs/` and runs the two text tests in the promoted `test/` (2/2).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

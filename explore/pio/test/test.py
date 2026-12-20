@@ -4931,100 +4931,18 @@ async def test_canrx_full_delim_check(dut):
 
 # ---- R111 (C0): the text assembler ----
 
-CANRX_FULL_TEXT = """
-; CAN 2.0A full receiver: destuff, resync, ACK, fail-safe errors (R103-R109). 64 of 64 words.
-; Config: CLKDIV 8 (60 ticks per bit at 125 kbit/s, 60 MHz); in_base 1 (RX), jmp pin = in pin 0;
-; side-set 1 pin (pin 0) on directions: side 1 drives the bus dominant (open drain, value 0).
-; Times in ticks are relative to the sample of the bit being handled.
-.define T 60                  ; ticks per bit
-.define S 8                   ; poll spacing
-.define IDLE_POLLS 140        ; 420 ticks (7 bits) of recessive bus, polled every 3 ticks
+import os as _os
 
-START:                        ; PC 0: reset, restart and both error paths enter here
-    set x, IDLE_POLLS - 1
-IDLE:
-    jmp pin, IDLE2
-    jmp START                 ; dominant: count again
-IDLE2:
-    jmp x--, IDLE [1]
-FRAME:
-    set x, 18                 ; chunk 1: SOF..DLC, 19 bits
-    set y, 4                  ; Y != 0: EDGE takes SOF as data
-    wait 1 pin 0              ; bus recessive
-    wait 0 pin 0 [12]         ; SOF seen at w: EDGE at w + 13, as after a poll
-EDGE:
-    jmp !y, ST0 [16]          ; edge estimated 13 ticks ago; sample 30 after it
-DATA0:                        ; a data 0 after a 1
-    in pins, 1
-    set y, 3                  ; a run of 0s begins
-    jmp x--, ZC               ; chunk not done
-    push                      ; chunk done
-    pull                      ; next chunk length
-    out x, 32 [T - 6]         ; -> Z at T
-Z:                            ; a data bit after a 0
-    in pins, 1
-    jmp x--, ZT
-    push
-    pull
-    out x, 32
-    jmp !x, ACKZ              ; that bit was the CRC delimiter
-ZD:
-    jmp pin, ZCH              ; 1 = changed
-    jmp y--, Z [T - 8]        ; run < 5: Z at T; else the stuff bit at T
-SF:
-    jmp pin, OK1              ; stuff bit, must be 1
-    jmp ERR                   ; 6 dominant: error
-ZT:
-    jmp ZD [3]                ; as PUSH, PULL, OUT, JMP: ZD at 6
-ZC:
-    jmp Z [T - 4]             ; Z at T
-ZCH:
-    set y, 4                  ; changed to 1, a run of 1s begins
-    jmp C1 [5]                ; C1 at 14
-OK1:
-    set y, 4 [4]              ; stuff 1 accepted, run 1: C0 at 6
-C0: jmp pin, C1 [S - 1]       ; poll k at 6 + 8k ticks after a recessive sample
-    jmp EDGE                  ; pin low at t_k: EDGE at t_k + 9
-C1: jmp pin, C2 [S - 1]
-    jmp EDGE
-C2: jmp pin, C3 [S - 1]
-    jmp EDGE
-C3: jmp pin, C4 [S - 1]
-    jmp EDGE
-C4: jmp pin, C5 [S - 1]
-    jmp EDGE
-C5: jmp pin, C6 [S - 1]
-    jmp EDGE
-C6: jmp pin, NE [4]           ; still recessive: NE at 59
-    jmp EDGE [3]              ; EDGE at t_k + 9
-NE:
-    jmp !y, ERR               ; a stuff 0 was due: 6 recessive, error
-O:                            ; a data 1 after a 1
-    in pins, 1 [3]
-    jmp y--, O + 2            ; one more equal 1 (to the next word either way)
-    jmp x--, C0               ; C0 at 6
-    push
-    pull
-    out x, 32
-    jmp !x, ACK               ; that bit was the CRC delimiter
-    jmp C1 [3]                ; C1 at 14
-ST0:                          ; a stuff 0 (resynced), not stored
-    set y, 3
-    jmp Z [T - 2]             ; Z at T
-ACK:                          ; 6 (Z) or 10 (O) ticks after the delimiter's sample
-    jmp ACK + 1 [21]          ; to the delimiter's end
-    jmp FRAME side 1 [T - 1]  ; drive dominant for one bit
-ACKZ:                         ; 6 ticks after the delimiter's sample
-    jmp pin, ACK              ; recessive: ACK; dominant (a form error): fall into ERR
-ERR:
-    set y, 1
-    in y, 32                  ; ISR = 1: the error word
-    push
-DRAIN:
-    pull                      ; waits for the host, side-set 0: never drives
-    out x, 32
-    jmp x--, DRAIN            ; not yet the list's 0; at 63, falls through the wrap to START
-"""
+# R112: D1's example programs as text (`programs/`, next to `src/` and `test/`, before and after promotion).
+PROGRAMS_DIR = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "programs")
+
+
+def program_text(name):
+    with open(_os.path.join(PROGRAMS_DIR, name), encoding="utf-8") as f:
+        return f.read()
+
+
+CANRX_FULL_TEXT = program_text("can_rx_full.pio")   # R111 kept it here as a string; R112 moved it to the file
 
 
 def asm_builder_programs():
@@ -5101,3 +5019,46 @@ async def test_asm_text(dut):
             assert why in str(e), (bad, str(e))
         else:
             assert False, f"accepted {bad!r}"
+
+
+# ---- R112 (C0): the example programs as text files ----
+
+PROGRAM_FILE_CASES = [
+    # (file, defines, the builder words with the same parameters); every .pio file in programs/ must appear
+    ("uart_tx.pio", {}, lambda: uart_tx_program()),
+    ("uart_tx.pio", {"CPB": 600}, lambda: uart_tx_program(600)),
+    ("uart_rx.pio", {}, lambda: uart_rx_program()),
+    *[("spi_master.pio", {"MODE": m, "HALF": h}, lambda m=m, h=h: spi_master_program(m, h))
+      for m in range(4) for h in (3, 4, 9)],
+    ("spi_master.pio", {}, lambda: spi_master_program(0, 4)),
+    *[("i2c_master.pio", {"HALF": h}, lambda h=h: i2c_master_program(h)) for h in (2, 4, 150)],
+    ("i2c_master.pio", {}, lambda: i2c_master_program(4)),
+    ("ws2812.pio", {}, lambda: ws2812_program()),
+    ("ws2812.pio", {"T1": 36, "T2": 12}, lambda: ws2812_program(t_first=36, t_second=12)),
+    ("can_rx_full.pio", {}, lambda: canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)),
+]
+
+
+@cocotb.test()
+async def test_program_files(dut):
+    """R112: every example program in programs/ assembles, with its own defaults and with the parameters other tests
+    use, to exactly the words of the builder those tests load; every .pio file there is covered. The defaults are
+    the parameters the main tests use (UART at 521 clocks per bit, SPI mode 0 with HALF 4, I2C HALF 4, WS2812 24/24/26,
+    the canonical 64-word CAN receiver)."""
+    files = sorted(f for f in _os.listdir(PROGRAMS_DIR) if f.endswith(".pio"))
+    assert files == sorted({f for f, _, _ in PROGRAM_FILE_CASES}), files
+    for name, defines, build in PROGRAM_FILE_CASES:
+        words, _ = pa.assemble_text(program_text(name), defines)
+        ref = build()
+        assert words == ref, (name, defines, [i for i in range(max(len(words), len(ref)))
+                                              if i >= min(len(words), len(ref)) or words[i] != ref[i]])
+    sizes = {f: len(pa.assemble_text(program_text(f))[0]) for f in files}
+    dut._log.info(f"program files: {sizes}")
+    # a caller's define replaces the file's default; a name defined twice in the text is still refused
+    assert pa.assemble_text(".define A 1\nset x, A", {"A": 7})[0] == [set_(X, 7)]
+    try:
+        pa.assemble_text(".define A 1\n.define A 2\nnop", {"A": 7})
+    except pa.AsmError as e:
+        assert "twice" in str(e)
+    else:
+        assert False, "accepted a double .define"

@@ -1,0 +1,17 @@
+; UART receiver, 8N1, 521 clocks per bit (115200 baud at 60 MHz). 10 words.
+; Registers: in_base 0 (RX on input pin 0), JMP pin 0, IN shifts right; CLKDIV 0.
+; Host: one RX word per byte: [7:0] the data, [8] the stop bit as sampled (0 = framing error).
+; WAIT sees the line 2 clocks after it falls; the glitch check samples 257 clocks after the edge (the start bit's
+; middle), then the 8 data bits and the stop bit are sampled 521 clocks apart, the first at 781.
+start:
+    wait 0 pin 0              ; start edge
+    set x, 8 [255]            ; 9 samples: 8 data bits and the stop bit
+    jmp pin, start [11]       ; glitch: the line is high again in the start bit's middle
+bit:
+    nop [255]                 ; per bit 256 + 256 + 1 + 8 = 521 clocks
+    nop [255]
+    in pins, 1                ; sample (bits enter at the MSB end)
+    jmp x--, bit [7]
+    in null, 23               ; right-justify: data in [7:0], stop bit in [8]
+    push
+    jmp start

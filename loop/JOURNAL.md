@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R112 · 2026-12-20 20:34 · WORK · C0 promotion readiness (step 3: example programs as text files)
+**Hypothesis:** If the main example programs live as `.pio` files whose `.define` lines are their parameters, then
+each file assembles, with its defaults and with every parameter set the other tests use, to exactly the words of the
+builder those tests load, and the promoted tree finds them as `../programs` from `test/`, because R111 showed every
+builder word has a text form.
+**Did:** INBOX empty; CI through curl: R111's runs in progress, none red. New `explore/pio/programs/`:
+`uart_tx.pio` (CPB, with A, B, REST derived), `uart_rx.pio`, `spi_master.pio` (MODE, HALF; CPOL, CPHA and the
+side levels derived with `//` and `%`, since there is no XOR), `i2c_master.pio` (HALF), `ws2812.pio` (T1-T3) and
+`can_rx_full.pio` (moved from R111's string; `CANRX_FULL_TEXT` now reads the file). Each header gives the register
+settings the tests use and the host's word format. `pioasm.assemble_text`: a value in `defines` now replaces the
+text's `.define` of that name (a file's `.define` lines are its defaults); a name defined twice in the text is still
+refused. `test.py`: `PROGRAMS_DIR` (`../programs` from `test.py`), `PROGRAM_FILE_CASES` (23 cases),
+`test_program_files` (also fails if a `.pio` file has no case). `tools/promote.sh` copies the folder to `programs/`
+and, in the default mode, also runs `test_asm_text` and `test_program_files` in the promoted `test/`.
+`loop/PROMOTION.md` row; README ("Example programs as text"). Throwaway: two planted faults (a stray `extra.pio`;
+`[HALF - 2]` -> `[HALF - 1]` in `spi_master.pio`). No RTL, builder or bench change.
+**Measured:** 23 of 23 cases equal (UART TX at 521 and 600 clocks per bit; UART RX; SPI modes 0-3 x HALF 3, 4, 9
+and the default; I2C HALF 2, 4, 150 and the default; WS2812 24/24/26 and 36/12/26; the 64-word CAN receiver).
+Sizes 13, 10, 11, 23, 9, 64 words. Both planted faults caught (the stray file by the coverage check, the delay at
+word 7). explore/pio 103/103 -> 104/104 (1045 s); `src/` 3/3; promote.sh: GL subset 14/14, text tests 2/2, D0 3/3,
+`promote_ok=1`; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: D1's designed protocols, one held-out protocol and the CAN receiver are readable text files
+that are proven to be the programs the tests run.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R113 (C0): draft D1's `docs/info.md` (pins, host commands, ISA, program text, loading a program, the
+example programs) as a file outside `docs/` (e.g. `explore/pio/docs_info_draft.md`) so `docs/` keeps describing
+`src/` until promotion; `promote.sh` puts it in place.
+
+---
+
 ## R111 · 2026-12-20 20:10 · WORK · C0 promotion readiness (step 2: the text assembler)
 **Hypothesis:** If `pioasm.py` gains a PIO-like text assembler (labels, `side`, `[delay]`, constants and expressions)
 and a disassembler that decodes the bits itself, then the canonical 64-word CAN receiver written as text assembles

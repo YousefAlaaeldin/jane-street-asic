@@ -104,9 +104,19 @@ instruction per line: `[label:] mnemonic operands [side N] [[delay]]`.
 | `.define NAME value` | a constant |
 
 Targets, values, delays and side-sets are expressions: numbers, labels, constants, `+ - * // %` and parentheses
-(`jmp y--, O + 2`, `out x, 32 [T - 6]`). Comments start with `;`. `test_asm_text` checks that the canonical 64-word
-CAN receiver written as text (`CANRX_FULL_TEXT` in `test/test.py`) assembles to the builder's words, and that
-disassembling and reassembling gives back every builder program, 2000 random programs and 50000 random words exactly.
+(`jmp y--, O + 2`, `out x, 32 [T - 6]`). Comments start with `;` (`//` only at the start of a line: inside one it
+is integer division). A value given to the assembler replaces a `.define` of the same name.
+`test_asm_text` checks that the canonical 64-word CAN receiver written as text (`programs/can_rx_full.pio`; a string
+in `test.py` in R111) assembles to the builder's words, and that disassembling and reassembling gives back every
+builder program, 2000 random programs and 50000 random words exactly.
+
+**Example programs as text (R112)**, in `programs/`: `uart_tx.pio` (13 words), `uart_rx.pio` (10), `spi_master.pio`
+(11, any mode: `MODE` and `HALF` are `.define` defaults), `i2c_master.pio` (23), `ws2812.pio` (9, held-out) and
+`can_rx_full.pio` (64, the canonical CAN receiver). Each file's header gives the registers and the host's word format.
+`test_program_files` assembles every file there, with its defaults and with the parameters other tests use (`-D` /
+`defines` replace a file's `.define` values), and checks the words equal the builder those tests load; a new `.pio`
+file without a case fails it. `python tools/d1asm.py -D MODE=3 explore/pio/programs/spi_master.pio --frame` prints
+the bytes that load SPI mode 3.
 
 **Where it differs from RP2040 PIO assembly** (the syntax looks the same on purpose; the meaning is D1's):
 - every instruction takes 1 + delay clocks, and the delay field is 8 bits (`[0]` to `[255]`), not 5;

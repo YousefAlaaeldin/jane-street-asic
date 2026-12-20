@@ -1,0 +1,25 @@
+; UART transmitter, 8N1, LSB first. 13 words.
+; Registers: SET window from pin 0 (the tests use count 8); OUT window pin 0, 1 pin, shift right; no side-set;
+; CLKDIV 0 (full rate).
+; Host: one TX word per byte, in bits [7:0].
+; Each bit is three instructions, because one delay reaches only 256 clocks.
+.define CPB 521               ; clocks per bit: 115200 baud at 60 MHz
+.define A 256
+.define B 256
+.define REST CPB - A - B      ; clocks left for each bit's third instruction (1-256)
+
+    set pins, 1               ; idle high, set before the pin is driven (C22)
+    set pindirs, 1
+next:
+    pull                      ; wait for a byte
+    set x, 7
+    set pins, 0 [A - 1]       ; start bit
+    nop [B - 1]
+    nop [REST - 1]
+bit:
+    out pins, 1 [A - 1]       ; data bits, LSB first
+    nop [B - 1]
+    jmp x--, bit [REST - 1]
+    set pins, 1 [A - 1]       ; stop bit; PULL and SET X complete it
+    nop [B - 1]
+    jmp next [REST - 3]

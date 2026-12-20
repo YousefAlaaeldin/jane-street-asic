@@ -238,7 +238,8 @@ class Engine:
 #   wait 0|1 pin index      index is relative to INCFG's base (mod 8)
 #   nop                     a reserved opcode (15), not a MOV
 #   .word value             any raw 24-bit word (fields with no name, e.g. JMP cond 6-7, reserved opcodes 7-14)
-#   .define NAME value      a constant for later expressions
+#   .define NAME value      a constant for later expressions; a value passed in `defines` (or -D on the command
+#                           line) replaces the text's, so a file's .define lines are its defaults
 # Comments start with ';' (or '//' at the start of a line: inside a line '//' is integer division). Expressions: integers (0x.., 0b..), names (labels and .define constants),
 # + - * // % and parentheses. Mnemonics and operand keywords are case-insensitive; labels and names are not.
 
@@ -316,15 +317,17 @@ def _opts(body: str, where: str):
 
 
 def assemble_text(src: str, defines: dict | None = None):
-    """Assemble D1 program text -> (words, labels). Raises AsmError with the line number on any error."""
+    """Assemble D1 program text -> (words, labels). `defines` replace the text's .define values (and may add names).
+    Raises AsmError with the line number on any error."""
     lines = []          # (lineno, body) of every word-producing line
     labels: dict = {}
-    names = dict(defines or {})
+    given = dict(defines or {})
+    names, seen = dict(given), set()
     for no, raw in enumerate(src.splitlines(), 1):
         where = f"line {no}"
         labs, body = _split_line(raw)
         for lab in labs:
-            if lab in labels or lab in names:
+            if lab in labels or lab in names or lab in seen:
                 raise AsmError(f"{where}: {lab!r} defined twice")
             labels[lab] = len(lines)
         if not body:
@@ -333,9 +336,11 @@ def assemble_text(src: str, defines: dict | None = None):
             parts = body.split(None, 2)
             if len(parts) != 3 or not _NAME.match(parts[1]):
                 raise AsmError(f"{where}: .define NAME value")
-            if parts[1] in labels or parts[1] in names:
+            if parts[1] in labels or parts[1] in seen:
                 raise AsmError(f"{where}: {parts[1]!r} defined twice")
-            names[parts[1]] = _eval(parts[2], names, where)   # constants see earlier constants only
+            seen.add(parts[1])
+            if parts[1] not in given:                          # the caller's value wins (like -D)
+                names[parts[1]] = _eval(parts[2], names, where)   # constants see earlier constants only
             continue
         lines.append((no, body))
     if len(lines) > DEPTH:
