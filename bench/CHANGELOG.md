@@ -203,3 +203,28 @@
   after its SCL fall; a 5-clock half period rejected by name). Why: the open-drain held-out programs and D1's I2C
   master were only ever judged against devices answering at once; B5 runs them at the slowest answer the specs allow.
   Review-run addition (GUARDRAILS rule 5).
+- 2026-12-21 (R120 review): added the twelfth held-out model, `sent.py`: SENT (SAE J2716) with the design as the
+  **receiver** (B8's first model; the first held-out that asks the design to measure pulse lengths). `SentSensor`
+  drives an idle-high line with low-going pulses; information is the time between falling edges in sensor ticks:
+  sync 56 ticks, a status nibble and 6 data nibbles of 12 + n ticks, a CRC-4 nibble, an optional pause; every pulse
+  low for 5 ticks; a closing pulse after the last frame. Options: fractional `tick` (a sensor clock off nominal),
+  `drift` per frame, `crc="legacy"`, `bad_crc`, `low_ticks`, `sync_ticks`. `SentReceiver` (partner and reference)
+  takes the tick from each sync pulse and raises, phrased on the wire (L8), on a nibble outside 12-27 ticks, a sync
+  pulse differing from the previous one by more than 1/64, a low pulse under 4 ticks, a CRC mismatch. CRC-4:
+  x^4 + x^3 + x^2 + 1, seed 0101, data nibbles only, the 16-entry table T then one extra zero-nibble step (the form
+  the newer revisions and the vendor examples use; "legacy" = without it, the 2008 form; the labels are ours).
+  Sources (fetched 2026-12-21): TI SPRAB22 (https://www.ti.com/lit/pdf/sprab22: 12 + n ticks, falling edges,
+  1/64 between syncs, seed and polynomial), NXP AN4219 (https://www.nxp.com/docs/en/application-note/AN4219.pdf:
+  frame layout, 5 or more ticks low, +-20 % sensor clock, CRC over data), ST AN6024
+  (https://www.st.com/resource/en/application_note/an6024-sr5-e1-linesent-emulation-via-tim-stmicroelectronics.pdf:
+  3-90 us ticks, pause 12-768 ticks, worked example data F5A280 -> CRC 9), Renesas R01AN5553 (the CRC table and the
+  zero-nibble post-step), Microchip SENT docs (data only, appended 0), Infineon AURIX TC4xx (receiver error list:
+  1/64, nibble range, CRC). Sources disagree on whether the status nibble is in the CRC (TI and some sensors include
+  it); the model follows NXP and Microchip (data only). Self-tests (4): `test_sent_crc` (table == polynomial
+  division on 2016 messages for both forms, ST's example gives 9, legacy 6), `test_sent_loopback` (12 frames at 12
+  clocks per tick, at +-20 % (14.4, 9.6), 1 % drift per frame, a pause), `test_sent_wire_timing` (a hand-checked wire
+  at 4 clocks per tick: falling-edge gaps 224 60 52 56 60 64 68 72 56, every low 20 clocks, CRC 2 by division),
+  `test_sent_rejects_bad_sensors` (wrong CRC, legacy CRC, 3 % drift, 3-tick lows, a 28-tick nibble, each by name).
+  Mutation checks (not committed): seed 0 fails 2 tests; no zero-nibble step fails 3; nibbles 11 + n fail 3; no
+  1/64 check and no low-pulse check each fail the broken-sensor test. Not modelled: the status nibble's serial
+  messages, a status-in-CRC sensor, analog edges. Review-run addition (GUARDRAILS rule 5).

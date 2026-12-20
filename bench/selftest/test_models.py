@@ -23,6 +23,7 @@ from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
 from bench.protocols.i2s import I2sReceiver, I2sSender
+from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
 
@@ -2002,3 +2003,131 @@ async def test_design_puller_open_drain(dut):
     line.stop()
     err = await task
     assert err and "driven high" in err, f"a design driving high against a device pulling low: {err}"
+
+
+# ---- SENT (R120) ----
+
+async def sent_setup(dut, tick=12, n_data=6, pause=False, **kw):
+    await start(dut)
+    rcv = SentReceiver(dut.clk, out_bit(dut, "sense", 6), n_data=n_data, pause=pause)
+    snd = SentSensor(dut.clk, in_bit(dut, "drive", 6), tick=tick, **kw)
+    await ClockCycles(dut.clk, 4)
+
+    async def guarded():
+        try:
+            await rcv.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+    return rcv, snd, cocotb.start_soon(guarded())
+
+
+async def sent_done(rcv, task, dut):
+    await ClockCycles(dut.clk, 20)
+    rcv.stop()
+    return await task
+
+
+SENT_FRAMES = [(0x0, [0x0] * 6), (0xF, [0xF] * 6), (0x3, [0x1, 0x2, 0x3, 0x4, 0x5, 0x6]),
+               (0x8, [0xA, 0x5, 0x0, 0xF, 0x7, 0x8])] + \
+    [(random.Random(40 + i).randrange(16), [random.Random(60 + 7 * i + k).randrange(16) for k in range(6)])
+     for i in range(8)]
+
+
+def sent_crc_by_division(nibbles, legacy=False):
+    """The SENT CRC-4 computed without the table: the GF(2) remainder of (seed * x^(4N) + data) * x^4 by
+    x^4 + x^3 + x^2 + 1 (the recommended form; legacy leaves out the final * x^4), with Python integers as
+    polynomials. Written independently of bench/protocols/sent.py."""
+    v = 0b0101
+    for n in nibbles:
+        v = (v << 4) | n
+    if not legacy:
+        v <<= 4
+    poly = 0b11101
+    while v.bit_length() > 4:
+        v ^= poly << (v.bit_length() - 5)
+    return v
+
+
+@cocotb.test()
+async def test_sent_crc(dut):
+    """The model's CRC-4 (table form) equals polynomial division for the recommended and the legacy form, on every
+    single-nibble message and 2000 random 6-nibble messages; the two forms differ on most messages; and ST's worked
+    example (AN6024: data F 5 A 2 8 0, CRC pulse 21 ticks) gives 9 (the legacy form would give 6)."""
+    assert sent_crc4([0xF, 0x5, 0xA, 0x2, 0x8, 0x0]) == 9
+    assert sent_crc4([0xF, 0x5, 0xA, 0x2, 0x8, 0x0], legacy=True) == 6
+    msgs = [[n] for n in range(16)] + [[random.Random(900 + i).randrange(16) for _ in range(6)] for i in range(2000)]
+    differ = 0
+    for m in msgs:
+        assert sent_crc4(m) == sent_crc_by_division(m), m
+        assert sent_crc4(m, legacy=True) == sent_crc_by_division(m, legacy=True), m
+        differ += sent_crc4(m) != sent_crc4(m, legacy=True)
+    assert differ > len(msgs) // 2, differ
+
+
+@cocotb.test()
+async def test_sent_loopback(dut):
+    """12 frames (all zeros, all ones, counting, random) decode exactly at 12 clocks per tick, at the 20 % slow and
+    fast sensor clocks the spec allows (14.4 and 9.6), with a 1 % per-frame clock drift, and with a pause pulse; the
+    tick measured from each sync pulse is the sensor's."""
+    for tick, drift, pause in ((12, 0.0, None), (14.4, 0.0, None), (9.6, 0.0, None), (12, 0.12, None), (12, 0.0, 100)):
+        rcv, snd, task = await sent_setup(dut, tick=tick, drift=drift, pause=pause is not None)
+        await snd.send(SENT_FRAMES, pause=pause)
+        assert await sent_done(rcv, task, dut) is None, (tick, drift, pause)
+        assert rcv.frames == SENT_FRAMES, (tick, drift, pause, rcv.frames)
+        assert abs(rcv.ticks[0] - tick) < 0.05, rcv.ticks
+        assert abs(rcv.ticks[-1] - (tick + drift * (len(SENT_FRAMES) - 1))) < 0.05, rcv.ticks
+
+
+@cocotb.test()
+async def test_sent_wire_timing(dut):
+    """Hand-checked wire, recorded at every clock independently of both models: at 4 clocks per tick, the frame
+    status 3, data 1 2 3 4 5 6 (CRC 2 by polynomial division) is falling edges 224 (sync, 56 ticks), 60 (status, 15
+    ticks), 52 56 60 64 68 72 (data, 13-18 ticks), 56 (CRC, 14 ticks) clocks apart, then a closing pulse; every low
+    pulse is 20 clocks (5 ticks) and the line idles high."""
+    rcv, snd, task = await sent_setup(dut, tick=4)
+    line = out_bit(dut, "sense", 6)
+    falls, lows, stop = [], [], [False]
+
+    async def rec():
+        prev, t, down = line(), 0, None
+        while not stop[0]:
+            await FallingEdge(dut.clk)
+            t += 1
+            v = line()
+            if prev == 1 and v == 0:
+                falls.append(t)
+                down = t
+            if prev == 0 and v == 1:
+                lows.append(t - down)
+            prev = v
+
+    assert line() == 1
+    r = cocotb.start_soon(rec())
+    data = [1, 2, 3, 4, 5, 6]
+    assert sent_crc_by_division(data) == 2
+    await snd.send([(3, data)])
+    stop[0] = True
+    await r
+    assert await sent_done(rcv, task, dut) is None
+    assert [b - a for a, b in zip(falls, falls[1:])] == [224, 60, 52, 56, 60, 64, 68, 72, 56], falls
+    assert lows == [20] * 10, lows
+    assert rcv.frames == [(3, data)], rcv.frames
+    assert sent_frame_ticks(3, data) == [56, 15, 13, 14, 15, 16, 17, 18, 14]
+
+
+@cocotb.test()
+async def test_sent_rejects_bad_sensors(dut):
+    """Each broken sensor is caught with the right reason (L7): a wrong CRC nibble in the 3rd frame, a legacy-CRC
+    sensor (no final zero step), a clock that drifts 3 % per frame (sync pulses differ by more than 1/64), low pulses
+    of 3 ticks, and a status nibble of 16 (28 ticks); and the 1/64 limit bites: 1 % per frame passes (in the
+    loopback test), 3 % fails."""
+    bad_status = [(16, [1, 2, 3, 4, 5, 6])]
+    cases = [(dict(bad_crc=(2,)), SENT_FRAMES[:4], "CRC nibble"), (dict(crc="legacy"), SENT_FRAMES[2:4], "CRC nibble"),
+             (dict(drift=0.36), SENT_FRAMES[:4], "by more than 1/64"), (dict(low_ticks=3), SENT_FRAMES[:2], "low pulse"),
+             (dict(), bad_status, "nibble 1 of frame 0")]
+    for kw, frames, reason in cases:
+        rcv, snd, task = await sent_setup(dut, **kw)
+        await snd.send(frames)
+        err = await sent_done(rcv, task, dut)
+        assert err and reason in err, f"{kw}: expected '{reason}', got {err}"

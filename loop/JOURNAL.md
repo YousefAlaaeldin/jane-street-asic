@@ -17,6 +17,38 @@ Template:
 
 ---
 
+## R120 · 2026-12-21 00:53 · REVIEW · V2 closed (done); B8 held-out round on D1 chosen; SENT model
+**Hypothesis:** If this review closes V2 on its evidence, fixes what it overstated, and starts a held-out round on
+D1 with a model chosen for an untested primitive (measuring pulse lengths), then the remaining Explore reviews raise
+the top score item while the write-up stays exact, because V2 met its done-when at R117 and rule 5 allows models
+only in reviews.
+**Why a review now:** R120 is a multiple of 6, and V2's budget (4 + spare) is used.
+**Did:** Read R115-R119; INBOX empty (rechecked); CI through curl: R117's `test` and `docs` green, gds runs in
+progress, none red. Advisor consulted on the review's shape. Checked R118's open risk: `.github/workflows/test.yaml`
+runs `pip install -r test/requirements.txt`, so the promoted requirement brings yosys to CI with no workflow change
+(PROMOTION.md row). Corrected R119's datasheet section: it said every kind of checking was seen to fail on planted
+faults, but the gate-level run never was (V1's 7 faults were in the random tests), and it labelled the suite's 106
+tests "directed". DIRECTIONS: **V2 done** with its outcome; **B8** (held-out round on D1, one model per review; R120
+and R126 are the only reviews before Converge, so at most two models: put in the STATUS question to Yousef) written
+before the model. FUNDAMENTALS (last reviewed R120): formal bullet and the serial-port limit. LESSONS: **L30** from C32
+and C33 (prove on the smallest block with free inputs; past a serial port only by induction); C30 and C31 dropped as
+tool notes (they live in D1's README and `run.sh`). Model: research by a subagent from vendor sources (TI, NXP, ST,
+Renesas, Microchip, Infineon; URLs in `bench/CHANGELOG.md`); new `bench/protocols/sent.py` (`SentSensor`,
+`SentReceiver`, `crc4`, `frame_ticks`), 4 self-tests in `bench/selftest/test_models.py`, bench README row,
+CHANGELOG entry (rule 5). The first wire test had CRC 8 written by hand for data 1-6; polynomial division gives 2,
+and the test was corrected before it was ever committed. `test_models.py`'s working copy had CRLF endings (the index
+is LF); written back as LF, content otherwise unchanged except the additions.
+**Measured:** bench self-tests 64/64 -> 68/68 (41 s). ST's worked example (data F5A280) -> CRC 9 (legacy 6). Mutations
+(restored after): seed 0 fails 2 of 4 SENT tests, no zero-nibble step 3, nibbles 11 + n 3, no 1/64 check 1, no low
+check 1. `src/` 3/3; explore/pio 106/106 (R118); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done. V2 closes; B8 starts with its first model in place.
+**Lesson:** L30 (promoted). None else new.
+**Inbox:** none open.
+**Next:** R121 (B8): SENT on D1, paper count first: a count-down loop on X per pulse, pushed per nibble; decide on paper
+whether the host's lengths-to-values step keeps it chip-handled under R054's rule before writing code.
+
+---
+
 ## R119 · 2026-12-21 00:45 · WORK · V2 formal checks (spare step: verification in the datasheet)
 **Hypothesis:** If D1's datasheet draft gets a short "How it is verified" section (the four kinds of checking, what
 each covers, their sizes and the planted-fault evidence), then the write-up shows scoring item 4 at a glance on the

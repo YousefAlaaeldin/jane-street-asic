@@ -224,6 +224,15 @@ and drain to a known end marker (R107). Give each host-fed program a late-host t
 every drive of a shared line against where it is allowed, and read what a restart actually resets before relying
 on it. *Evidence: R105, R106, R107 (one program, three failure modes, each seen to fail). Confidence: medium.*
 
+**L30. Prove a property on the smallest block that owns it, with its inputs free; reach past a serial port only by
+induction.** D1's FIFO-order proof through the top level (R116) could not be checked from reset in any useful depth:
+a host-port frame is about 85 clocks, 60 steps took 49 s without reaching a FIFO push and 100 steps exhausted the
+solver's memory, so its non-vacuity rested on simulation. The same tool on `pio_engine` alone with every input free
+(R117) proved a stronger statement (any input sequence, not only what the host port can send) at the same speed, and
+every false assertion and planted fault gave a real counterexample within 3 clocks. Put a property at the top only
+when it is about the port itself. *Evidence: R116, R117 (same tool and design, opposite reachability).
+Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
@@ -242,11 +251,11 @@ on it. *Evidence: R105, R106, R107 (one program, three failure modes, each seen 
   swapped (planted in R111); only the hand-written CAN receiver text, compared with the Python builder's words,
   caught it. Pair every round-trip test with one source written independently of the code under test. *Evidence:
   R111 (one case, a planted fault). Confidence: low.*
-- **C30 (R115). An induction proof that fails with undefined-value modelling may be failing on states that cannot
-  occur.** D1's FIFO properties failed the induction step at every length to 8 with `-set-init-undef`, and proved at
-  length 1 with `-set-init-zero` (the induction step then ranges over all defined states). Before strengthening an
-  invariant, check the failure is not an x artefact. *Evidence: R115 (one case). Confidence: low.*
-- (R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.
+- (R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
+  same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
+  yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and
+  leave this list. C25, C26 and C29 stay candidates, one case each.
+  R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.
   R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
   R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
   sweep) merged into L7, two cases; C25 and C26 stay candidates, one case each. R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)

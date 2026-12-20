@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R114 (2026-12-20).*
+*Last reviewed: R120 (2026-12-21).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -278,8 +278,16 @@ bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/
   `[delay]`, constants), proven by round trips over every builder program and random words, and the main programs
   are `.pio` files the tests check against the builders **[evidence: R111, R112]**. The syntax borrows PIO's look,
   so the differences (8-bit delays, side-set set up by register, blocking `pull`/`push`, no `mov`, `irq`, `.wrap`)
-  are written down for readers who know PIO. Formal checking is the one kind of checking still untried on D1;
-  `yowasp-yosys`'s built-in SAT can do induction proofs with no new tool **[evidence: R114 probe]** (V2).
+  are written down for readers who know PIO.
+- Formal (V2, R115-R118): D1 now has all four kinds of checking. Three property groups are proven by induction on
+  the unchanged RTL with `yowasp-yosys`'s built-in SAT (FIFO bounds and status byte; FIFO order and integrity; the
+  engine alone with free inputs: fetch, handshakes, stall, stop), each broken by planted faults (10 in all), and
+  `test_formal_proofs` runs them with the suite (about 4 s) **[evidence: R115-R118]**. No RTL fault was found; one
+  documentation error was (the engine's header says `instr` always holds `imem[pc]`; a host write to the fetched
+  word leaves the old one for a clock, R117). The limit is the serial host port: datapath events are tens of clocks
+  deep from reset, past what a bounded check from reset reaches (100 steps exhaust the WebAssembly yosys's memory),
+  so properties behind the port are proven by induction and their reachability shown by simulation, while a block
+  proven alone with free inputs gets real counterexamples within 3 clocks **[evidence: R116, R117]** (L30).
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

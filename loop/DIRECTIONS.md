@@ -833,7 +833,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   done: the R114 review scores it.
 
 ## V2 formal checks of D1's RTL with yosys's built-in SAT solver
-- **Status:** chosen in the R114 review; starts at R115.
+- **Status:** **done (R120 review): "done when" met at R117; 4 of 4 steps + the spare (R115-R119).**
 - **Why now, and why this:** scoring item 4 names directed, random, formal and gate-level checking; D1 has all but
   formal (V1, R102: "formal checking (no property or equivalence proof)" not done). The held-out score (item 1)
   grows only through new models, which GUARDRAILS rule 5 allows only in reviews (one per review; the STATUS question
@@ -888,6 +888,43 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   GL 14/14, text and formal 4/4.
   R119 (spare): D1's datasheet draft gets "How it is verified" (directed, random, formal, gate level, with sizes and
   the planted-fault count). V2's budget is used; the R120 review closes it.
+- **Outcome (R120 review):** done. Three property groups proven by induction on the unchanged RTL (FIFO bounds and
+  status; FIFO order and integrity; the engine alone with free inputs: fetch, handshakes, stall, stop, state changes
+  only on execution), 10 planted faults each breaking a proof, and `test_formal_proofs` running them with the suite
+  (about 4 s) and in the promoted tree; CI's `test` job will install yosys from `test/requirements.txt` (checked).
+  The hypothesis held: everything proved at induction length 1 within seconds, no RTL fault, no invariant needed
+  strengthening. It missed one thing: the reachability of properties behind the host port could not be shown by a
+  bounded check (L30). Found on the way: the engine's header comment overstates the fetch (R117); the RTL comment
+  stays (rule 6) and the datasheet says to load programs with the engine stopped. Correction made in this review: the
+  datasheet's verification paragraph claimed every kind was seen to fail on planted faults; the gate-level run never
+  was (it reuses model-exact directed tests), now said so. Lessons: L30 (from C32, C33); C30 and C31 became README
+  tool notes. Not done: an equivalence check of the gate-level netlist, a proof of the host port's frame decoding.
+
+## B8 held-out round on D1 (one model per review, until Converge)
+- **Status:** active from the R120 review. *R120: the SENT model is written (`bench/protocols/sent.py`, 4
+  self-tests, 5 mutation checks, sources in `bench/CHANGELOG.md`). Next: R121 paper count and the program on D1.*
+- **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
+  Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
+  paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef
+  extends the work-run exception (STATUS question). Choose each model by the primitive it tests, not by whether D1
+  can do it. The 11 held-outs so far almost all have the design driving the timing; only Manchester receive has the
+  design decode self-timed data, and nothing yet asks the design to **measure pulse lengths** and report them.
+- **Hypothesis:** D1 can measure the length of each pulse of a self-timed pulse-width code on the chip (a count-down
+  loop on X with JMP on the pin, pushed per pulse), within its 64 words and with zero RTL change, accurate enough for
+  the protocol's receiver tolerance; the decoding of lengths to values and the CRC may sit on the host (no increment,
+  no XOR on D1), which the paper count must judge against the counting rule (R054) before any code.
+- **Candidate models, in order:** (1) SENT (SAE J2716) with the design as the receiver (nibbles as 12-27 tick
+  falling-edge-to-falling-edge intervals, a 56-tick sync pulse that sets the tick, CRC-4); (2) a DCC decoder (NMRA
+  S-9.1, bits by half-period length) if SENT is done; (3) Wiegand reader.
+- **Steps:** the model in a review (R120: SENT); R121 paper count and the program on D1; R122 the program's
+  tolerance sweep (tick variation the spec allows) and the from-reset check (L25); R123 spare; R126 review (next
+  model).
+- **Inherits:** B4's habits (paper count first L18, model first L21, from-reset L25, harness done-word L28), the
+  counting rule (R054), V2's formal harness (a measuring program's properties could be proven).
+- **Done when:** 2026-12-31, or two models tried on D1.
+- **Budget:** 3 work steps per model (R121-R123 for the first).
+- **Exit / park rule:** a model D1 cannot pass in 2 work steps is written up with its overflow on paper (what would
+  make it fit), and counts as tried; no RTL change in this direction (rule 6).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
