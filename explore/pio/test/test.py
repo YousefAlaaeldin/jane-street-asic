@@ -4368,12 +4368,23 @@ def assemble(items):
     return [it(labels) for it in items if not isinstance(it, str)], labels
 
 
-def canrx_full_program():
-    """Full CAN receiver, 53 words. Times in ticks are written relative to the sample of the bit being handled."""
+def canrx_full_program(idle_ticks: int = 0):
+    """Full CAN receiver, 53 words. Times in ticks are written relative to the sample of the bit being handled.
+    `idle_ticks` > 0 (R106, 57 words): START (PC 0, where a restart and both error paths enter) first waits for the
+    bus to stay recessive that long, polling every 3 ticks, so a restart or an error in the middle of a frame cannot
+    take a data edge for SOF; the ACK goes to FRAME, after the wait, so back-to-back frames keep their timing."""
     T, S, NP = CANFULL_T, CANFULL_S, CANFULL_NP
     it = []
     a = it.append
     a("START")
+    if idle_ticks:
+        a(lambda l: set_(X, -(-idle_ticks // 3) - 1))     # (X + 1) polls, 3 ticks apart
+        a("IDLE")
+        a(lambda l: jmp(l["IDLE2"], PIN))
+        a(lambda l: jmp(l["START"]))                      # dominant: count again
+        a("IDLE2")
+        a(lambda l: jmp(l["IDLE"], X_DEC, delay=1))
+    a("FRAME")
     a(lambda l: set_(X, 18))                              # chunk 1: SOF..DLC, 19 bits
     a(lambda l: set_(Y, 4))                               # Y != 0: EDGE takes SOF as data
     a(lambda l: wait(1, 0))                               # bus recessive
@@ -4433,7 +4444,7 @@ def canrx_full_program():
     a(lambda l: jmp(l["Z"], delay=T - 2))                 # 1: Z at T
     a("ACK")                                              # 6 (Z) or 10 (O) ticks after the delimiter's sample
     a(lambda l: jmp(l["ACK"] + 1, delay=21))              # to the delimiter's end
-    a(lambda l: jmp(l["START"], delay=T - 1, side=1))     # drive dominant for one bit (side-set: pin 0 driven)
+    a(lambda l: jmp(l["FRAME"], delay=T - 1, side=1))     # drive dominant for one bit (side-set: pin 0 driven)
     return assemble(it)[0]
 
 
@@ -4469,7 +4480,7 @@ def canfull_decode(words, frames):
     return out_, words[k:]
 
 
-def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400):
+def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400, program=None):
     """The program on the reference model against a sender e off the nominal rate (CAN_CPB * (1 + e) clocks per
     bit); the chip's side-set drive is ANDed into the bus with a 3-clock loop delay. The host reads one RX word per
     `read_gap` clocks at best and, `host_lat` clocks after reading a frame's chunk 1, queues the rest of its chunks
@@ -4490,7 +4501,7 @@ def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400):
         return 1
 
     oe = [0] * (end + 1)
-    eng = pa.Engine(canrx_full_program(), pins_in=lambda t: (sender(t) & (1 - (oe[max(t - 3, 0)] & 1))) << 1,
+    eng = pa.Engine(program or canrx_full_program(), pins_in=lambda t: (sender(t) & (1 - (oe[max(t - 3, 0)] & 1))) << 1,
                     **CANFULL_CFG)
     pend, got, next_read, events, first, fi = [7], [], 0, [], 1, 0
     for t in range(end):
@@ -4543,21 +4554,75 @@ async def test_canrx_full_model(dut):
 # soon as it has read a frame's chunk 1 queues the rest of that frame's chunk words and the next frame's 7, one word
 # whenever the TX FIFO is not full. No RTL change: `git diff c09d6df -- explore/pio/src` stays empty.
 
-async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_host=True, log=None):
+def canfull_chunks_from_word(w):
+    """Host (R106): the chunk words for a frame from its chunk-1 word alone (SOF..DLC at the top), as a real host
+    must: RTR bit, then DLC (over 8 means 8 bytes)."""
+    bits = [(w >> (13 + b)) & 1 for b in range(19)]
+    rtr, dlc = bits[12], int("".join(map(str, bits[15:19])), 2)
+    return canfull_chunks(0, [0] * min(dlc, 8), rtr=bool(rtr), dlc=dlc)
+
+
+def canfull_frame_bits(ws):
+    """One frame's chunk words -> its destuffed bits."""
+    sizes = [19, 8] + [w + 1 for w in canfull_chunks_from_word(ws[0])[:-1]]
+    assert len(ws) == len(sizes), (len(ws), sizes)
+    return [b for w, n in zip(ws, sizes) for b in [(w >> (32 - n + k)) & 1 for k in range(n)]]
+
+
+async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_host=True, log=None, program=None,
+                          late=None, give_up=None):
     """Returns (RX words, ACK seen by the sender per frame). `host_delay`: clocks the host waits after reading a
     frame's chunk 1 before it queues that frame's chunk words (R105); `with_host=False`: no host at all, not even the 7
     before the first frame. `log`, a dict, gets "pulls": the clocks (from the first frame's SOF) at which the design
-    pulled the line, and "slots": each frame's ACK slot as (first clock, last clock)."""
+    pulled the line, and "slots": each frame's ACK slot as (first clock, last clock).
+    R106: `program` (default R103's), `late` (the frames, counted by chunk 1s read, that `host_delay` applies to;
+    None = all) and `give_up` (the safe host: when it finds it is later than `give_up` clocks after reading chunk
+    1, it does not write; it stops the engine, discards the RX words, restarts it at PC 0 and queues the 7, and the
+    frame is lost). With `give_up`, `log` also gets "frames" (each completed frame's words) and "aborted"."""
     host = await reset(dut)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: int(dut.uio_out.value) & 1,
                                                          lambda: int(dut.uio_oe.value) & 1)],
                          observers=[in_bit(dut, "uio_in", 1)])
     lt = cocotb.start_soon(line.run())
     snd = CanSender(dut.clk, lambda b: line.pull("sender", 1 - b), line.level, cpb=cpb)
-    await load(host, canrx_full_program(), fifo=(7,) if with_host else (), **CANFULL_CFG)
+    await load(host, program or canrx_full_program(), fifo=(7,) if with_host else (), **CANFULL_CFG)
     await start(host)
     words, pend, state = [], [], dict(first=1, fi=0, stray=0, clk=0, due=[])
-    pulls = []
+    pulls, done, cur, aborted = [], [], [], [0]
+
+    async def safehost():
+        nchunk1, need, due = 0, 0, None
+        while True:
+            if due and due[0] <= state["clk"]:
+                if due[2]:                                 # too late: recover instead of writing
+                    await host.transfer(pa.write_reg(0, 0))
+                    while (await status(host)) & 0x20:
+                        await read_words(host, 1)
+                    await host.transfer(pa.write_reg(0, 1))
+                    await host.transfer(pa.write_fifo(7))
+                    cur.clear()
+                    need, aborted[0] = 0, aborted[0] + 1
+                else:
+                    pend.extend(due[1])
+                due = None
+            st = await status(host)
+            if st & 0x20:
+                w = (await read_words(host, 1))[0]
+                words.append(w)
+                cur.append(w)
+                if need == 0:                              # chunk 1
+                    ch = canfull_chunks_from_word(w)
+                    need = 1 + len(ch) - 1
+                    d = host_delay if (late is None or nchunk1 in late) else 0
+                    due = (state["clk"] + d, ch + [7], d > give_up)
+                    nchunk1 += 1
+                else:
+                    need -= 1
+                    if need == 0:
+                        done.append(list(cur))
+                        cur.clear()
+            if pend and not st & 0x01:
+                await host.transfer(pa.write_fifo(pend.pop(0)))
 
     async def hostloop():
         while True:
@@ -4585,7 +4650,7 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
             if oe & 1:
                 pulls.append(state["clk"])
 
-    ht, wt = cocotb.start_soon(hostloop()), cocotb.start_soon(watch())
+    ht, wt = cocotb.start_soon(safehost() if give_up is not None else hostloop()), cocotb.start_soon(watch())
     if not with_host:
         ht.cancel()
     await snd.idle(12)
@@ -4603,6 +4668,7 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
     assert state["stray"] == 0, "the receiver drove a pin other than pin 0's direction"
     if log is not None:
         log["pulls"], log["slots"] = [c - t0 for c in pulls], slots
+        log["frames"], log["aborted"] = done, aborted[0]
     while (await status(host)) & 0x20:
         words.extend(await read_words(host, 1))
     return words, acks
@@ -4676,3 +4742,55 @@ async def test_canrx_full_host_deadline(dut):
     words, acks = await canfull_session(dut, CANFULL_FRAMES, host_delay=4000, log=log)
     assert not canfull_ok(words, acks, CANFULL_FRAMES), "a host past the deadline should lose frames"
     dut._log.info(f"host 4000 clocks late: acks {acks}, pulls {canfull_pull_runs(log)}")
+
+
+
+
+CANFULL_IDLE = 420   # R106: START waits 7 bit times (420 ticks) of recessive bus. Inside SOF..CRC stuffing allows at
+# most 5 recessive bits in a row, so 7 is never met mid-frame; and after an ACK slot the bench leaves 11 (delimiter,
+# EOF, IFS), so a restart up to the ACK slot still catches the next SOF (11 sender bits are 10.5 receiver bits at
+# +4.5 %). Back-to-back frames do not pay it: the ACK goes to FRAME.
+
+
+def canfull_check_safe(dut, log, acks, n, lost=()):
+    """Every frame except `lost` received exact (in order) and ACKed, the lost ones not ACKed, no pull outside a
+    slot."""
+    exp = [canfull_expected(i, d, **kw) for i, d, kw in CANFULL_FRAMES[:n]]
+    got = [canfull_frame_bits(f) for f in log["frames"]]
+    assert got == [e for k, e in enumerate(exp) if k not in lost], [exp.index(g) if g in exp else -1 for g in got]
+    assert acks == [k not in lost for k in range(n)], acks
+    assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
+
+
+@cocotb.test()
+async def test_canrx_full_idle_start(dut):
+    """P1 (R106): the 57-word variant (START waits for 7 recessive bits; the ACK skips the wait) receives the 8
+    frames back to back exactly as R103's program does, on the model (0, +-3.2 %, -4.5 % received; +4 % and +5 %
+    lost) and on the RTL (0 and +-3.2 %: exact, ACKed, every pull inside an ACK slot)."""
+    prog = canrx_full_program(CANFULL_IDLE)
+    assert len(prog) == 57
+    for e, want in ((0.0, True), (0.032, True), (-0.032, True), (-0.045, True), (0.04, False), (0.05, False)):
+        assert canfull_ok(*canfull_model_run(CANFULL_FRAMES, e, program=prog), CANFULL_FRAMES) == want, e
+    for e in (0.0, 0.032, -0.032):
+        log = {}
+        words, acks = await canfull_session(dut, CANFULL_FRAMES, cpb=CAN_CPB * (1 + e), program=prog, give_up=2400,
+                                            log=log)
+        assert log["aborted"] == 0, e
+        canfull_check_safe(dut, log, acks, len(CANFULL_FRAMES))
+
+
+@cocotb.test()
+async def test_canrx_full_safe_host(dut):
+    """P1 (R106): a late host fails safe. The host gives up 2400 clocks after reading a frame's chunk 1 (5 bit times;
+    R105 measured 3000 as still in time, 3400 as late): it does not write; it stops the engine (waiting at PULL, so
+    not pulling the bus), discards the RX words, restarts it and queues the 7. Late on frame 2 by 2600, 3400 or
+    12000 clocks (R106 measured 2600-4000 in steps of 200, and 12000): frame 2 lost and not ACKed, the other 7 exact
+    and ACKed, no pull outside an ACK slot (R105's host: every later frame lost, pulls outside slots). At 2400 it is
+    in time and all 8 come through."""
+    prog = canrx_full_program(CANFULL_IDLE)
+    for d, lost in ((2400, ()), (2600, (2,)), (3400, (2,)), (12000, (2,))):
+        log = {}
+        words, acks = await canfull_session(dut, CANFULL_FRAMES, program=prog, host_delay=d, late={2}, give_up=2400,
+                                            log=log)
+        assert log["aborted"] == len(lost), (d, log["aborted"])
+        canfull_check_safe(dut, log, acks, len(CANFULL_FRAMES), lost)

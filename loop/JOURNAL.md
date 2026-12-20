@@ -17,6 +17,40 @@ Template:
 
 ---
 
+## R106 · 2026-12-20 16:45 · WORK · P1 full CAN receiver on D1 (step 4: a late host fails safe)
+**Hypothesis:** If the host, once it knows it is past its deadline, stops and restarts the engine instead of writing
+(the engine is then waiting at PULL with side-set 0, so stopping it cannot leave the bus pulled), and START first
+waits for a recessive run longer than stuffing allows inside a frame, then a late host costs exactly one frame: the
+next frames exact and ACKed and no pull outside an ACK slot, for about 4 more words and no RTL change.
+**Did:** Advisor consulted first: keep the wait off the ACK path (only 11 recessive bits between frames); choose the
+threshold from frame structure; check the program's own error paths for the same hazard first; keep R103's program
+and every existing assertion as they are (a variant); order stop, restart, then the 7; sweep the boundary. Error
+paths checked first with R105's pull log on R103's program (throwaway): +4 %, +4.5 %, -5 %, -6 % no pull outside a
+slot; +5 % two (the 6-equal-bits path to START mid-frame). `explore/pio/test/test.py`: `canrx_full_program
+(idle_ticks)` (default 0 = R103's 53 words, unchanged; 420 = 57 words: SET X 139, a 3-tick poll loop that restarts on
+a dominant level, then FRAME, where the ACK now jumps; with 0 FRAME is START, so the encoding is identical),
+`canfull_model_run(program=)`, `canfull_chunks_from_word` and `canfull_frame_bits` (the host works from chunk 1's
+RTR and DLC alone), `canfull_session(program, late, give_up)` with the safe host, `canfull_check_safe`, and tests
+`test_canrx_full_idle_start` (model at 6 rates; RTL 0, +-3.2 %) and `test_canrx_full_safe_host` (late on frame 2
+by 2400, 2600, 3400, 12000). README row, DIRECTIONS (P1 R106 and R107), STATUS. No RTL or bench change.
+**Measured:** 57 of 64 words. Model: the variant passes and fails at the same rates as R103's (0, +-3.2, +3.5, -4.5 %
+ok; +4, +5 % lost). RTL, safe host giving up at 2400 clocks, late on frame 2 by 2600-3600 (steps of 200), 4000 and
+12000 clocks: aborted 1, frames 0, 1, 3-7 exact, ACKs all but frame 2, no pull outside a slot (R105's host at 3400:
+0 frames right, 5 of 7 pulls outside). Error path with the variant: +4 % one frame lost and no pull outside; +5 %
+two frames right, then stale chunk words, one pull outside a slot. New tests 45 s and 63 s. explore/pio 97/97 ->
+99/99; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked for the late host: one late answer now costs one frame and never touches other frames. Partial
+overall: the program's own error path still leaves the host's queue stale (only seen past the rate limit, +5 %).
+**Lesson:** C27 gains its remedy: a host-fed program needs a recovery the host can run without the engine's
+cooperation (stop, restart, a START that resynchronises on its own), and the harness must log every drive of a
+shared line against where it is allowed, not only the final words.
+**Inbox:** none open.
+**Next:** R107 (P1): make the error path fail safe too: it tells the host (for example by pushing a word that
+cannot be a chunk: an n-bit chunk has 0 below its n bits, but a 32-bit chunk can be any word, so cap chunks at 31
+bits or find another signal; count the words first), and the host restarts as for a late host; test at +5 % and with an injected error frame: no pull outside a slot. Then R108 review.
+
+---
+
 ## R105 · 2026-12-20 16:20 · WORK · P1 full CAN receiver on D1 (step 3: start-up and the host deadline)
 **Hypothesis:** If the full receiver starts from reset with no host, it stores frame 1's chunk 1 and then waits at
 PULL without ever driving the bus (every instruction before the ACK has side-set 0); and a host later than the

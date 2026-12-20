@@ -734,6 +734,15 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   R106: make a late host fail safe: the host notices (it knows when it read chunk 1) and recovers by stop/restart
   instead of writing; START must then not take a mid-frame falling edge as SOF (wait for 11 recessive bits, about 4
   of the 11 spare words). Not an RTL change.
+  R106 (step 4): a late host fails safe, 57 words. `canrx_full_program(idle_ticks=420)`: START waits for 7
+  recessive bit times (3-tick polls; stuffing caps a run inside SOF..CRC at 5, and 11 recessive follow an ACK slot,
+  so a restart up to the slot still catches the next SOF); the ACK goes to FRAME after the wait. The safe host
+  (`give_up=2400` clocks, 5 bit times) stops, drains, restarts and queues the 7 instead of writing late. Late on
+  frame 2 by 2600-4000 (steps of 200) and 12000 clocks: frame 2 lost and not ACKed, the other 7 exact and ACKed, no
+  pull outside a slot; at 2400 all 8. The variant matches R103's program on the model at every rate. Still open:
+  the program's own error path (6 equal bits: a sender 5 % slow) leaves the host's queued chunk words stale; one
+  ACK pulse then lands outside a slot (seen with both programs). R107: make that fail safe too (for example the
+  error path pushes a marker the host can tell from a chunk, so it restarts as for a late host), then R108 review.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

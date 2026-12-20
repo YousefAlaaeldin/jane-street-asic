@@ -1,30 +1,29 @@
 # Status
 
-*Updated by run R105 on 2026-12-20. The loop rewrites this page every run.*
+*Updated by run R106 on 2026-12-20. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 29 days left |
-| Working on | **D1 is the Converge design; D2 parked.** D1: 64 words (freeze `c09d6df`), real build meets 60 MHz (+3.63 ns, 15765 cells, 23.2 %, GL 14/14, R099). **R100:** random-program differential test (2000 programs, 0 mismatches). **R101:** random host-port frames against a port model (3000 frames, 0 mismatches) and a clock-by-clock PUSH/read race sweep; explore/pio 92/92. **R102 review:** V1 done; **P1** chosen: a full CAN receiver (destuff, resync, ACK) on D1 in the frozen ISA. **R103:** written in 53 of 64 words with no third counter (an unrolled poll chain replaces the timeout counter); on the model all 8 frames exact and ACKed at 0 and +-3.2 %. **R104:** on the RTL the same (bench `CanSender` on a shared open-drain bus): exact and ACKed from +3.5 % to -4.5 %, lost at +4 % / -5 %, matching the model point for point; P1 done-when met (no CRC check). **R105:** from reset with no host it waits and never drives; but a host later than the chunk-2 deadline (about 3000-3400 clocks at 125 kbit/s) puts the engine out of step: every later frame lost and ACK pulses outside the slot (a hazard on a real bus). Fix next (R106), no RTL change. |
+| Working on | **D1 is the Converge design; D2 parked.** D1: 64 words (freeze `c09d6df`), real build meets 60 MHz (+3.63 ns, 15765 cells, 23.2 %, GL 14/14, R099). **R100:** random-program differential test (2000 programs, 0 mismatches). **R101:** random host-port frames against a port model (3000 frames, 0 mismatches) and a clock-by-clock PUSH/read race sweep; explore/pio 92/92. **R102 review:** V1 done; **P1** chosen: a full CAN receiver (destuff, resync, ACK) on D1 in the frozen ISA. **R103:** written in 53 of 64 words with no third counter (an unrolled poll chain replaces the timeout counter); on the model all 8 frames exact and ACKed at 0 and +-3.2 %. **R104:** on the RTL the same (bench `CanSender` on a shared open-drain bus): exact and ACKed from +3.5 % to -4.5 %, lost at +4 % / -5 %, matching the model point for point; P1 done-when met (no CRC check). **R105:** from reset with no host it waits and never drives; but a host later than the chunk-2 deadline (about 3000-3400 clocks at 125 kbit/s) puts the engine out of step: every later frame lost and ACK pulses outside the slot (a hazard on a real bus). **R106:** fixed for the late host in 57 words (START waits 7 recessive bits; the host stops and restarts instead of writing late): one late answer costs one frame, no pull outside a slot. Open: the error path past the rate limit (+5 %) still leaves stale chunk words (R107). |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9c2ab6f = R087): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
-| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 97/97, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
+| Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 99/99, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
 | Flexibility score | **D1: 11 held-out, all chip-handled** (CAN 2.0A transmit R067, MDIO station R073, I2S controller R077); **D2: 11 = 9 chip-handled + 2 host-assisted** (SWD, JTAG as bit engines; CAN R068 and MDIO R074, each 32 of 32 words; I2S R079, 25); zero RTL change since each freeze. Designed protocols from programs: D1 5 (UART TX, UART RX, SPI master and slave modes 0-3, I2C master), D2 4 (no I2C) |
 | CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); every gds run through R098's follow-up green; R103's `test` and `docs` green (read with curl; `gh` logged out); gds_explore of D1 at `c09d6df` green with GL 14/14 (R099) |
 
 ## Last runs
+- R106 (work, P1): late host fails safe: 57-word variant (idle wait at START, ACK skips it) + host stop/restart; late by 2600-12000 clocks: one frame lost, 7 exact and ACKed, no pull outside a slot. Error path at +5 % still open. explore/pio 99/99.
 - R105 (work, P1): no host from reset: waits at PULL, never drives. Host deadline: 3000 clocks late fine, 3400 lost; a late host desynchronises engine and host, every later frame lost, ACK pulses outside slots. Candidate C27. explore/pio 97/97.
 - R104 (work, P1): the 53-word full CAN receiver on the RTL: 8 frames exact and ACKed at 0 and +-3.2 % (+3.5 / -4.5 % in a sweep, same as the model); 5 % slow lost; ACK planted out is caught. explore/pio 95/95.
 - R103 (work, P1): full CAN receiver listing, 53 words, no RTL change; model: 8 frames exact and ACKed at 0, +-1.6 %, +-3.2 % (lost at +4 %); explore/pio 93/93.
 - R102 (review): V1 closed (GL subset, random programs, random host frames; 6 of 7 planted faults caught, 1 equivalent); L7 widened; P1 chosen (full CAN receiver on D1, no RTL change unless a count shows none fits).
 - R101 (work, V1): random host-port test (300 frames by default; 3000 with seed 1: 0 mismatches, coverage complete) and a read-empty/PUSH race sweep; 3 of 4 planted port faults caught, the fourth equivalent. explore/pio 92/92.
-- R100 (work, V1): random-program differential test on D1 (40 per run; 2000 with seed 1: 0 mismatches; coverage gate; 3 planted faults all caught). explore/pio 90/90. The PC slept about 27 h mid-step, so it was committed 2026-12-19.
 
 ## Next up
-1. **R106 (P1):** make a late host fail safe with no RTL change: past its budget the host stops and restarts the
-   engine instead of writing; START waits for 11 recessive bits so a mid-frame restart cannot take a data edge as
-   SOF. Test 4000 and 12000 clocks late: that frame lost, the next ones exact and ACKed, no pulse outside a slot.
-2. R107 spare (P1 budget); R108 review (a multiple of 6): close P1.
+1. **R107 (P1):** the error path fails safe too: it tells the host (a word that cannot be a chunk), the host restarts
+   as for a late host; test at +5 % and with an injected error: no pull outside a slot.
+2. R108 review (a multiple of 6): close P1; which CAN program is canonical (53 or 57 words).
 3. Converge starts 2027-01-01: promote D1 to `src/`.
 
 ## Needs you
