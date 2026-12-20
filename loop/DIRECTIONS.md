@@ -743,6 +743,20 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   the program's own error path (6 equal bits: a sender 5 % slow) leaves the host's queued chunk words stale; one
   ACK pulse then lands outside a slot (seen with both programs). R107: make that fail safe too (for example the
   error path pushes a marker the host can tell from a chunk, so it restarts as for a late host), then R108 review.
+  R107 (step 5): the error path fails safe, 64 words (`canrx_full_program(420, err_drain=True)`). A restart does not
+  clear the TX FIFO, so R106's stop/restart cannot clear stale words; instead both error exits go to ERR: push the
+  word 1 (`SET Y 1; IN Y 32; PUSH`; the host caps chunks at 31 bits, so a chunk word always has bit 0 = 0), then
+  pull TX words up to the 0 that ends the frame's list (`PULL; OUT X 32; JMP X-- DRAIN; JMP START`). Host: on the
+  error word it drops the frame, and queues 0 and 7 only if the frame's chunk 1 never came (otherwise its list
+  already ends in 0, 7). 8 good frames with 3 unstuffed ones among them (dominant-stuff exit in chunk 1;
+  6-recessive exit in chunks 2 and 3) at 0 and +-3.2 %: 3 error words, the broken frames not ACKed, every good
+  frame exact and ACKed, no pull outside a slot. +5 %: 3 errors, no pull outside a slot (R106: stale words, one
+  outside). Same rate points on the model as R103/R106; late host by 2600 and 12000 still costs one frame.
+  Remaining hazard, measured: at +6 % two ACK pulses land 5 and 11 bits before the real slot without any error
+  exit: a misread frame ends its chunk list early, and with no CRC or form check the receiver ACKs anyway. At -5 %
+  the last frame is decoded wrong but ACKed inside its slot. Both are outside the +-3.2 % two CAN nodes may differ
+  by. The 64-word program has one word to spare if DRAIN's last JMP falls through the 63 -> 0 wrap (a check that
+  the CRC delimiter is recessive before ACKing).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

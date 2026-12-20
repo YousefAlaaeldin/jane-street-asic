@@ -232,6 +232,11 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   with the host's queue, so every later frame was lost and 6 of 7 ACK pulses hit the bus outside an ACK slot. With
   no host at all it is safe (it waits and never drives), so the from-reset check (L25) did not show it.
   *Evidence: R105 (one case). Confidence: low.*
+- **C28 (R107). Before a recovery relies on a restart, check which state the restart actually clears.** D1's CTRL
+  restart resets only the PC and the delay counter (ISR, OSR, X, Y, pins and both FIFOs keep their values), so R106's stop-and-restart was safe only because the TX
+  FIFO happened to be empty when a late host gave up; after a mid-frame error it held stale chunk lengths. The fix
+  had the program drain to a known end marker (the frame list's 0) itself. *Evidence: R107 (one case). Confidence:
+  low.*
 - (R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
   sweep) merged into L7, two cases; C25 and C26 stay candidates, one case each. R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement

@@ -17,6 +17,48 @@ Template:
 
 ---
 
+## R107 · 2026-12-20 17:15 · WORK · P1 full CAN receiver on D1 (step 5: the error path fails safe)
+**Hypothesis:** If both error exits push a word the host can tell from any chunk (chunks capped at 31 bits, so a
+chunk word has bit 0 = 0, and the error word is 1) and then drain the TX FIFO themselves up to the 0 that ends the
+frame's list, then a broken frame costs only itself: no stale chunk length for the next frame and no pull outside an
+ACK slot, at +5 % and with injected stuff errors, for 7 words (57 -> 64) and no RTL change.
+**Did:** Preflight: no lock, clean tree, up to date; INBOX empty; `gh` still logged out, CI read with curl (R106's
+`test` and `docs` green, gds in progress). Read the RTL first: a CTRL restart resets only the PC and the delay
+counter, not the FIFOs, so R106's stop-and-restart cannot clear stale words. Advisor consulted: drain to the list's
+own 0 in the program (no host restart), keep every default byte-identical (opt-in `err_drain` and `cap`), inject
+errors with `stuffing=False`, plant the old jumps back to show the test fails. `explore/pio/test/test.py`:
+`canrx_full_program(idle_ticks, err_drain)` (ERR: `SET Y 1; IN Y 32; PUSH`; DRAIN: `PULL; OUT X 32; JMP X-- DRAIN;
+JMP START`; the SF and NE exits go to ERR), `cap` (default 32) through `canfull_chunks`, `_decode`, `_ok`,
+`_model_run`, `_chunks_from_word`, `_frame_bits`, `canfull_session` (the safe host: on the error word it drops the
+frame and queues 0 and 7 only if it never had the frame's chunk 1) and `canfull_check_safe(frames=)`. Tests
+`test_canrx_full_error_drain` (model at 0, +-3.2 %; RTL at 0, +-3.2 % with `CANFULL_ERR_FRAMES`: the 8 frames plus
+ident 0x000 unstuffed (dominant-stuff exit in chunk 1, before any list), 0x555 [0x0F, 0xC1] (6-recessive exit in
+chunk 3) and 0x2A5 [0x7E, 0x55] (in chunk 2)) and `test_canrx_full_error_rate_limit` (+5 %). Throwaway, not
+committed: two planted faults, a sweep and a diagnostic. README row, DIRECTIONS (P1 R107), LESSONS (candidate C28),
+STATUS. No RTL or bench change.
+**Measured:** 64 of 64 words. RTL with 3 broken frames among 8 good ones, at 0 and +-3.2 %: 3 error words, the
+broken frames not ACKed, every good frame exact and ACKed, no pull outside a slot (62 s). +5 %: 3 error words, 5
+frames out, every pull inside a slot (R106's 57 words: stale words, one pull outside). Planted faults: error exits
+back to START -> 0 error words, fails; error word but no drain -> 8 error words (stale lengths cascade), fails.
+Model sweep of the 64-word program with 31-bit chunks: received at 0, +-1.6, +-3.2, +3.5, -4.0, -4.5 %; lost at +4.0,
++4.5, +-5 % (R103's points). Late host (R106's safe host) by 2600 and 12000 clocks: one frame lost, 7 exact and
+ACKed, no pull outside. RTL -5 % and -6 %: 8 ACKs inside their slots, but at -5 % the last frame is decoded wrong
+(ACKed while corrupt). RTL +6 %: 5 error words and 2 pulls outside a slot, 5 and 11 bits before the real slot: a
+misread frame that hits no error exit ends its list early and is ACKed. explore/pio 99/99 -> 101/101 (961 s); `src/` 3/3;
+explore/pru not touched; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked for the error exits: a stuff error now costs one frame and leaves nothing stale, at the nominal
+rate, at +-3.2 % and at +5 %. Not fully safe past the rate limit: at +6 % a frame misread without a stuff error is
+ACKed early, because the receiver checks neither the CRC (no XOR on D1) nor the frame's form. That is outside the
++-3.2 % two CAN nodes may differ by, so it is a documented limit, not a P1 failure.
+**Lesson:** candidate C28: before a recovery relies on a restart, check which state the restart clears (D1's leaves
+both FIFOs, ISR, OSR, X and Y as they were).
+**Inbox:** none open.
+**Next:** R108 review (a multiple of 6): close P1, choose the canonical CAN program (53 words, or 64 with idle wait
+and error drain), and decide whether the one spare word (DRAIN's last JMP replaced by the 63 -> 0 wrap) buys a
+recessive-delimiter check before the ACK.
+
+---
+
 ## R106 · 2026-12-20 16:45 · WORK · P1 full CAN receiver on D1 (step 4: a late host fails safe)
 **Hypothesis:** If the host, once it knows it is past its deadline, stops and restarts the engine instead of writing
 (the engine is then waiting at PULL with side-set 0, so stopping it cannot leave the bus pulled), and START first

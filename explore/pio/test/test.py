@@ -4368,11 +4368,15 @@ def assemble(items):
     return [it(labels) for it in items if not isinstance(it, str)], labels
 
 
-def canrx_full_program(idle_ticks: int = 0):
+def canrx_full_program(idle_ticks: int = 0, err_drain: bool = False):
     """Full CAN receiver, 53 words. Times in ticks are written relative to the sample of the bit being handled.
     `idle_ticks` > 0 (R106, 57 words): START (PC 0, where a restart and both error paths enter) first waits for the
     bus to stay recessive that long, polling every 3 ticks, so a restart or an error in the middle of a frame cannot
-    take a data edge for SOF; the ACK goes to FRAME, after the wait, so back-to-back frames keep their timing."""
+    take a data edge for SOF; the ACK goes to FRAME, after the wait, so back-to-back frames keep their timing.
+    `err_drain` (R107, 7 more words; 64 with the idle wait): both error exits (a dominant stuff bit, 6 recessive)
+    go to ERR, which pushes the word 1 (IN Y 32 replaces the ISR, so a partial chunk is dropped; with chunks of at
+    most 31 bits every chunk word has bit 0 = 0, so the host can tell it apart) and then pulls TX words until the 0
+    that ends a frame's list ("ACK next"), so no stale chunk length is left for the next frame; then START."""
     T, S, NP = CANFULL_T, CANFULL_S, CANFULL_NP
     it = []
     a = it.append
@@ -4410,7 +4414,7 @@ def canrx_full_program(idle_ticks: int = 0):
     a(lambda l: jmp(l["Z"], Y_DEC, delay=T - 8))          # 7: run < 5: Z at T; else the stuff bit at T
     a("SF")
     a(lambda l: jmp(l["OK1"], PIN))                       # 0: stuff bit, must be 1
-    a(lambda l: jmp(l["START"]))                          # 6 dominant: error
+    a(lambda l: jmp(l["ERR" if err_drain else "START"]))  # 6 dominant: error
     a("ZT")
     a(lambda l: jmp(l["ZD"], delay=3))                    # 2: as PUSH, PULL, OUT, JMP: ZD at 6
     a("ZC")
@@ -4429,7 +4433,7 @@ def canrx_full_program(idle_ticks: int = 0):
             a(lambda l: jmp(l["NE"], PIN, delay=4))       # 54: still recessive: NE at 59
             a(lambda l: jmp(l["EDGE"], delay=3))          # EDGE at t_k + 9
     a("NE")
-    a(lambda l: jmp(l["START"], Y_ZERO))                  # 59: a stuff 0 was due: 6 recessive, error
+    a(lambda l: jmp(l["ERR" if err_drain else "START"], Y_ZERO))   # 59: a stuff 0 was due: 6 recessive, error
     a("O")                                                # a data 1 after a 1
     a(lambda l: in_(SRC_PINS, 1, delay=3))                # 0
     a(lambda l: jmp(l["O"] + 2, Y_DEC))                   # 4: one more equal 1 (to the next word either way)
@@ -4445,16 +4449,26 @@ def canrx_full_program(idle_ticks: int = 0):
     a("ACK")                                              # 6 (Z) or 10 (O) ticks after the delimiter's sample
     a(lambda l: jmp(l["ACK"] + 1, delay=21))              # to the delimiter's end
     a(lambda l: jmp(l["FRAME"], delay=T - 1, side=1))     # drive dominant for one bit (side-set: pin 0 driven)
+    if err_drain:
+        a("ERR")
+        a(lambda l: set_(Y, 1))
+        a(lambda l: in_(SRC_Y, 32))                       # ISR = 1: the error word
+        a(lambda l: push())
+        a("DRAIN")
+        a(lambda l: pull())                               # waits for the host, side-set 0: never drives
+        a(lambda l: out(X, 32))
+        a(lambda l: jmp(l["DRAIN"], X_DEC))               # not yet the list's 0
+        a(lambda l: jmp(l["START"]))
     return assemble(it)[0]
 
 
-def canfull_chunks(ident, data=(), rtr=False, dlc=None):
-    """Host: the TX words after chunk 2 (8 bits), from the DLC: n - 1 per chunk (2 <= n <= 32) up to the CRC
-    delimiter, then 0 (ACK next)."""
+def canfull_chunks(ident, data=(), rtr=False, dlc=None, cap=32, **_):
+    """Host: the TX words after chunk 2 (8 bits), from the DLC: n - 1 per chunk (2 <= n <= cap, cap 32, or 31 for
+    R107's error word) up to the CRC delimiter, then 0 (ACK next)."""
     rest = (0 if rtr else 8 * len(data)) + 15 + 1 - 8
     words = []
     while rest:
-        n = min(32, rest)
+        n = min(cap, rest)
         n -= rest - n == 1                                 # never leave a 1-bit chunk (its word would be 0)
         words.append(n - 1)
         rest -= n
@@ -4466,12 +4480,12 @@ def canfull_expected(ident, data=(), rtr=False, dlc=None):
     return can_expected_bits(ident, data, rtr, dlc) + [1]
 
 
-def canfull_decode(words, frames):
+def canfull_decode(words, frames, cap=32):
     """Host: chunk words -> each frame's destuffed bits. Returns (frames' bits, words left over)."""
     out_, k = [], 0
     for ident, data, kw in frames:
         bits = []
-        for n in [19, 8] + [w + 1 for w in canfull_chunks(ident, data, **kw)[:-1]]:
+        for n in [19, 8] + [w + 1 for w in canfull_chunks(ident, data, cap=cap, **kw)[:-1]]:
             if k >= len(words):
                 return out_, []
             bits += [(words[k] >> (32 - n + b)) & 1 for b in range(n)]
@@ -4480,7 +4494,7 @@ def canfull_decode(words, frames):
     return out_, words[k:]
 
 
-def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400, program=None):
+def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400, program=None, cap=32):
     """The program on the reference model against a sender e off the nominal rate (CAN_CPB * (1 + e) clocks per
     bit); the chip's side-set drive is ANDed into the bus with a 3-clock loop delay. The host reads one RX word per
     `read_gap` clocks at best and, `host_lat` clocks after reading a frame's chunk 1, queues the rest of its chunks
@@ -4517,7 +4531,7 @@ def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400, program=None):
             _, n = events.pop(0)
             if fi < len(frames) and n == first:            # chunk 1 of frame fi: the host has the DLC
                 ident, data, kw = frames[fi]
-                ch = canfull_chunks(ident, data, **kw)
+                ch = canfull_chunks(ident, data, cap=cap, **kw)
                 pend += ch + [7]
                 first += 2 + len(ch) - 1
                 fi += 1
@@ -4528,8 +4542,8 @@ def canfull_model_run(frames, e=0.0, host_lat=2000, read_gap=400, program=None):
 CANFULL_FRAMES = CANRX_FRAMES + [CANRS_GAP10]
 
 
-def canfull_ok(words, acks, frames):
-    got, extra = canfull_decode(words, frames)
+def canfull_ok(words, acks, frames, cap=32):
+    got, extra = canfull_decode(words, frames, cap)
     return (len(got) == len(frames) and not extra and all(acks)
             and all(g == canfull_expected(i, d, **kw) for g, (i, d, kw) in zip(got, frames)))
 
@@ -4554,23 +4568,23 @@ async def test_canrx_full_model(dut):
 # soon as it has read a frame's chunk 1 queues the rest of that frame's chunk words and the next frame's 7, one word
 # whenever the TX FIFO is not full. No RTL change: `git diff c09d6df -- explore/pio/src` stays empty.
 
-def canfull_chunks_from_word(w):
+def canfull_chunks_from_word(w, cap=32):
     """Host (R106): the chunk words for a frame from its chunk-1 word alone (SOF..DLC at the top), as a real host
     must: RTR bit, then DLC (over 8 means 8 bytes)."""
     bits = [(w >> (13 + b)) & 1 for b in range(19)]
     rtr, dlc = bits[12], int("".join(map(str, bits[15:19])), 2)
-    return canfull_chunks(0, [0] * min(dlc, 8), rtr=bool(rtr), dlc=dlc)
+    return canfull_chunks(0, [0] * min(dlc, 8), rtr=bool(rtr), dlc=dlc, cap=cap)
 
 
-def canfull_frame_bits(ws):
+def canfull_frame_bits(ws, cap=32):
     """One frame's chunk words -> its destuffed bits."""
-    sizes = [19, 8] + [w + 1 for w in canfull_chunks_from_word(ws[0])[:-1]]
+    sizes = [19, 8] + [w + 1 for w in canfull_chunks_from_word(ws[0], cap)[:-1]]
     assert len(ws) == len(sizes), (len(ws), sizes)
     return [b for w, n in zip(ws, sizes) for b in [(w >> (32 - n + k)) & 1 for k in range(n)]]
 
 
 async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_host=True, log=None, program=None,
-                          late=None, give_up=None):
+                          late=None, give_up=None, cap=32):
     """Returns (RX words, ACK seen by the sender per frame). `host_delay`: clocks the host waits after reading a
     frame's chunk 1 before it queues that frame's chunk words (R105); `with_host=False`: no host at all, not even the 7
     before the first frame. `log`, a dict, gets "pulls": the clocks (from the first frame's SOF) at which the design
@@ -4578,7 +4592,11 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
     R106: `program` (default R103's), `late` (the frames, counted by chunk 1s read, that `host_delay` applies to;
     None = all) and `give_up` (the safe host: when it finds it is later than `give_up` clocks after reading chunk
     1, it does not write; it stops the engine, discards the RX words, restarts it at PC 0 and queues the 7, and the
-    frame is lost). With `give_up`, `log` also gets "frames" (each completed frame's words) and "aborted"."""
+    frame is lost). With `give_up`, `log` also gets "frames" (each completed frame's words) and "aborted".
+    R107: `cap` 31 (with the err_drain program): the host makes chunks of at most 31 bits, and a word with bit 0 set
+    is the error word: it drops the frame's words, and if it had not read the frame's chunk 1 yet (no list queued)
+    it queues 0 (the end the engine drains to) and 7; otherwise its list, still queued or on its way, ends in that
+    0 and the next 7. `log` also gets "errors"."""
     host = await reset(dut)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: int(dut.uio_out.value) & 1,
                                                          lambda: int(dut.uio_oe.value) & 1)],
@@ -4588,7 +4606,7 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
     await load(host, program or canrx_full_program(), fifo=(7,) if with_host else (), **CANFULL_CFG)
     await start(host)
     words, pend, state = [], [], dict(first=1, fi=0, stray=0, clk=0, due=[])
-    pulls, done, cur, aborted = [], [], [], [0]
+    pulls, done, cur, aborted, errors = [], [], [], [0], [0]
 
     async def safehost():
         nchunk1, need, due = 0, 0, None
@@ -4609,9 +4627,16 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
             if st & 0x20:
                 w = (await read_words(host, 1))[0]
                 words.append(w)
+                if cap < 32 and w & 1:                     # R107: the error word
+                    errors[0] += 1
+                    cur.clear()
+                    if need == 0:
+                        pend.extend([0, 7])
+                    need = 0
+                    continue
                 cur.append(w)
                 if need == 0:                              # chunk 1
-                    ch = canfull_chunks_from_word(w)
+                    ch = canfull_chunks_from_word(w, cap)
                     need = 1 + len(ch) - 1
                     d = host_delay if (late is None or nchunk1 in late) else 0
                     due = (state["clk"] + d, ch + [7], d > give_up)
@@ -4668,7 +4693,7 @@ async def canfull_session(dut, frames, cpb=CAN_CPB, gap=3, host_delay=0, with_ho
     assert state["stray"] == 0, "the receiver drove a pin other than pin 0's direction"
     if log is not None:
         log["pulls"], log["slots"] = [c - t0 for c in pulls], slots
-        log["frames"], log["aborted"] = done, aborted[0]
+        log["frames"], log["aborted"], log["errors"] = done, aborted[0], errors[0]
     while (await status(host)) & 0x20:
         words.extend(await read_words(host, 1))
     return words, acks
@@ -4752,11 +4777,11 @@ CANFULL_IDLE = 420   # R106: START waits 7 bit times (420 ticks) of recessive bu
 # +4.5 %). Back-to-back frames do not pay it: the ACK goes to FRAME.
 
 
-def canfull_check_safe(dut, log, acks, n, lost=()):
+def canfull_check_safe(dut, log, acks, n, lost=(), frames=None, cap=32):
     """Every frame except `lost` received exact (in order) and ACKed, the lost ones not ACKed, no pull outside a
     slot."""
-    exp = [canfull_expected(i, d, **kw) for i, d, kw in CANFULL_FRAMES[:n]]
-    got = [canfull_frame_bits(f) for f in log["frames"]]
+    exp = [None if k in lost else canfull_expected(i, d, **kw) for k, (i, d, kw) in enumerate((frames or CANFULL_FRAMES)[:n])]
+    got = [canfull_frame_bits(f, cap) for f in log["frames"]]
     assert got == [e for k, e in enumerate(exp) if k not in lost], [exp.index(g) if g in exp else -1 for g in got]
     assert acks == [k not in lost for k in range(n)], acks
     assert all(inside for _, _, inside in canfull_pull_runs(log)), canfull_pull_runs(log)
@@ -4794,3 +4819,48 @@ async def test_canrx_full_safe_host(dut):
                                             log=log)
         assert log["aborted"] == len(lost), (d, log["aborted"])
         canfull_check_safe(dut, log, acks, len(CANFULL_FRAMES), lost)
+
+
+# ---- P1 (R107): the error path fails safe (64 words) ----
+# R106 left one hazard: an error exit (a dominant stuff bit, or 6 recessive bits) went to START with the host's chunk
+# words for the broken frame still queued (a restart does not clear the TX FIFO), so the next frame took them as its
+# chunk lengths: wrong words, and an ACK pulse outside a slot (seen at +5 %). The err_drain program tells the host
+# (the word 1) and drains the stale words itself, up to the 0 that ends the frame's list. No RTL change.
+
+CANFULL_ERR_FRAMES = (CANFULL_FRAMES[:2] + [(0x000, (), dict(stuffing=False))]       # 6 dominant in chunk 1: SF exit
+                      + CANFULL_FRAMES[2:4] + [(0x555, (0x0F, 0xC1), dict(stuffing=False))]   # 6 recessive, chunk 3
+                      + CANFULL_FRAMES[4:6] + [(0x2A5, (0x7E, 0x55), dict(stuffing=False))]   # 6 recessive, chunk 2
+                      + CANFULL_FRAMES[6:])
+CANFULL_ERR_LOST = (2, 5, 8)
+
+
+@cocotb.test()
+async def test_canrx_full_error_drain(dut):
+    """P1 (R107): the 64-word receiver (idle wait and error drain) with the host's chunks capped at 31 bits passes
+    as before on the model (0, +-3.2 %); on the RTL, 8 good frames with 3 unstuffed ones among them (one ends at the
+    dominant-stuff exit before chunk 1, two at the 6-recessive exit, in chunks 2 and 3): each broken frame gives one
+    error word, is not ACKed and leaves nothing stale; every good frame exact and ACKed, no pull outside a slot."""
+    prog = canrx_full_program(CANFULL_IDLE, err_drain=True)
+    assert len(prog) == 64
+    for e in (0.0, 0.032, -0.032):
+        assert canfull_ok(*canfull_model_run(CANFULL_FRAMES, e, program=prog, cap=31), CANFULL_FRAMES, 31), e
+    for e in (0.0, 0.032, -0.032):
+        log = {}
+        words, acks = await canfull_session(dut, CANFULL_ERR_FRAMES, cpb=CAN_CPB * (1 + e), program=prog,
+                                            give_up=2400, cap=31, log=log)
+        assert log["aborted"] == 0 and log["errors"] == len(CANFULL_ERR_LOST), (e, log["aborted"], log["errors"])
+        canfull_check_safe(dut, log, acks, len(CANFULL_ERR_FRAMES), CANFULL_ERR_LOST, CANFULL_ERR_FRAMES, cap=31)
+
+
+@cocotb.test()
+async def test_canrx_full_error_rate_limit(dut):
+    """P1 (R107): past the rate limit the receiver loses frames, but safely: at +5 % (R106: stale words and a pull
+    outside a slot) the 64-word program reports its errors and never pulls the bus outside an ACK slot."""
+    prog = canrx_full_program(CANFULL_IDLE, err_drain=True)
+    log = {}
+    words, acks = await canfull_session(dut, CANFULL_FRAMES, cpb=CAN_CPB * 1.05, program=prog, give_up=2400, cap=31,
+                                        log=log)
+    runs = canfull_pull_runs(log)
+    dut._log.info(f"+5 %: errors {log['errors']}, frames {len(log['frames'])}, acks {acks}, pulls {runs}")
+    assert log["errors"] > 0, "the error exit should be taken at +5 %"
+    assert all(inside for _, _, inside in runs), runs
