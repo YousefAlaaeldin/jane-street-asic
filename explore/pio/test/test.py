@@ -5089,3 +5089,26 @@ async def test_info_md_examples(dut):
         assert fr in shown, fr
     # the registers in step 4 are the ones test_uart_tx_exact loads (load(host, uart_tx_program(), out_count=1))
     assert pa.setcfg(0, 8) == 0x80 and pa.setcfg(0, 1) == 0x10
+
+
+@cocotb.test()
+async def test_formal_proofs(dut):
+    """R118 (V2): the formal proofs (formal/*_props.sv next to src/ and test/) run with the suite, so an RTL change
+    that breaks a proven property fails the suite. run.sh proves each file by induction with yowasp-yosys (a few
+    seconds in all); it runs from the repo root (the first folder above with .github/), since the WebAssembly yosys
+    sees only its working directory. No skip when yosys is missing: the test fails and says so."""
+    import glob, subprocess
+    design = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    root = design
+    while not _os.path.isdir(_os.path.join(root, ".github")):
+        parent = _os.path.dirname(root)
+        assert parent != root, "no repo root (.github/) above " + design
+        root = parent
+    props = sorted(glob.glob(_os.path.join(design, "formal", "*_props.sv")))
+    assert len(props) >= 3, props
+    script = _os.path.relpath(_os.path.join(design, "formal", "run.sh"), root)
+    r = subprocess.run(["bash", script], cwd=root, capture_output=True, text=True, timeout=900)
+    dut._log.info(r.stdout.strip())
+    assert r.returncode == 0 and "formal_ok=1" in r.stdout, r.stdout + r.stderr
+    for p in props:
+        assert f"{_os.path.relpath(p, root)} proven" in r.stdout, p

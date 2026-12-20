@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # V2: prove D1's formal properties by induction with yosys's built-in SAT solver (no other tool).
 # Run inside WSL from the repo root:   bash explore/pio/formal/run.sh [props.sv ...] [--src DIR]
+# (after promotion: bash formal/run.sh). The design is the folder above this script's: its src/ and formal/*_props.sv
+# are the defaults. Paths stay relative to the working directory, since the WebAssembly yosys sees only that.
 # Each property file is a wrapper `formal_top` around the unchanged RTL (the top module, or the module named on an
 # optional "// top:" line, e.g. pio_engine with every input free); its "// expose:" line names internal
 # signals that yosys's `expose` turns into ports of the top module first (this yosys has no `bind`), so GUARDRAILS
@@ -13,14 +15,15 @@
 # "proven" then means "no counterexample within N steps"). Used to show that a deliberately false assertion is
 # reachable, i.e. that a property is not vacuous.
 set -uo pipefail
-src=explore/pio/src
+here=$(dirname "$0")
+src=$(dirname "$here")/src
 bmc=0
 files=()
 while [ $# -gt 0 ]; do
   case "$1" in --src) src="$2"; shift 2 ;; --bmc) bmc="$2"; shift 2 ;; *) files+=("$1"); shift ;; esac
 done
-[ ${#files[@]} -gt 0 ] || files=(explore/pio/formal/*_props.sv)
-source ~/.venvs/tt/bin/activate
+[ ${#files[@]} -gt 0 ] || files=("$here"/*_props.sv)
+[ -f ~/.venvs/tt/bin/activate ] && source ~/.venvs/tt/bin/activate  # elsewhere (CI), yowasp-yosys must be on PATH
 if [ "$bmc" -gt 0 ]; then
   satcmd="sat -seq $bmc -prove-asserts -set-init-zero -set-at 1 rst_n 0"; okpat="no model found: SUCCESS"
 else

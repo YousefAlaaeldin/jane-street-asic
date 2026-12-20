@@ -8,6 +8,7 @@
 #   src/       D1's RTL (explore/pio/src/*.v) replaces D0's project.v and uart_tx.v; config.json stays.
 #   test/      D1's test.py, pioasm.py and Makefile (PROJECT_SOURCES and PYTHONPATH for depth 1); tb.v is the same.
 #   programs/  D1's example programs as text (R112: explore/pio/programs/*.pio), which test/ reads as ../programs.
+#   formal/    D1's formal proofs (R115-R117), run by test_formal_proofs; test/requirements.txt gains yowasp-yosys.
 #   docs/info.md  the datasheet, from explore/pio/docs/info.md (R113) without its draft note.
 #   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
 #   info.yaml  source_files and the pinout (host SPI on ui[0..2] / uo[0], engine pins on uio[0..7]).
@@ -39,6 +40,9 @@ mkdir test
 cp explore/pio/test/test.py explore/pio/test/pioasm.py explore/pio/test/tb.v explore/d0/test/requirements.txt test/
 [ -f explore/d0/test/tb.gtkw ] && cp explore/d0/test/tb.gtkw test/
 cp -r explore/pio/programs programs
+cp -r explore/pio/formal formal
+# R118: test_formal_proofs runs formal/run.sh, which needs yosys in CI too (the version the loop proves with)
+echo "yowasp-yosys==0.71.0.0.post1285" >> test/requirements.txt
 python3 - <<'PY'
 import re
 s = open("explore/pio/docs/info.md", encoding="utf-8").read()
@@ -86,14 +90,15 @@ print(f"   GL subset in the promoted test/: tests_pass={len(cases) - fail} tests
 sys.exit(1 if fail or not cases else 0)
 PY
   # R112, R113: the program files and docs/info.md are found from the promoted test/ (../programs) and match the builders
-  (cd test && make COCOTB_TESTCASE=test_asm_text,test_program_files,test_info_md_examples > .last_run_text.log 2>&1) || true
+  # R118: the formal proofs run from the promoted tree (formal/run.sh, src/)
+  (cd test && make COCOTB_TESTCASE=test_asm_text,test_program_files,test_info_md_examples,test_formal_proofs > .last_run_text.log 2>&1) || true
   python3 - <<'PY' || ok=0
 import sys, xml.etree.ElementTree as ET
 r = ET.parse("test/results.xml").getroot()
 cases = list(r.iter("testcase"))
 fail = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
-print(f"   program text tests in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
-sys.exit(1 if fail or len(cases) != 3 else 0)
+print(f"   program text and formal tests in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
+sys.exit(1 if fail or len(cases) != 4 else 0)
 PY
 fi
 bash loop/test.sh explore/d0/test | tail -1 || ok=0

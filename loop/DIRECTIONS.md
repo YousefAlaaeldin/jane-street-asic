@@ -881,6 +881,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   stop and "only an executed instruction changes state" (12 assertions), proven at induction length 1 (~1.6 s,
   111k variables). Four planted faults and four false variants each give a real counterexample from reset at depth
   2-3. Three property groups are now proven with planted faults, which meets V2's "done when".
+  R118 (step 4 of 4): the proofs run with the suite: `test_formal_proofs` runs `formal/run.sh` from the repo root
+  (3.7 s; fails, never skips, without yosys); `run.sh` finds its design from its own path, so the same files work
+  after promotion (`formal/run.sh`, `src/`); `promote.sh` copies `formal/` and adds `yowasp-yosys` to the promoted
+  `test/requirements.txt`. explore/pio 106/106; the test fails on a copy with a planted engine fault; promoted tree
+  GL 14/14, text and formal 4/4.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

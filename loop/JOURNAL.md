@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R118 · 2026-12-21 00:41 · WORK · V2 formal checks (step 4: the proofs run with the suite)
+**Hypothesis:** If a cocotb test runs `formal/run.sh` and requires every `*_props.sv` to be proven, then the three
+proofs guard every later change (the promotion included) for about 4 s of suite time, because `make` in the test
+folder is what the loop and, after promotion, CI's `test` workflow run; and a planted RTL fault then fails the suite.
+**Did:** INBOX empty (rechecked). `run.sh` takes its design from its own path (`$(dirname $0)/..`: `explore/pio` now,
+`.` after promotion) for the default `src/` and property files, and sources the WSL venv only if it exists (in CI
+yosys comes from `requirements.txt`). New `test_formal_proofs` in `explore/pio/test/test.py`: finds the repo root
+(first folder above with `.github/`), runs `bash <design>/formal/run.sh` there (the WebAssembly yosys sees only its
+working directory), asserts `formal_ok=1` and a "proven" line for each of at least 3 property files; no skip when
+yosys is missing. `tools/promote.sh`: copies `formal/`, appends `yowasp-yosys==0.71.0.0.post1285` (the version the
+loop proves with) to the promoted `test/requirements.txt`, and runs `test_formal_proofs` with the text tests (now
+4). `loop/PROMOTION.md` row; README notes. Throwaway: `loop/.build/pio/`, a copy of explore/pio with the stalled-
+instruction fault from R117. Not in the GL subset (no simulation in it). No RTL or bench change; no test loosened.
+**Measured:** `test_formal_proofs` passes (3.7 s); on the faulty copy it fails (`engine_props.sv FAILED`, the other two
+proven). explore/pio 105/105 -> 106/106 (1047 s). `promote.sh`: GL subset 14/14, text and formal tests 4/4 (the proofs
+run from the `/tmp` tree, since it is their working directory), D0 3/3, promoted `src/` 12524 cells, `promote_ok=1`.
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not checked: the CI `test` workflow installing
+`yowasp-yosys` (it only happens after promotion; the workflow is Yousef's and unchanged).
+**Result:** worked. V2's four steps are done: three property groups proven on the unchanged RTL, each with planted
+faults, and the proofs now run with the suite and survive promotion.
+**Lesson:** none new (C31-C33 stay candidates for the R120 review).
+**Inbox:** none open.
+**Next:** R119 (spare in V2's budget): the best use is a verification-depth summary for the write-up (directed,
+random, formal, gate-level: what each covers) in D1's README/datasheet draft, or start the R120 review early if
+nothing is worth a step; R120 review adds a held-out model.
+
+---
+
 ## R117 · 2026-12-21 00:21 · WORK · V2 formal checks (step 3: the engine)
 **Hypothesis:** If `pio_engine` is proven on its own with every input free (configuration, FIFO flags and data, pins,
 program writes, `run`), comparing each clock with the one before, then the stall, stop and "only an executed

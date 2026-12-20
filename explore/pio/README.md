@@ -132,13 +132,13 @@ the bytes that load SPI mode 3.
 
 ## Formal checks (V2, R115-)
 
-`bash explore/pio/formal/run.sh` (WSL, about 1 s per file) proves properties of the unchanged RTL by induction with
+`bash explore/pio/formal/run.sh` (WSL, about 1 s per file; the suite runs it as `test_formal_proofs`, R118) proves properties of the unchanged RTL by induction with
 yosys's built-in SAT solver (`yowasp-yosys`, no other tool). Each `formal/*_props.sv` is a wrapper `formal_top`
 around the top module; its `// expose:` line names internal signals that yosys's `expose` makes ports first (this
 yosys has no `bind`), so `src/` is not edited; an optional `// top:` line proves a submodule instead. The proof starts from reset (rst_n low in step 1, free afterwards);
 `-set-init-zero` keeps undefined-value modelling off, which otherwise makes the induction step fail on states that
 cannot occur. `--src DIR` proves the same properties on another copy of the RTL (for planted faults; it must be
-inside the repo, since the WebAssembly yosys cannot see `/tmp`). Before `expose` the design is flattened and its
+under the working directory, since the WebAssembly yosys sees nothing else: `/tmp` fails from the repo root, while `promote.sh`'s tree under `/tmp` works because the proofs run from there). Before `expose` the design is flattened and its
 memories mapped to flip-flops without merging registers into read ports (`memory -nordff`), and the exposed wires are
 marked `keep`, so a FIFO word is the port `\txf[0] `, an engine port is `\u_eng0.tx_data `, and a planted fault that
 leaves a pointer unused yields a failed proof rather than a missing port. `--bmc N` checks the first N steps from
