@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R108 · 2026-12-20 17:55 · REVIEW · P1 closed (done); C0 promotion readiness chosen
+**Hypothesis:** If this review closes P1 on its evidence, merges the recovery candidates into one lesson and picks
+promotion readiness as the next direction, then the 11 Explore days left go to making the 2027-01-01 promotion a
+mechanical copy with readable program sources, the one remaining prep Converge cannot afford to do slowly.
+**Why a review now:** R108 is a multiple of 6, and P1 used its budget (6 of 6).
+**Did:** Read R103-R107; INBOX empty (rechecked); CI read with curl (`gh` still logged out): R107's runs queued or in
+progress, every finished run green (gds of R105 `fa2a9ca` green). explore/pru 64/64 re-run with R107's suite (no
+change there). DIRECTIONS: **P1 done** with its outcome (all three of destuff, resync and ACK in 53 words; 64 with
+fail-safe recovery, the canonical listing; limits: no CRC, early ACK past +6 %), plus one extra step (R109: the spare
+word as a recessive-delimiter check before the ACK, since it is the one hazard left and costs one step). **C0**
+written before starting: hypothesis, steps (R110 checklist and dry run without touching `src/`, R111 text assembler
+with a round-trip test, R112 example programs as text, R113 `docs/info.md` for D1), done when, budget 4, exit rule
+(no RTL change). LESSONS: C27 and C28 merged into **L29** with R106 (three failure modes of one program, each seen to
+fail); C25 and C26 stay candidates. FUNDAMENTALS (last reviewed R108): the summary's "needs a third counter" marked
+superseded; the full-receiver question answered (yes; on D1 a counter can be traded for words; the remaining limits
+are the full memory and no XOR). STATUS. No code, bench or test change.
+**Measured:** nothing new (a review with no code). P1 in numbers: 53 / 57 / 64-word receivers, explore/pio 93 -> 101
+tests, tolerance +3.5 / -4.5 % on the RTL, zero RTL change since `c09d6df`.
+**Result:** done. P1 closes with R109; C0 starts at R110.
+**Lesson:** L29 (promoted from C27 and C28).
+**Inbox:** none open.
+**Next:** R109 (P1, extra step): DRAIN's last JMP replaced by the 63 -> 0 wrap, the freed word checks the CRC delimiter
+is recessive before the ACK (Z path); measure +6 % and keep every R107 test passing.
+
+---
+
 ## R107 · 2026-12-20 17:15 · WORK · P1 full CAN receiver on D1 (step 5: the error path fails safe)
 **Hypothesis:** If both error exits push a word the host can tell from any chunk (chunks capped at 31 bits, so a
 chunk word has bit 0 = 0, and the error word is 1) and then drain the TX FIFO themselves up to the 0 that ends the

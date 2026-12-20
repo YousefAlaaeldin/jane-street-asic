@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R102 (2026-12-19).*
+*Last reviewed: R108 (2026-12-20).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -212,7 +212,8 @@ The choice is Yousef's (GUARDRAILS rule 14). What the evidence says, on the scor
    fix (a release, a timeout, a CRC) does not fit. If D2 were chosen, a 64-word memory looks necessary: about 3.3k
    cells on D1's measure (R017), which would roughly close the area gap. D1's own limit showed in R088-R089: a full
    CAN receiver (destuff, resync and ACK) needs a third counter and about 40-45 words, so D1 too would need an
-   assist and 64 words for that class.
+   assist and 64 words for that class. *(R108: superseded. With 64 words, code replaced the counter: 53 words, 64
+   with fail-safe recovery, no RTL change, R103-R107.)*
 5. **Speed and margins:** D1's side-set and delay field make edges faster and programs about 0.6x D2's; D2's later
    sample points give more read margin at its fastest (SWD 2 clocks, JTAG 5, against D1's 0-1). Streams: D1's 32-bit
    OUT takes one host word per I2S frame, D2's 16-bit PULL two, so D2 streams about 2.2x slower (host-bound).
@@ -265,9 +266,14 @@ bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/
   matched their models with no mismatch; 6 of 7 planted faults were caught (the seventh is equivalent). No RTL fault
   was found, so the directed suite was not hiding one in the engine or the port; formal checking is still untried
   **[evidence: R099, R100, R101]**.
-- Can D1 do a full CAN receiver (destuff, resync, ACK) with 64 words and no RTL change? R089 said it needs a third
-  counter; an unrolled edge search (two words per poll, since JMP tests only pin = 1) may stand in for the timeout
-  counter. **[belief, to test in P1 from R103]**
+- Can D1 do a full CAN receiver (destuff, resync, ACK) with 64 words and no RTL change? **Yes [evidence: R103,
+  R104]**: an unrolled edge search (7 polls, two words each, since JMP tests only pin = 1) stands in for R089's
+  timeout counter, so on D1 a counter can be traded for words once the memory has room: 53 of 64 words, exact and
+  ACKed from +3.5 % to -4.5 % on the RTL. Safe on a shared bus took 11 more words (64 of 64): a START that waits for
+  7 recessive bits, an error word and a drain of the host's queue, because a restart clears only the PC (R105-R107,
+  L29). What is still missing is arithmetic: no CRC check (no XOR), so it ACKs a corrupt frame, and past the rate
+  limit (+6 %) it ACKs a misread frame early. So "two of three, never all three" (R089) was a 32-word limit; at 64
+  words the limits are the memory (full) and the missing XOR.
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

@@ -213,6 +213,17 @@ transfer ends; and a program that pushes a word per transfer stalls at PUSH once
 harness that reads only at the end hangs (the first CAN session hung for 14 minutes). *Evidence: R067 (the hang),
 R068 and R071 (written this way from the start, no hang). Confidence: medium.*
 
+**L29. A program fed by the host mid-transfer needs a recovery for every way the transfer can break, checked on
+the wire, and the recovery must clear every piece of state it relies on.** D1's full CAN receiver waits at PULL for
+chunk lengths: a host 3400 clocks late (budget 3840) put engine and host out of step, so every later frame was lost
+and most ACK pulses hit the bus outside their slots (R105); the from-reset check (L25) could not show it, because
+with no host it waits safely. The cure had two halves: a START that resynchronises by itself (7 recessive bits) and
+a host that stops and restarts instead of writing late (R106); but a restart clears only D1's PC and delay counter,
+not the FIFOs, so after a stuff error the stale chunk lengths stayed, and the program itself had to report the error
+and drain to a known end marker (R107). Give each host-fed program a late-host test and an injected-error test, log
+every drive of a shared line against where it is allowed, and read what a restart actually resets before relying
+on it. *Evidence: R105, R106, R107 (one program, three failure modes, each seen to fail). Confidence: medium.*
+
 ## Candidates (from work runs, to be judged in the next review)
 
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
@@ -226,18 +237,8 @@ R068 and R071 (written this way from the start, no hang). Confidence: medium.*
   resynchronised (lost at +2 % on 7 frames back to back, while each frame alone passed). One continuous poll, storing
   a 1 on each timeout and polling on, cured it (+-4.5 %). Test resync with long idle gaps and many frames, not one
   frame. *Evidence: R088 (one case, found on the model). Confidence: low.*
-- **C27 (R105). A program that blocks on the host mid-transfer turns a late host into wrong output, not a lost
-  word: give every host-fed program a deadline test with a late host.** D1's full CAN receiver waits at PULL for the
-  next chunk length; a host 3400 clocks late (its budget is 3840) let the engine resume a bit late and out of step
-  with the host's queue, so every later frame was lost and 6 of 7 ACK pulses hit the bus outside an ACK slot. With
-  no host at all it is safe (it waits and never drives), so the from-reset check (L25) did not show it.
-  *Evidence: R105 (one case). Confidence: low.*
-- **C28 (R107). Before a recovery relies on a restart, check which state the restart actually clears.** D1's CTRL
-  restart resets only the PC and the delay counter (ISR, OSR, X, Y, pins and both FIFOs keep their values), so R106's stop-and-restart was safe only because the TX
-  FIFO happened to be empty when a late host gave up; after a mid-frame error it held stale chunk lengths. The fix
-  had the program drain to a known end marker (the frame list's 0) itself. *Evidence: R107 (one case). Confidence:
-  low.*
-- (R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
+- (R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
+  R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing
   sweep) merged into L7, two cases; C25 and C26 stay candidates, one case each. R096: R095's word-width point merged into L26 (a receive case beside R079's transmit one); C26 stays a candidate. R093: none new from R091-R092; C26 stays a candidate (D2 used the continuous poll from the start, so it is not a second case). R090: none new from R088-R089; C26 stays a candidate, one case; R089 is more evidence for R070's "on D1 the limit is counters", recorded in FUNDAMENTALS. R084: none new from R082-R083; C25 stays a candidate, still one case. R076: none new from R073-R075; L18 and L25 gained evidence. R072 promoted C24 -> L27 and C23 -> L28.)
 - Older: (R065 promoted C16 -> L26. R060 promoted C21 -> L24 and C22 -> L25 with L13's harness point. R057 kept C16, C21 and C22 as candidates: none has a second case or a measurement
   yet; B3 tests C21 and C22. R054 merged C20 into L21; C16 and C21 stay candidates: C21 until the bench

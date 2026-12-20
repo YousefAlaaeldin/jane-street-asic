@@ -674,7 +674,17 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   race sweep was written for it and catches it (word lost at 74 clocks).
 
 ## P1 full CAN receiver on D1 within the frozen ISA (destuff, resync and ACK together)
-- **Status:** active from R103 (decided in the R102 review); done-when met at R104 (RTL).
+- **Status:** **done** (R108 review: done-when met at R104; R105-R107 made it fail safe; budget 6 of 6 used). One
+  extra step granted, R109: spend the 64-word program's one spare word on a recessive-delimiter check before the ACK.
+- **Outcome (R108):** the hypothesis held: code replaced R089's third counter. D1 destuffs, resynchronises and ACKs
+  CAN 2.0A in 53 of 64 words with zero RTL change since `c09d6df`, exact and ACKed on the RTL from +3.5 % to -4.5 %
+  (two nodes may differ by 3.2 %). Made safe on a shared bus in 64 words (`canrx_full_program(420, err_drain=True)`,
+  the canonical listing for the write-up; R103's 53 words stay as the minimal one): from reset with no host it never
+  drives (R105); a late host costs one frame (R106: START waits 7 recessive bits, the host stops and restarts); a
+  stuff error costs one frame (R107: an error word, then the program drains the host's words to the list's 0, since
+  a restart does not clear the TX FIFO). Limits, measured: no CRC check (no XOR on D1), so it ACKs a corrupt frame;
+  past the rate limit (+6 %) a misread frame that hits no stuff error is ACKed 5-11 bits early. Not a held-out pass
+  (CAN is listed as a transmitter); it answers FUNDAMENTALS' "two of three, never all three" with "all three".
 - **Why now, and why this:** Yousef put the full CAN receiver in scope once D1 had 64 words (2026-12-18). It is the
   one protocol class no D1 program has done (FUNDAMENTALS, open questions: a receiver that recovers the clock from
   data with bit stuffing gets two of destuff, resync and ACK, never three). Held-out credit needs zero RTL change
@@ -757,6 +767,33 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   the last frame is decoded wrong but ACKed inside its slot. Both are outside the +-3.2 % two CAN nodes may differ
   by. The 64-word program has one word to spare if DRAIN's last JMP falls through the 63 -> 0 wrap (a check that
   the CRC delimiter is recessive before ACKing).
+
+## C0 promotion readiness: make the 2027-01-01 promotion of D1 a mechanical copy
+- **Status:** chosen in the R108 review; starts at R110 (after P1's extra step, R109).
+- **Why now, and why this:** Yousef (2026-12-18): spend the rest of Explore on whatever makes D1 stronger or makes its
+  promotion on 2027-01-01 smooth. Converge (10 days) must promote D1, build protocols, the assembler and example
+  programs; Freeze then allows only tests, timing and documentation. Today every D1 program exists only as Python
+  calls inside `explore/pio/test/test.py`, and `src/`, `test/`, `info.yaml` and `docs/info.md` describe D0. The
+  clarity score (item 5) and the write-up need programs a reader can read as text.
+- **Hypothesis:** if, before 2027-01-01, (a) a checklist lists every file promotion touches (`src/`, `info.yaml`
+  source files and pinout, `test/`, `docs/info.md`, the GL subset) and is rehearsed in `explore/` without touching
+  `src/`, and (b) a text assembler (`tools/`, PIO-like syntax: labels, `side`, `[delay]`) assembles every D1
+  program in the suite to the same words the Python builders give, then promotion is one commit on 2027-01-01 with
+  the full suite and the gds build green, and Converge's days go to programs and the write-up.
+- **Steps:** R110 the checklist and a dry run (a script or listing that builds the promoted tree in a scratch folder
+  and runs D1's suite there, `src/` untouched); R111 the text assembler with a round-trip test (every program
+  builder's words equal the assembled text's, including the 64-word CAN receiver); R112 the example programs as
+  `.pio`-style text files that the tests load (UART TX and RX, SPI, I2C, CAN), word-for-word the same; R113
+  `docs/info.md` drafted for D1 (pins, host commands, ISA, how to load a program); R114 review.
+- **Inherits:** `assemble()` (R103), `pioasm.py` (the executable spec), D1's README tables, L21 (share encoders
+  between the model and the RTL tests), L25, L28.
+- **Done when:** the dry run passes the full D1 suite in a promoted tree, and every program has a text source that
+  assembles to the words the tests use; or 2026-12-31.
+- **Budget:** 4 steps (R110-R113, plus R114's review).
+- **Exit / park rule:** no RTL change is allowed in this direction (rule 6); if the text form cannot express a
+  program the builders make, write the gap up and keep the builder for that program.
+- **Held-out models:** while GUARDRAILS rule 5 holds, new held-out models come only in reviews; R114 is the next
+  chance (Yousef's answer to the STATUS question would change this).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
