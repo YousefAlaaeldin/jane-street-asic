@@ -1,11 +1,11 @@
 # Status
 
-*Updated by run R109 on 2026-12-20. The loop rewrites this page every run.*
+*Updated by run R110 on 2026-12-20. The loop rewrites this page every run.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Deadline 2027-01-18 23:59 AoE, 29 days left |
-| Working on | **D1 is the Converge design; D2 parked.** D1: 64 words (freeze `c09d6df`), real build meets 60 MHz (+3.63 ns, 15765 cells, 23.2 %, GL 14/14, R099). V1 done (R097-R101: GL subset, 2000 random programs, 3000 random host frames). **P1 done (R103-R108):** a full CAN receiver (destuff, resync, ACK) in 53 words with no RTL change, +3.5 / -4.5 % on the RTL; 64 words with fail-safe recovery (no host, a late host, stuff errors: one frame lost, no pull outside an ACK slot); limits: no CRC (no XOR), early ACK past +6 %. **R109:** the last word checks the CRC delimiter before the ACK (a form error after a 0 is refused). Next: **C0 promotion readiness** (R110-R113). |
+| Working on | **D1 is the Converge design; D2 parked.** D1: 64 words (freeze `c09d6df`), real build meets 60 MHz (+3.63 ns, 15765 cells, 23.2 %, GL 14/14, R099). V1 done (R097-R101: GL subset, 2000 random programs, 3000 random host frames). **P1 done (R103-R108):** a full CAN receiver (destuff, resync, ACK) in 53 words with no RTL change, +3.5 / -4.5 % on the RTL; 64 words with fail-safe recovery (no host, a late host, stuff errors: one frame lost, no pull outside an ACK slot); limits: no CRC (no XOR), early ACK past +6 %. **R109:** the last word checks the CRC delimiter before the ACK (a form error after a 0 is refused). **C0 promotion readiness** from R110: `tools/promote.sh` builds and tests the promoted tree under `/tmp` (D0 kept in `explore/d0/`); checklist in `loop/PROMOTION.md`. |
 | `src/` (the entry) | D0 fixed UART TX: 3/3 tests. CI (9c2ab6f = R087): 278 cells, 0.34 % of the 8x4 core, setup slack 11.4 ns, hold 0.15 ns, precheck 10/10, GL 3/3 |
 | gds build time | 49-71 min for R047-R056 with up to 10 queued at once (every push rebuilds the unchanged `src/`) |
 | Benchmark | UART TX/RX, SPI (modes 0-3), I2C; held-out 1-Wire, WS2812, NEC IR, PS/2 host, Manchester, SWD host, JTAG host, DMX512, CAN 2.0A transmit (R066), MDIO station (R072), I2S controller (R076); SWD/JTAG targets (R057) and the SPI slave (R060) take an output delay; self-tests 64/64 (R084: a PS/2 keyboard that polls late, an I2C slave whose data appears late); explore/pio 102/102, explore/pru 64/64; open-drain discipline enforced by the bench itself (R078) |
@@ -13,16 +13,16 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); every gds run through R098's follow-up green; R103's `test` and `docs` green (read with curl; `gh` logged out); gds_explore of D1 at `c09d6df` green with GL 14/14 (R099) |
 
 ## Last runs
+- R110 (work, C0): promotion dry run (`tools/promote.sh`, `loop/PROMOTION.md`): promoted `test/` GL subset 14/14, full 102/102, D0 3/3 in `explore/d0`; only the Makefile's `PYTHONPATH` and header change.
 - R109 (work, P1 extra): delimiter check in the last word (DRAIN falls through the 63 -> 0 wrap): a dominant delimiter after a 0 no longer ACKed; after a 1 two frames lost, safe; +6 % early ACKs unchanged (need a CRC). explore/pio 102/102.
 - R108 (review): P1 done (full CAN receiver: 53 words, 64 with fail-safe recovery, the canonical listing; limits: no CRC, early ACK past +6 %); C27 + C28 -> L29; C0 (promotion readiness: checklist and dry run, text assembler, example programs as text, docs/info.md) chosen, after one extra P1 step (R109).
 - R107 (work, P1): error exits push an error word and drain stale TX words (64 words); injected stuff errors and +5 %: one frame lost each, no pull outside a slot; +6 %: 2 early ACKs (no CRC check). Candidate C28. explore/pio 101/101.
 - R106 (work, P1): late host fails safe: 57-word variant (idle wait at START, ACK skips it) + host stop/restart; late by 2600-12000 clocks: one frame lost, 7 exact and ACKed, no pull outside a slot. Error path at +5 % still open. explore/pio 99/99.
 - R105 (work, P1): no host from reset: waits at PULL, never drives. Host deadline: 3000 clocks late fine, 3400 lost; a late host desynchronises engine and host, every later frame lost, ACK pulses outside slots. Candidate C27. explore/pio 97/97.
-- R104 (work, P1): the 53-word full CAN receiver on the RTL: 8 frames exact and ACKed at 0 and +-3.2 % (+3.5 / -4.5 % in a sweep, same as the model); 5 % slow lost; ACK planted out is caught. explore/pio 95/95.
 
 ## Next up
-1. **C0 (R110-R113):** R110 promotion checklist and a dry run in a scratch tree (`src/` untouched); R111 a text
-   assembler with a round-trip test; R112 example programs as text; R113 `docs/info.md` for D1. R114 review.
+1. **C0 (R111-R113):** R111 a text assembler with a round-trip test; R112 example programs as text; R113
+   `docs/info.md` for D1. R114 review (may add a held-out model).
 2. Converge starts 2027-01-01: promote D1 to `src/`.
 
 ## Needs you
@@ -30,6 +30,7 @@
 - Nothing blocking. (Answered 2026-12-18: D1 is the Converge design; D2 parked; D1's program memory is 64 words, done in R098.)
 
 ## Questions for you
+- **After promotion (R110, `loop/PROMOTION.md`):** GUARDRAILS rule 6's `<rtl dir>` becomes `src/` (checked with `git diff c09d6df:explore/pio/src HEAD:src`), and D0 moves to `explore/d0/` with its 3 tests. Fine as planned, or another layout?
 - **Held-out models in work runs (rule 5).** B4 adds new held-out models, the top score item, but since B0 ended a
   model can only be written in a review (one every 6 steps), which paces B4 at about one model per review. Extend
   the B0-era exception for held-out models only (work runs may add a model, logged in `bench/CHANGELOG.md` with its

@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R110 · 2026-12-20 18:25 · WORK · C0 promotion readiness (step 1: checklist and dry run)
+**Hypothesis:** If a script builds the tree the promotion produces in a scratch folder (D1 in `src/` and `test/`, D0
+kept under `explore/d0/`, `info.yaml` updated) and runs the suites there, then every file promotion touches is known
+and tested before 2027-01-01, and the only edits D1's harness needs are the Makefile's header and `PYTHONPATH`,
+because `tb.v` and the top module are already the same as `src/`'s.
+**Did:** INBOX empty; CI through curl: R108's `test` and `docs` green, gds runs in progress, none red. New
+`tools/promote.sh [out_dir] [--full]` (WSL; refuses any folder outside `/tmp`; copies the working tree without
+`.git` or build output; moves D0 to `explore/d0/` and rewrites its Makefile's `PYTHONPATH`; copies D1's RTL, tests,
+`pioasm.py` and Makefile (header and `PYTHONPATH` for depth 1); rewrites `info.yaml`'s `source_files` and pinout;
+runs D1's GL subset (or `--full` the whole suite), D0's tests and `loop/synth.sh`; ends `promote_ok=1`). New
+`loop/PROMOTION.md`: what changes and why, what CI then runs (workflows unchanged: `test.yaml` runs D1's whole suite,
+the GL job takes `GL_TESTS`), the day's steps (including `git diff c09d6df:explore/pio/src HEAD:src`), and two open
+points for Converge (what to do with `explore/pio/` afterwards; rule 6's RTL directory becomes `src/`). DIRECTIONS
+(C0 progress), STATUS. Nothing under `src/`, `test/` or `explore/pio/` changed.
+**Measured:** rehearsal: promoted `test/` GL subset 14/14 in 16 s wall; full suite 102/102 (1057 s); `explore/d0/test` 3/3;
+`info.yaml` diff as intended (3 source files; HOST_SCK/MOSI/CS_N, HOST_MISO, ENGINE_PIN0-7). Local area of the
+promoted `src/` 12524 cells, 2207 flip-flops; the byte-identical files in `explore/pio/src` give 12553 (checked in the
+same tree: the source path alone moves generic-gate synthesis by 29 cells, 0.2 %). `src/` 3/3 (unchanged).
+**Result:** worked: promotion is a known, scripted set of moves and two Makefile lines; D1's suite needs no other
+change to run as `test/`.
+**Lesson:** none new; L3 and L11 gain a detail (compare local counts only from the same folder), noted in
+PROMOTION.md.
+**Inbox:** none open.
+**Next:** R111 (C0): a text assembler in `tools/` (labels, `side`, `[delay]`) with a round-trip test: every program
+builder's words equal its assembled text, starting with the 64-word CAN receiver.
+
+---
+
 ## R109 · 2026-12-20 18:00 · WORK · P1 full CAN receiver on D1 (extra step: the CRC delimiter checked before the ACK)
 **Hypothesis:** If DRAIN's last JMP gives way to the 63 -> 0 wrap and the freed word checks on the Z path that the CRC
 delimiter is recessive before the ACK, then a dominant delimiter (a form error) is no longer ACKed, every R107 check

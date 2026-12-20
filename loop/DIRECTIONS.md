@@ -800,6 +800,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   program the builders make, write the gap up and keep the builder for that program.
 - **Held-out models:** while GUARDRAILS rule 5 holds, new held-out models come only in reviews; R114 is the next
   chance (Yousef's answer to the STATUS question would change this).
+- **Progress:** R110 (step 1 of 4): `tools/promote.sh [out] [--full]` builds the promoted tree under `/tmp` (D0's RTL
+  and tests moved to `explore/d0/`, so none is deleted; D1 into `src/` and `test/` with the Makefile's `PYTHONPATH`
+  for depth 1; `info.yaml` source files and pinout) and tests it there; `loop/PROMOTION.md` is the checklist with the
+  reasons and the day's steps. Rehearsal: GL subset 14/14 in the promoted `test/`, full suite 102/102 (1057 s), D0 3/3 in
+  `explore/d0/test`. Found: generic-gate synthesis of byte-identical files gives 12553 cells from `explore/pio/src`
+  and 12524 from `src` (the path alone), so local counts compare only from the same folder.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate

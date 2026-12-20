@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# C0 (R110): build the tree D1's promotion produces, in a separate folder, and test it there.
+# Run inside WSL from the repo root:   bash tools/promote.sh [out_dir] [--full]
+#   out_dir  default /tmp/jsasic-promoted; it is deleted and rebuilt. Never the repo itself: the real promotion
+#            (Converge, 2027-01-01) is a commit made from Windows, copying what this script shows.
+#   --full   run D1's whole suite in the promoted test/ (about 17 minutes); default: the GL subset (seconds).
+# What promotion changes (loop/PROMOTION.md lists the same, with the reasons):
+#   src/       D1's RTL (explore/pio/src/*.v) replaces D0's project.v and uart_tx.v; config.json stays.
+#   test/      D1's test.py, pioasm.py and Makefile (PROJECT_SOURCES and PYTHONPATH for depth 1); tb.v is the same.
+#   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
+#   info.yaml  source_files and the pinout (host SPI on ui[0..2] / uo[0], engine pins on uio[0..7]).
+# Prints the steps, the test summary and the local area, then "promote_ok=1" if everything passed.
+set -euo pipefail
+out="${1:-/tmp/jsasic-promoted}"
+full="${2:-}"
+case "$out" in /tmp/*) ;; *) echo "out_dir must be under /tmp (got $out)"; exit 2 ;; esac
+[ -f loop/test.sh ] && [ -d explore/pio/src ] || { echo "run from the repo root"; exit 2; }
+
+rm -rf "$out"
+mkdir -p "$out"
+tar --exclude=.git --exclude=sim_build --exclude=__pycache__ --exclude='*.fst' --exclude=results.xml \
+    --exclude=.last_run.log --exclude=loop/.build --exclude=loop/.lock -cf - . | tar -xf - -C "$out"
+cd "$out"
+
+echo "1. D0 -> explore/d0"
+mkdir -p explore/d0
+mv src explore/d0/src
+mv test explore/d0/test
+mkdir src
+mv explore/d0/src/config.json src/config.json
+sed -i 's#^export PYTHONPATH := $(PWD)/..:$(PYTHONPATH)#export PYTHONPATH := $(PWD)/../../..:$(PYTHONPATH)#' explore/d0/test/Makefile
+grep -q 'PWD)/../../..:' explore/d0/test/Makefile || { echo "D0 Makefile PYTHONPATH not rewritten"; exit 1; }
+
+echo "2. D1 -> src/ and test/"
+cp explore/pio/src/*.v src/
+mkdir test
+cp explore/pio/test/test.py explore/pio/test/pioasm.py explore/pio/test/tb.v explore/d0/test/requirements.txt test/
+[ -f explore/d0/test/tb.gtkw ] && cp explore/d0/test/tb.gtkw test/
+sed -e 's#^export PYTHONPATH := $(PWD)/../../..:$(PWD):$(PYTHONPATH)#export PYTHONPATH := $(PWD)/..:$(PWD):$(PYTHONPATH)#' \
+    -e 's#^\# D1 pio prototype tests.*#\# D1 (the PIO-style engine) tests. Run in WSL from the repo root:  bash loop/test.sh test#' \
+    explore/pio/test/Makefile > test/Makefile
+grep -q '^export PYTHONPATH := $(PWD)/..:$(PWD):' test/Makefile || { echo "test/Makefile PYTHONPATH not rewritten"; exit 1; }
+
+echo "3. info.yaml"
+python3 - <<'PY'
+import re
+s = open("info.yaml", encoding="utf-8").read()
+srcs = sorted(f for f in __import__("os").listdir("src") if f.endswith(".v"))
+s, n = re.subn(r'(  source_files:\n)(    - "[^"]+"\n)+', lambda m: m.group(1) + "".join(f'    - "{f}"\n' for f in srcs), s)
+assert n == 1, "source_files block not found"
+pins = {"ui[0]": "HOST_SCK", "ui[1]": "HOST_MOSI", "ui[2]": "HOST_CS_N", "uo[0]": "HOST_MISO"}
+pins.update({f"ui[{k}]": "" for k in range(3, 8)})
+pins.update({f"uo[{k}]": "" for k in range(1, 8)})
+pins.update({f"uio[{k}]": f"ENGINE_PIN{k}" for k in range(8)})
+for p, v in pins.items():
+    s, n = re.subn(rf'^(  {re.escape(p)}:) ".*"$', rf'\1 "{v}"', s, flags=re.M)
+    assert n == 1, p
+open("info.yaml", "w", encoding="utf-8").write(s)
+print("   source_files:", ", ".join(srcs))
+PY
+grep -q 'module tt_um_yousefalaaeldin_protoemu' src/project.v || { echo "top module missing in src/project.v"; exit 1; }
+
+echo "4. tests"
+ok=1
+if [ "$full" = "--full" ]; then
+  bash loop/test.sh test || ok=0
+else
+  source ~/.venvs/tt/bin/activate
+  (cd test && make clean >/dev/null 2>&1; make GL_SUBSET=yes > .last_run.log 2>&1) || true
+  python3 - <<'PY' || ok=0
+import sys, xml.etree.ElementTree as ET
+r = ET.parse("test/results.xml").getroot()
+cases = list(r.iter("testcase"))
+fail = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
+print(f"   GL subset in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
+sys.exit(1 if fail or not cases else 0)
+PY
+fi
+bash loop/test.sh explore/d0/test | tail -1 || ok=0
+
+echo "5. local area of the promoted src/"
+bash loop/synth.sh src tt_um_yousefalaaeldin_protoemu || ok=0
+echo "promote_ok=$ok  (tree: $out)"
+[ "$ok" = 1 ]

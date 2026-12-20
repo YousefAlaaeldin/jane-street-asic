@@ -1,0 +1,58 @@
+# Promoting D1 to `src/` (Converge, from 2027-01-01)
+
+Written in R110 (direction C0). `tools/promote.sh` builds exactly this tree in a folder under `/tmp` and tests it
+there; the real promotion is one commit made from Windows (Git Bash) that reproduces it. Nothing here may change
+D1's RTL: held-out credit needs `explore/pio/src` (and, after promotion, `src/`) identical to the freeze `c09d6df`.
+
+## Rehearse (any time, `src/` untouched)
+
+```
+wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh'          # GL subset, ~15 s
+wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh /tmp/jsasic-full --full'   # whole suite, ~17 min
+```
+
+It ends with `promote_ok=1` when D1's tests pass in the promoted `test/`, D0's 3 pass in `explore/d0/test`, and the
+promoted `src/` synthesises.
+
+## What changes, and why
+
+| Path | Change | Why |
+|---|---|---|
+| `src/project.v`, `src/uart_tx.v` | move to `explore/d0/src/` | D0 stops being the entry; its RTL and tests are kept, not deleted (GUARDRAILS rule 1) |
+| `test/` (D0's) | move to `explore/d0/test/`; its Makefile's `PYTHONPATH` becomes `$(PWD)/../../..` | the bench import from depth 3 |
+| `src/config.json` | stays | the IHP flow settings (60 MHz, density) are not design-specific |
+| `src/host_spi.v`, `src/pio_engine.v`, `src/project.v` | copied from `explore/pio/src/` | D1, byte for byte |
+| `test/test.py`, `test/pioasm.py`, `test/tb.v`, `test/Makefile` | copied from `explore/pio/test/`; Makefile header and `PYTHONPATH` (`$(PWD)/..:$(PWD)`) for depth 1; `requirements.txt` kept | D1's suite; `tb.v` is identical to D0's |
+| `info.yaml` | `source_files` = the three D1 files; pinout: `ui[0..2]` HOST_SCK, HOST_MOSI, HOST_CS_N, `uo[0]` HOST_MISO, `uio[0..7]` ENGINE_PIN0-7, the rest blank | the datasheet and the flow read these |
+| `docs/info.md` | rewritten for D1 (R113 drafts it) | judged heavily; describes D0 today |
+| `README.md` | the top paragraph names D1 | first thing a judge reads |
+
+Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite
+(about 17 minutes against D0's seconds). The GL job in `gds.yaml` runs `test/` with `GATES=yes`, and D1's Makefile
+then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
+
+## On the day (Git Bash, from the repo root)
+
+1. Rehearse with `--full` at the commit being promoted; it must print `promote_ok=1`.
+2. Move and copy as the table says (`git mv src/project.v src/uart_tx.v explore/d0/src/`, `git mv test explore/d0/test`,
+   then copy D1's files), edit `info.yaml` and the two Makefiles as the script does.
+3. Check before committing (WSL): `bash loop/test.sh test` (D1, all pass), `bash loop/test.sh explore/d0/test` (3/3),
+   `bash loop/synth.sh src tt_um_yousefalaaeldin_protoemu`, and from Git Bash
+   `git diff c09d6df:explore/pio/src HEAD:src` after the commit (must be empty: the held-out rule's RTL directory
+   becomes `src/`).
+4. Commit, push, and record the first gds of the promoted `src/` (cells, utilisation, slack, precheck, GL) with
+   `loop/record.py --dir src`. The `gds_explore` build of the same RTL (R099: 15765 cells, 23.2 %, +3.63 ns, GL
+   14/14) is what to expect.
+
+## Open for Converge (not decided here)
+
+- `explore/pio/` then duplicates `src/` and `test/`. Keep it frozen as the reference the journal points at, or
+  replace it with a pointer; its tests run only locally, so CI time is not affected either way.
+- GUARDRAILS rule 6 names `<rtl dir>`; after promotion that is `src/`. Worth a line in STATUS for Yousef.
+
+## Measured in the rehearsal (R110)
+
+- GL subset in the promoted `test/`: 14/14; full suite 102/102 (1057 s); `explore/d0/test`: 3/3.
+- Local area of the promoted `src/`: 12524 cells, 2207 flip-flops, against 12553 for the same files in
+  `explore/pio/src`: generic-gate synthesis moves by about 0.2 % with the source path alone, so compare local counts
+  only from the same folder (L3, L11).
