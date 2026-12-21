@@ -1009,6 +1009,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   window per line level); Y times the window, X counts the run of 1s; the program pushes one word per 0 bit holding
   the run length before it (X = 0: a stuffed 0), a flag word (0xFFFF0000) and an abort word (0xFF000000), so no
   third counter packs octets: the host expands runs, packs octets, checks alignment, length and FCS.
+- **Progress:** model 4, step 2 (R140): **passed**, chip-handled, 39 words: RTL = model word for word (four frames,
+  an abort). Held-out D1 13 -> 14 (13 chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

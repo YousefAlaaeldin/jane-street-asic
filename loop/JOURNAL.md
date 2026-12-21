@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R140 · 2026-12-21 12:53 · WORK · B9 model 4 (HDLC on NRZI), step 2: the program on D1
+**Hypothesis:** If R139's layout is written as a program (bit windows per line level, JMP PIN polls every 2 ticks
+at 32 ticks a bit, a run counter in X, a run word per 0 and flag and abort words), it fits in about 34-40 words and,
+run on the model first (L21), decodes the bench frames as `HdlcReceiver` reports them; then the RTL equals the model
+word for word against the bench `HdlcSender`.
+**Did:** INBOX empty (rechecked). `explore/pio/test/test.py`: `hdlc_rx_program(n, d, dh)` (39 words), `hdlc_line`
+(the line as `HdlcSender` drives it), `hdlc_rx_model`, `hdlc_host_decode` (run words to bits, a flag word ends a
+frame and drops its leading 0, statuses as `HdlcReceiver`), `hdlc_rx_run`, `test_hdlc_model`, `test_hdlc_heldout`;
+`hdlc_rx` in `asm_builder_programs`. README row, datasheet (fourteen protocols, table row). No RTL or bench change.
+Two layout choices made on the way: the edge path is written once per level (the new level is known, so no pin
+dispatch and the same 11-tick delay from both windows), and the flag shares the 0's code (the word is X either way:
+0xFFFF after a sixth 1).
+**Measured:** 39 words (paper: about 34; the 5 more are the duplicated edge path and the per-level hunt). Model at
+640 clocks per bit (CLKDIV 20): four frames "ok" with 1 or 3 flags between; bad FCS, abort, 3 extra bits, a 3-octet
+frame reported "fcs", "abort", "align", "short". RTL: words equal to the model's for the four frames; an aborted
+frame "abort" and the next "ok" (10 s). Planted faults: poll count 10 (window too short) fails the model test;
+re-timing delay 1 instead of 10 still passes at the exact rate (expected: the rate is exact, so no drift; R141's
+rate sweep must catch it); restored. Full explore/pio run 119/119 (19 min). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: HDLC on an NRZI line is D1's 14th held-out protocol, chip-handled (13 chip-handled + 1
+host-assisted).
+**Lesson:** C37 (R139) held in code: pushing the run length the destuffer already counts removed the need for a
+packing counter. Still one case.
+**Inbox:** none open.
+**Next:** R141 (B9 model 4, step 3): margins: sender rate sweep on the model (expect about +-6 %) with the re-timing
+delay planted wrong as a check, +-3 % on the RTL, from reset `uio_oe` 0 (L25), a long frame (the host keeps up, L26),
+idle mark of 15+ 1s between frames.
+
+---
+
 ## R139 · 2026-12-21 12:56 · WORK · B9 model 4 (HDLC on NRZI), step 1: paper count
 **Hypothesis:** If NRZI is decoded by the program counter (one bit window per line level, the level known from where
 the program is) and the stuff/flag/abort decisions come from one run counter, an HDLC receiver fits D1 in about 30-40

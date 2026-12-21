@@ -4967,6 +4967,7 @@ def asm_builder_programs():
         "canrx_full_drain": canrx_full_program(CANFULL_IDLE, err_drain=True),
         "canrx_full_delim": canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True),
         "modbus_rx": modbus_rx_program(), "modbus_rx_r134": modbus_rx_program(209, early=0),
+        "hdlc_rx": hdlc_rx_program(),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5712,3 +5713,172 @@ async def test_modbus_rtu_256_byte_frame(dut):
     assert got == model, (len(got), len(model))
     assert len(got) == 256 + 1 + len(MB_RX_FRAMES[0]) + 1
     assert modbus_host_decode(got) == [("ok", f) for f in frames], [st for st, _ in modbus_host_decode(got)]
+
+
+# ---- R140 (B9): held-out HDLC receiver on an NRZI line (ISA frozen at c09d6df; no RTL change) ----
+
+from bench.protocols.hdlc import HdlcSender, with_fcs, line_bits as hdlc_line_bits, nrzi as hdlc_nrzi, \
+    fcs16 as hdlc_fcs16, GOOD_FCS as HDLC_GOOD, MIN_OCTETS as HDLC_MIN
+
+HD_TICKS = 32                 # ticks per bit: CLKDIV = clocks per bit / 32
+HD_FLAG, HD_ABORT = 0xFFFF0000, 0xFF000000
+
+
+def hdlc_rx_program(n: int = 14, d: int = 10, dh: int = 13):
+    """HDLC receiver on an NRZI line on input pin 0 (in_base 0, JMP pin 0, IN shifts right), 32 ticks per bit.
+    NRZI by the program counter: one bit window per line level (center to center, a JMP PIN poll every 2 ticks, Y
+    the poll count `n`); an edge in the window is a 0, none a 1. X counts the run of 1s down from 5. A 1 pushes
+    nothing; a 0 pushes X << 16 (X = 1..5: 5 - X ones then a 0; X = 0: five 1s and a stuffed 0) and re-times the bit
+    clock (`d`: from the edge to the new bit's center). A sixth 1 (JMP X-- falls through, X = 0xFFFF) enters a second
+    window: an edge is a flag (pushes 0xFFFF0000, the same code as a 0), none an abort (pushes 0xFF000000, then waits
+    for the next edge: `dh` from it to the center). The host expands the runs, drops the flag's leading 0, and checks
+    octets, length and FCS. 39 instructions."""
+    return [
+        jmp(4, PIN),                 # 0 START
+        wait(1, 0),                  # 1 HUNT_L: the next edge (a 0 after idle or an abort): not pushed
+        set_(X, 5, delay=dh),        # 2
+        jmp(21),                     # 3 -> W_H
+        wait(0, 0),                  # 4 HUNT_H
+        set_(X, 5, delay=dh),        # 5
+        jmp(7),                      # 6 -> W_L
+        set_(Y, n),                  # 7 W_L: line low; the window starts at a bit center
+        jmp(17, PIN),                # 8 P_L: rose: a 0
+        jmp(8, Y_DEC),               # 9
+        jmp(7, X_DEC),               # 10: no edge: a 1
+        set_(Y, n),                  # 11 SIX_L: a sixth 1
+        jmp(17, PIN),                # 12: rose: a flag (X = 0xFFFF)
+        jmp(12, Y_DEC),              # 13
+        in_(SRC_X, 8),               # 14: a seventh 1: abort
+        push(),                      # 15
+        jmp(1),                      # 16 -> HUNT_L
+        in_(SRC_X, 16, delay=d),     # 17 E_L: a 0 (or a flag); new level high
+        push(),                      # 18
+        set_(X, 5),                  # 19
+        jmp(21),                     # 20 -> W_H
+        set_(Y, n),                  # 21 W_H
+        jmp(27, PIN),                # 22 P_H: still high
+        in_(SRC_X, 16, delay=d),     # 23 E_H: fell: a 0; new level low
+        push(),                      # 24
+        set_(X, 5),                  # 25
+        jmp(7),                      # 26 -> W_L
+        jmp(22, Y_DEC),              # 27
+        jmp(21, X_DEC),              # 28: no edge: a 1
+        set_(Y, n),                  # 29 SIX_H
+        jmp(35, PIN),                # 30
+        in_(SRC_X, 16, delay=d),     # 31: fell: a flag
+        push(),                      # 32
+        set_(X, 5),                  # 33
+        jmp(7),                      # 34
+        jmp(30, Y_DEC),              # 35
+        in_(SRC_X, 8),               # 36: abort
+        push(),                      # 37
+        jmp(4),                      # 38 -> HUNT_H
+    ]
+
+
+HD_RX_FRAMES = [with_fcs(bytes([0x7E, 0xFF, 0xFF, 0x7D, 0x00, 0x3F])), with_fcs(bytes(range(0x41, 0x41 + 20))),
+                with_fcs(bytes([0xFF] * 8)), with_fcs(bytes([0x96, 0x70]))]
+
+
+def hdlc_line(frames, cpb, lead=500, **kw):
+    """The line clock by clock as bench HdlcSender drives it (same running-time rounding), then idle high."""
+    line, t, now = [1] * lead, 0.0, 0
+    for v in hdlc_nrzi(hdlc_line_bits(frames, **kw)):
+        t += cpb
+        n = round(t) - now
+        line.extend([v] * n)
+        now += n
+    return line + [1] * int(4 * cpb)
+
+
+def hdlc_rx_model(line, cpb, prog=None):
+    eng = pa.Engine(prog or hdlc_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // HD_TICKS,
+                    pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else line[-1])
+    words = []
+    for _ in range(len(line) + 4 * cpb):
+        eng.step()
+        words += eng.rx
+        eng.rx = []
+    return words
+
+
+def hdlc_host_decode(words):
+    """The host's side: run words to bits, a flag word ends a frame (its leading 0 dropped), an abort word drops it;
+    statuses as bench HdlcReceiver reports them."""
+    frames, bits, opened = [], [], False
+    octets = lambda b: bytes(sum(v << i for i, v in enumerate(b[k:k + 8])) for k in range(0, len(b) - 7, 8))
+    for w in words:
+        if w == HD_FLAG:
+            content = bits[:-1]
+            if opened and content:
+                o = octets(content)
+                st = ("align" if len(content) % 8 else "short" if len(o) < HDLC_MIN
+                      else "fcs" if hdlc_fcs16(o) != HDLC_GOOD else "ok")
+                frames.append((st, o))
+            bits, opened = [], True
+        elif w == HD_ABORT:
+            if opened and bits:
+                frames.append(("abort", octets(bits)))
+            bits, opened = [], False
+        else:
+            x = w >> 16
+            assert w & 0xFFFF == 0 and x <= 5, hex(w)
+            bits += [1] * (5 - x) + ([0] if x else [])
+    return frames
+
+
+@cocotb.test()
+async def test_hdlc_model(dut):
+    """R140 (L21, model first): at 640 clocks per bit (CLKDIV 20) the 39-word program delivers four frames (flag
+    octets, 0xFF runs, the 4-octet minimum inside) as "ok", with one shared flag or three between frames; a flipped
+    FCS bit, an abort, three extra bits and a 3-octet frame are reported as the bench receiver reports them."""
+    cpb = 640
+    assert len(hdlc_rx_program()) == 39
+    dec = lambda frames=HD_RX_FRAMES, **kw: hdlc_host_decode(hdlc_rx_model(hdlc_line(frames, cpb, **kw), cpb))
+    assert dec() == [("ok", f) for f in HD_RX_FRAMES], dec()
+    assert dec(flags_between=3) == [("ok", f) for f in HD_RX_FRAMES]
+    assert [st for st, _ in dec(bad_fcs=(1,))] == ["ok", "fcs", "ok", "ok"]
+    assert [st for st, _ in dec(abort=(1,))] == ["ok", "abort", "ok", "ok"]
+    assert [st for st, _ in dec(extra_zeros={2: 3})] == ["ok", "ok", "align", "ok"]
+    assert dec([bytes([1, 2, 3]), HD_RX_FRAMES[3]]) == [("short", bytes([1, 2, 3])), ("ok", HD_RX_FRAMES[3])]
+
+
+async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, **send_kw):
+    """Load the program, let bench HdlcSender send `frames`, reading the RX FIFO whenever it holds a word."""
+    host = await reset(dut)
+    snd = HdlcSender(dut.clk, in_bit(dut, "uio_in", 0), send_cpb or cpb)          # idle high before the program runs
+    await load(host, hdlc_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // HD_TICKS)
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    got, done = [], [False]
+
+    async def reader():
+        while not done[0]:
+            if (await status(host)) & 0x20:
+                got.extend(await read_words(host, 1))
+            else:
+                await ClockCycles(dut.clk, 200)
+
+    r = cocotb.start_soon(reader())
+    await snd.send(frames, **send_kw)
+    await ClockCycles(dut.clk, 4 * (send_cpb or cpb))
+    done[0] = True
+    await r
+    while (await status(host)) & 0x20:
+        got.extend(await read_words(host, 1))
+    return got
+
+
+@cocotb.test()
+async def test_hdlc_heldout(dut):
+    """Held-out protocol HDLC on an NRZI line (receiver) from a program alone, chip-handled (the chip decodes NRZI,
+    recovers the clock, removes stuffed 0s and finds flags and aborts; the host expands run words and checks the FCS,
+    as R054 allows): at 640 clocks per bit (CLKDIV 20) the bench sender's four frames arrive word for word as the
+    model predicts and decode "ok"; an aborted frame is reported "abort" on the RTL too and the next frame is "ok"."""
+    cpb = 640
+    got = await hdlc_rx_run(dut, HD_RX_FRAMES, cpb)
+    model = hdlc_rx_model(hdlc_line(HD_RX_FRAMES, cpb), cpb)
+    assert got == model, ([hex(w) for w in got], [hex(w) for w in model])
+    assert hdlc_host_decode(got) == [("ok", f) for f in HD_RX_FRAMES], hdlc_host_decode(got)
+    got = await hdlc_rx_run(dut, HD_RX_FRAMES, cpb, abort=(1,))
+    assert [st for st, _ in hdlc_host_decode(got)] == ["ok", "abort", "ok", "ok"], [hex(w) for w in got]

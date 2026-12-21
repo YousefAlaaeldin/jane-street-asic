@@ -14,9 +14,10 @@ docs/info.md describes src/.)
 
 A protocol emulator: one small programmable engine that speaks a digital protocol by running a program, in the
 style of the RP2040's PIO. The chip is not built for any one protocol. UART, SPI and I2C are programs, and so are
-thirteen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
+fourteen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
 infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX512, CAN 2.0A transmit, MDIO, I2S,
-Modbus RTU receive (frames delimited by silence on the chip), and SENT receive (there the chip timestamps the edges
+Modbus RTU receive (frames delimited by silence on the chip), HDLC receive on an NRZI line (flags, bit stuffing
+and aborts on the chip), and SENT receive (there the chip timestamps the edges
 and the host decodes them).
 
 A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
@@ -148,6 +149,7 @@ target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
 | I2S controller (16-bit stereo) | 17 |
 | SENT receiver (SAE J2716): the chip timestamps every falling edge, the host decodes nibbles and CRC | 12 |
 | Modbus RTU receiver: 11-bit characters, frames ended by 3.5 characters of silence, gaps over 1.5 flagged | 29 |
+| HDLC receiver on an NRZI line: clock recovered from edges, stuffed 0s removed, flags and aborts found; FCS on the host | 39 |
 
 ### How it is verified
 
