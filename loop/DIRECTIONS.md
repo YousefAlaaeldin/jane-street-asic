@@ -985,6 +985,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   baud), the UART receive loop for 10 samples per character, then a two-stage silence timer on JMP PIN (a start
   before t1.5 continues the frame, between t1.5 and t3.5 pushes a late marker, t3.5 pushes an end word); parity and
   CRC on the host.
+- **Progress:** model 3, step 2 (R134): **passed**, chip-handled, 29 words: RTL = model word for word; boundaries
+  at 1.50 and 3.50 characters on the model. Held-out D1 12 -> 13 (12 chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

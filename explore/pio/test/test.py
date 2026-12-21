@@ -5454,3 +5454,180 @@ async def test_wiegand_pin2_model(dut):
     got, _ = wiegand_model_run([frames[0]], engine_cls=pa.Engine)
     assert got != [frames[0]], got
     dut._log.info(f"Wiegand panel with cond 6: 18 words; frame end after {33 * 770} ticks of silence")
+
+
+# ---- R134 (B9): held-out Modbus RTU receiver (ISA frozen at c09d6df; no RTL change) ----
+
+from bench.protocols.modbus import ModbusMaster, crc16 as mb_crc16, rtu_frame, char_bits as mb_char_bits
+
+MB_TICKS = 25                 # ticks per bit: CLKDIV = clocks per bit / 25 (19200 baud at 60 MHz: CLKDIV 125)
+MB_END, MB_LATE = 0xFFFFFFFF, 0x0000FFFF
+
+
+def modbus_rx_program(n1: int = 209, n2: int = 182):
+    """Modbus RTU receiver on input pin 0 (in_base 0, JMP pin 0, IN shifts right), 25 ticks per bit (CLKDIV = clocks
+    per bit / 25). One RX word per character: [7:0] data, [8] parity bit, [9] stop bit (0 = framing error), sampled at
+    the bit middles. After each character a two-stage silence timer polls the line: a start bit within t1.5 (stage 1,
+    2 ticks a poll, `n1`) continues the frame; one within t3.5 (stage 2, 3 ticks a poll, `n2`) continues it after a
+    gap over t1.5, and the program pushes MB_LATE after that character (the host discards the frame); stage 2 running
+    out is the end of the frame: MB_END. Parity and CRC are checked by the host. Y is the late flag while a character
+    is received; X counts its bits and is 0xFFFF after it (JMP X-- falls through at 0 and decrements), which makes
+    the marker words. 29 instructions."""
+    return [
+        set_(Y, 0),                  # 0 START: a new frame: not late
+        wait(0, 0),                  # 1: start edge, seen at tick w
+        set_(X, 9, delay=10),        # 2: 10 samples: 8 data, parity, stop
+        jmp(0, PIN, delay=1),        # 3: w + 12, the start bit's middle: high again = a glitch
+        nop(delay=22),               # 4 BIT
+        in_(SRC_PINS, 1),            # 5: w + 37, then every 25 ticks
+        jmp(4, X_DEC),               # 6: no delay here, so the silence timer polls within 7 ticks of the stop
+                                     #    sample, before the stop bit ends (R134: with the delay after the sample
+                                     #    a back-to-back start was seen 5 ticks late, and the lateness grew)
+        in_(SRC_ZEROS, 22),          # 7: right-justify the 10 bits
+        push(),                      # 8
+        jmp(13, Y_ZERO),             # 9: not late
+        in_(SRC_X, 16),              # 10: late: MB_LATE after the character
+        in_(SRC_ZEROS, 16),
+        push(),                      # 12
+        set_(Y, n1),                 # 13 S1: up to t1.5 of silence
+        jmp(18, PIN),                # 14 G1: still idle
+        set_(Y, 0, delay=7),         # 15: a start bit inside t1.5: the next character, timed as after WAIT
+        set_(X, 9),
+        jmp(3),                      # 17
+        jmp(14, Y_DEC),              # 18
+        set_(Y, n2),                 # 19 S2: up to t3.5
+        jmp(24, PIN),                # 20 G2
+        set_(Y, 1, delay=7),         # 21: a start bit after t1.5: late
+        set_(X, 9),
+        jmp(3),                      # 23
+        jmp(20, Y_DEC, delay=1),     # 24: 3 ticks a poll
+        in_(SRC_X, 16),              # 25: t3.5 of silence: the end of the frame
+        in_(SRC_X, 16),
+        push(),                      # 27: MB_END
+        jmp(0),                      # 28
+    ]
+
+
+MB_RX_FRAMES = [rtu_frame(1, 3, bytes([0x00, 0x00, 0x00, 0x0A])), rtu_frame(0x11, 0x06, bytes([0x00, 0x01, 0x00, 0x03])),
+                rtu_frame(247, 0x01, bytes([0xFF, 0x00, 0x80, 0x7F, 0x55, 0xAA]))]
+
+
+def modbus_line(frames, cpb, frame_gap_chars=4.0, gaps=None, bad_parity=None, bad_crc=(), lead=500):
+    """The line clock by clock as bench ModbusMaster drives it (same running-time rounding), even parity."""
+    ch = 11 * cpb
+    line, t, now = [1] * lead, 0.0, 0
+    def fill(level, upto):
+        nonlocal now
+        n = round(upto) - now
+        line.extend([level] * n)
+        now += n
+    for f, frame in enumerate(frames):
+        frame = bytearray(frame)
+        if f in set(bad_crc):
+            frame[-1] ^= 1
+        for k, byte in enumerate(frame):
+            t += (gaps or {}).get(f, {}).get(k, 0) * ch
+            fill(1, t)
+            bits = mb_char_bits(byte, "even")
+            if k in (bad_parity or {}).get(f, set()):
+                bits[9] ^= 1
+            for b in bits:
+                t += cpb
+                fill(b, t)
+        t += frame_gap_chars * ch
+        fill(1, t)
+    return line
+
+
+def modbus_rx_model(line, cpb):
+    eng = pa.Engine(modbus_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // MB_TICKS,
+                    pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 1)
+    words = []
+    for _ in range(len(line) + 4 * cpb):
+        eng.step()
+        words += eng.rx
+        eng.rx = []
+    return words
+
+
+def modbus_host_decode(words):
+    """The host's side: character words up to MB_END make a frame; status as bench ModbusReceiver reports it."""
+    frames, buf, status = [], bytearray(), "ok"
+    for w in words:
+        if w == MB_END:
+            if status == "ok" and (len(buf) < 4 or mb_crc16(bytes(buf[:-2])) != buf[-2] | (buf[-1] << 8)):
+                status = "crc"
+            frames.append((status, bytes(buf)))
+            buf, status = bytearray(), "ok"
+        elif w == MB_LATE:
+            status = "incomplete" if status == "ok" else status
+        else:
+            byte, par, stop = w & 0xFF, (w >> 8) & 1, (w >> 9) & 1
+            assert w >> 10 == 0, hex(w)
+            if par != mb_char_bits(byte, "even")[9] and status == "ok":
+                status = "parity"
+            if not stop and status == "ok":
+                status = "framing"
+            buf.append(byte)
+    return frames
+
+
+@cocotb.test()
+async def test_modbus_rtu_model(dut):
+    """R134 (L21, model first): at 625 clocks per bit (CLKDIV 25) the 29-word program delivers three frames as "ok";
+    a gap of 1.4 characters inside a frame is still "ok", 1.6 is "incomplete"; frames 3.6 characters apart are two
+    frames, 3.4 apart merge into one "incomplete" frame (as the bench receiver reports them); a parity flip and a bad
+    CRC are reported by the host."""
+    cpb = 625
+    assert len(modbus_rx_program()) == 29
+    dec = lambda **kw: modbus_host_decode(modbus_rx_model(modbus_line(MB_RX_FRAMES, cpb, **kw), cpb))
+    assert dec() == [("ok", f) for f in MB_RX_FRAMES], dec()
+    assert [st for st, _ in dec(gaps={1: {3: 1.4}})] == ["ok", "ok", "ok"]
+    assert [st for st, _ in dec(gaps={1: {3: 1.6}})] == ["ok", "incomplete", "ok"]
+    assert [st for st, _ in dec(frame_gap_chars=3.6)] == ["ok", "ok", "ok"]
+    assert [st for st, _ in dec(frame_gap_chars=3.4)] == ["incomplete"]
+    assert [st for st, _ in dec(bad_parity={0: {2}})] == ["parity", "ok", "ok"]
+    assert [st for st, _ in dec(bad_crc=(2,))] == ["ok", "ok", "crc"]
+
+
+async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, **send_kw):
+    """Load the program, let bench ModbusMaster send `frames` (even parity), reading the RX FIFO whenever it holds a
+    word. `gaps` per frame in characters, as `modbus_line`."""
+    host = await reset(dut)
+    mst = ModbusMaster(dut.clk, in_bit(dut, "uio_in", 0), cpb)          # idle high before the program runs
+    await load(host, modbus_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // MB_TICKS)
+    await start(host)
+    await ClockCycles(dut.clk, 50)
+    got, done = [], [False]
+
+    async def reader():
+        while not done[0]:
+            if (await status(host)) & 0x20:
+                got.extend(await read_words(host, 1))
+            else:
+                await ClockCycles(dut.clk, 200)
+
+    r = cocotb.start_soon(reader())
+    ch = 11 * cpb
+    await mst.send(frames, frame_gap=frame_gap_chars * ch,
+                   gaps={f: {k: g * ch for k, g in d.items()} for f, d in (gaps or {}).items()}, **send_kw)
+    done[0] = True
+    await r
+    while (await status(host)) & 0x20:
+        got.extend(await read_words(host, 1))
+    return got
+
+
+@cocotb.test()
+async def test_modbus_rtu_heldout(dut):
+    """Held-out protocol Modbus RTU (receiver) from a program alone, chip-handled (the chip delimits frames and
+    applies t1.5 and t3.5; the host checks parity and CRC, as R054 allows): at 625 clocks per bit (CLKDIV 25) the bench
+    master's three frames arrive word for word as the model predicts and decode "ok"; a 1.6-character gap inside the
+    second frame makes it "incomplete" on the RTL too."""
+    cpb = 625
+    got = await modbus_rx_run(dut, MB_RX_FRAMES, cpb)
+    model = modbus_rx_model(modbus_line(MB_RX_FRAMES, cpb), cpb)
+    assert got == model, ([hex(w) for w in got], [hex(w) for w in model])
+    assert modbus_host_decode(got) == [("ok", f) for f in MB_RX_FRAMES], modbus_host_decode(got)
+    got = await modbus_rx_run(dut, MB_RX_FRAMES, cpb, gaps={1: {3: 1.6}})
+    assert [st for st, _ in modbus_host_decode(got)] == ["ok", "incomplete", "ok"], [hex(w) for w in got]

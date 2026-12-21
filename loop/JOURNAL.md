@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R134 · 2026-12-21 05:20 · WORK · B9 model 3 (Modbus RTU), step 2: the program on D1
+**Hypothesis:** If R133's layout is written as a program (UART loop for 10 samples, a two-stage silence timer on
+JMP PIN with its own entries into the character code, end and late marker words), it fits in about 22-29 words and,
+run on the model first (L21), places the t1.5 and t3.5 boundaries within a few ticks of 1.5 and 3.5 characters;
+then the RTL equals the model word for word against the bench `ModbusMaster`.
+**Did:** INBOX empty (rechecked). `explore/pio/test/test.py`: `modbus_rx_program(n1, n2)` (29 words), `modbus_line`
+(the line as `ModbusMaster` drives it), `modbus_rx_model`, `modbus_host_decode` (statuses as `ModbusReceiver`
+reports them), `modbus_rx_run` (bench master on `uio_in[0]`, a reader draining the RX FIFO), `test_modbus_rtu_model`
+and `test_modbus_rtu_heldout`. README row, datasheet (thirteen protocols, table row). No RTL or bench change.
+First version failed on the model: two bytes per frame shifted by two bits. Traced on the model: the bit loop's
+10-tick delay came after the last sample, so the silence timer began polling after the next start edge;
+back-to-back characters were seen 5, 7, 9, 11 ticks late, growing by about 2 per character. Fix: the loop's delay
+before the sample (`nop [22]`, `in`, `jmp x--` with none), so polling starts 6.5 ticks before the stop bit ends;
+stage 1 count 203 -> 209.
+**Measured:** 29 words (paper: 22-24; the extra 5 are the second poll entry and the late marker). On the model at 625
+clocks per bit: three frames "ok"; a 0.02-character sweep puts the inside-gap flag at 1.50 characters (1.48 not)
+and the frame split at 3.50 (3.48 merge); parity flip and bad CRC reported by the host. On the RTL: words equal the
+model's for three frames; a 1.6-character gap gives "incomplete" (10 s). Planted fault (stage 1 count 180): the model
+test fails; restored. `test_info_md_examples` passes; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: Modbus RTU is D1's 13th held-out protocol, chip-handled (12 chip-handled + 1 host-assisted).
+**Lesson:** candidate C36: in a receiver that waits for the next start after each character, put the bit loop's
+delay before the sample, not after it; a delay after the last sample hides the next start and the error grows per
+character (R134, found on the model).
+**Inbox:** none open.
+**Next:** R135 (B9 step 3): margins: +-2 % baud on the RTL (the spec's receive tolerance), 19200 baud at CLKDIV
+125, from reset no pin driven (L25), a 256-byte frame (the host keeps up, L26).
+
+---
+
 ## R133 · 2026-12-21 05:19 · WORK · B9 model 3 (Modbus RTU), step 1: paper count
 **Hypothesis:** If Modbus RTU reception is laid out on paper as D1's UART receive loop for 11-bit characters plus a
 silence timer on JMP PIN after every character, it fits in about 20-26 words, chip-handled (the chip delimits

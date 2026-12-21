@@ -259,6 +259,10 @@ Confidence: medium.*
   self-test that measures both cases on a rising-edge sampler; the harness fails without it). Near L24 (bench timing
   hiding sample points) but a different cause. *Evidence: R121 (one case), R126 (measured: 19 and 223 clocks for 20
   and 224). Confidence: low.*
+- **C36 (R134). In a receiver that looks for the next start after each character, put the bit loop's delay before
+  the sample.** D1's Modbus receiver first had it after: the last sample's delay hid the next start bit, which was
+  then seen 5 ticks late, and the error grew by about 2 ticks per back-to-back character until bytes shifted.
+  *Evidence: R134 (one case, found on the model). Confidence: low.*
 - **C35 (R127). One pin-branch source cannot watch two lines without blocking.** D1 branches on one pin (JMP PIN) and
   otherwise only blocks (WAIT), so a protocol that signals by *which* wire moves (Wiegand: a 0 on DATA0, a 1 on
   DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
