@@ -114,9 +114,10 @@ bit:
 ```
 
 More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
-receiver with destuffing, resynchronisation and ACK in 64 instructions, and four protocols written only after the
-instruction set was frozen: a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller
-(17) and a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
+receiver with destuffing, resynchronisation and ACK in 64 instructions, and protocols written only after the
+instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
+transmitter (17), a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17) and a
+SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
 ### What has been shown to work

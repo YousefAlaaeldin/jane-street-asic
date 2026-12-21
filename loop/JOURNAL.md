@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R125 · 2026-12-21 04:13 · WORK · B8 held-out round on D1 (spare: older held-out programs as text)
+**Hypothesis:** If four older held-out programs (1-Wire master, NEC IR transmitter, PS/2 host, DMX512 transmitter)
+are written as `.pio` files the same way as R124's, each equals its builder with no program change, because they use
+only checked syntax (PS/2's `wait 0 pin 7` reaches CLK through in_base 1, as the builder's `wait(0, 7)` does).
+**Did:** INBOX empty (rechecked). New `explore/pio/programs/onewire.pio` (21 words; `RELEASE`), `nec_tx.pio` (22),
+`ps2_host.pio` (26; `RTS`), `dmx_tx.pio` (17; `BREAK_ITERS`, `STOP_DELAY`), headers from each builder's docstring and
+its `load` config. 8 new cases in `PROGRAM_FILE_CASES` (defaults and every numeric variant the tests use: 1-Wire
+release at 50 us, PS/2 request-to-send 45, DMX break 18 iterations and stop delay 0). PS/2's late-OUT variant
+reorders instructions, so it stays builder-only. README and datasheet list the files. No program, RTL, bench or
+test-logic change. Still without a listing: Manchester RX/TX, SWD, JTAG (and the bit engines), left for after R126.
+**Measured:** `test_program_files` passes on the first run: 14 files, the new four 21/22/26/17 words = the builders,
+every variant. One planted fault per new file (1-Wire sample width 1 -> 2, NEC 1-space 128 -> 127 ticks, PS/2
+justify 21 -> 20, DMX data bit 239 -> 238 clocks) fails it; restored. `test_asm_text`, `test_info_md_examples` pass;
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked as expected. 9 of D1's 12 held-out programs now have a checked listing.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R126 review (a multiple of 6): judge B8 after SENT, fix the bench sensor's first-edge timing (rule 5,
+review-only), choose and write the second model.
+
+---
+
 ## R124 · 2026-12-21 04:11 · WORK · B8 held-out round on D1 (spare: held-out programs as text)
 **Hypothesis:** If the three most recent held-out programs (CAN 2.0A transmit, MDIO station, I2S controller) are
 written as `.pio` files, with each negative variant that only changes a number as a `.define`, then each assembles to

@@ -1,0 +1,31 @@
+; DMX512 transmitter (held-out protocol, R055). 17 words.
+; Pin 0, line high = mark (drive an RS-485 transceiver).
+; Registers: SET window pin 0, 1 pin; OUT window pin 0, 1 pin, shift right; CLKDIV 0.
+; Host: one TX word per slot: bit 0 = 1 sends a break and a mark after break first (the start of a packet, with the
+; start code), [8:1] the slot value. While the TX FIFO is empty the line stays at mark.
+; Every bit is one instruction's 240 clocks (4 us at 60 MHz): start bit SET [238] + SET Y, data bits OUT [238] + JMP,
+; two stop bits SET [255] + JMP [223] (480). Break: 22 x 256 + 2 = 5634 clocks (93.9 us); mark after break 768.
+.define BREAK_ITERS 22        ; 18 gives a 77 us break (too short: a negative test)
+.define STOP_DELAY 223        ; 0 gives 257-clock stop bits (about 1 bit: a negative test)
+
+    set pins, 1               ; mark first: driving the pin before its value is set would put a 1-clock low on the
+    set pindirs, 1            ; line, which a receiver takes as a start bit
+next:
+    pull                      ; a slot word
+    out x, 1                  ; X = 1: break first
+    jmp !x, slot
+    set pins, 0               ; break
+    set y, BREAK_ITERS - 1
+brk:
+    jmp y--, brk [255]        ; 256 clocks per iteration
+    set pins, 1 [255]         ; mark after break
+    nop [255]
+    nop [255]
+slot:
+    set pins, 0 [238]         ; start bit
+    set y, 7
+data:
+    out pins, 1 [238]         ; data bit, LSB first
+    jmp y--, data
+    set pins, 1 [255]         ; stop bits
+    jmp next [STOP_DELAY]

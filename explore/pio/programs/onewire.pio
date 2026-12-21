@@ -1,0 +1,39 @@
+; 1-Wire master (held-out protocol, R016). 21 words.
+; Pin 0, open drain: its value stays 0 and a direction of 1 pulls the line low.
+; Registers: SET window pin 0, 1 pin; OUT window pin 0, 1 pin, shift right; in_base 0, IN shifts right;
+; CLKDIV 60 (1 tick = 1 us at 60 MHz).
+; Host: one TX word per action, LSB first: 1 = reset; (~byte & 0xFF) << 1 = one byte of 8 slots (bits inverted: a 1
+; pulls low). A read is a write of 0xFF: every slot pulls low for 3 us, then releases (bit 1) or keeps pulling
+; (bit 0) until 65 us, sampling the line at 10 us. One RX word back per action: after a reset bit 31 is the line
+; 70 us after release (0 = a device answered); after a byte [31:24] are the 8 sampled bits.
+.define RELEASE 65            ; us from a slot's start to the release of a written 0
+
+idle:
+    set pindirs, 0            ; line released
+next:
+    pull
+    out x, 1                  ; reset flag
+    jmp !x, byte
+    set pindirs, 1 [255]      ; reset: low 256 + 230 = 486 us
+    jmp release [229]
+release:
+    set pindirs, 0 [69]       ; release, sample presence 70 us later
+    in pins, 1
+    jmp wait2 [255]           ; leave the line alone: 70 + 1 + 256 + 160 = 487 us
+wait2:
+    jmp done [159]
+done:
+    push
+    jmp next
+byte:
+    set x, 7
+slot:
+    set pindirs, 1 [2]        ; slot: low 3 us
+    out pindirs, 1 [6]        ; bit 1: release; bit 0: keep pulling; until 10 us
+    in pins, 1                ; sample at 10 us
+    jmp recover [RELEASE - 12]    ; until the release time
+recover:
+    set pindirs, 0 [4]        ; release, recovery: slot = 71 us
+    jmp x--, slot
+    push
+    jmp next

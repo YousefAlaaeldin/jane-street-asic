@@ -1,0 +1,36 @@
+; NEC infrared transmitter (held-out protocol, R032). 22 words.
+; Pin 0, active high (mark = 1; drive an IR LED through a 38 kHz gate).
+; Registers: SET window pin 0 (count 8 in the tests: pin 0 is the only one driven); OUT shifts right; CLKDIV 527
+; (1 tick = 8.783 us at 60 MHz, so the NEC unit of 562.5 us is 64 ticks).
+; Host: a control word (bit 0: 1 = repeat code), then for a frame one word with the 32 bits: address, ~address,
+; command, ~command, LSB first.
+; Durations in ticks: leader mark 1024, frame space 512, repeat space 258, bit mark 64, 0 space 64, 1 space 192,
+; stop mark 64. Y counts the 32 bits; no wait needs a loop.
+
+    set pindirs, 1
+    set pins, 0               ; idle: space
+control:
+    pull                      ; control word
+    out x, 1                  ; X = repeat flag
+    set pins, 1 [255]         ; leader mark, 4 x 256 ticks
+    nop [255]
+    nop [255]
+    nop [255]
+    set pins, 0 [255]         ; leader space
+    jmp !x, frame
+    jmp stop                  ; repeat: space 256 + 1 + 1 = 258 ticks, then the stop mark
+frame:
+    pull [253]                ; the frame's 32 bits; space 256 + 1 + 254 + 1 = 512
+    set y, 31
+bit:
+    set pins, 1 [62]          ; bit mark 63 + 1 (the OUT)
+    out x, 1
+    set pins, 0 [61]          ; space 62, + 1 (JMP) + 1 (JMP Y--) = 64 for a 0
+    jmp !x, next
+    nop [127]                 ; + 128 = 192 for a 1
+next:
+    jmp y--, bit
+stop:
+    set pins, 1 [63]          ; stop mark
+    set pins, 0
+    jmp control

@@ -917,6 +917,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (`test_program_files`). SENT's three steps are used.
 - **Progress:** spare (R124): `can_tx.pio`, `mdio.pio`, `i2s.pio` as text, equal to their builders with every
   numeric negative variant as a `.define`. R125: the older held-out programs; then the R126 review.
+- **Progress:** spare (R125): `onewire.pio`, `nec_tx.pio`, `ps2_host.pio`, `dmx_tx.pio` as text, equal to their
+  builders. 9 of 12 held-out programs have a listing (missing: Manchester RX/TX, SWD, JTAG).
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

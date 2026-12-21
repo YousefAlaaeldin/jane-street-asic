@@ -5048,6 +5048,15 @@ PROGRAM_FILE_CASES = [
     ("i2s.pio", {}, lambda: i2s_program()),
     *[("i2s.pio", {"H": h}, lambda h=h: i2s_program(h)) for h in (3, 4, 20, 256)],
     ("i2s.pio", {"LJ": 1}, lambda: i2s_program(left_justified=True)),
+    # R125: the held-out 1-Wire master, NEC IR transmitter, PS/2 host and DMX512 transmitter
+    ("onewire.pio", {}, lambda: onewire_program()),
+    ("onewire.pio", {"RELEASE": 50}, lambda: onewire_program(write0_release=50)),
+    ("nec_tx.pio", {}, lambda: nec_program()),
+    ("ps2_host.pio", {}, lambda: ps2_program()),
+    ("ps2_host.pio", {"RTS": 45}, lambda: ps2_program(rts_ticks=45)),
+    ("dmx_tx.pio", {}, lambda: dmx_program()),
+    ("dmx_tx.pio", {"BREAK_ITERS": 18}, lambda: dmx_program(break_iters=18)),
+    ("dmx_tx.pio", {"STOP_DELAY": 0}, lambda: dmx_program(stop_delay=0)),
 ]
 
 

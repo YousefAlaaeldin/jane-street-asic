@@ -1,0 +1,44 @@
+; PS/2 host (keyboard or mouse port, held-out protocol, R034). 26 words.
+; Pins: 0 CLK, 1 DATA, both open drain: their values stay 0 and a direction of 1 pulls the line low.
+; Registers: SET window pins 0-1 (base 0, count 2); OUT window pin 1, 1 pin, shift right; in_base 1 (IN reads DATA;
+; wait pin 7 is CLK: (1 + 7) mod 8 = 0), IN shifts right; CLKDIV 60 (1 tick = 1 us at 60 MHz).
+; CLK is held low (the device inhibited) between transactions, so no byte arrives while the host is not listening.
+; Host: one TX word per transaction.
+;   receive: word 0. Both lines released, 11 bits read on CLK falling edges; one RX word back, right-justified:
+;            bit 0 start, 1-8 data LSB first, 9 parity, 10 stop (the host checks parity).
+;   send:    bit 0 = 1, bits 1-10 = data LSB first, parity, stop, each inverted (1 pulls DATA low). CLK stays low
+;            at least 121 us, DATA goes low, CLK is released; each bit goes out after CLK falls. One RX word back:
+;            bit 0 is the device's acknowledge (0 = acknowledged).
+.define RTS 120               ; extra ticks CLK stays low before a send (request to send: at least 100 us)
+
+    set pins, 0
+idle:
+    set pindirs, 0b01         ; CLK low (inhibit)
+    pull                      ; transaction
+    out x, 1 [RTS]            ; X = send; CLK has now been low for at least 121 us
+    jmp !x, receive
+    set pindirs, 0b11 [5]     ; send: DATA low (start bit) while CLK is low
+    set pindirs, 0b10         ; release CLK
+    set x, 9                  ; 10 bits: 8 data, parity, stop
+send_bit:
+    wait 0 pin 7              ; CLK low
+    out pindirs, 1            ; DATA changes while CLK is low
+    wait 1 pin 7
+    jmp x--, send_bit
+    wait 0 pin 7              ; 11th clock: the device's acknowledge
+    in pins, 1
+    wait 1 pin 7
+    in null, 10               ; acknowledge bit + 10 = 11 bits, like a received frame
+    jmp justify
+receive:
+    set pindirs, 0            ; release both lines
+    set x, 10                 ; 11 bits
+recv_bit:
+    wait 0 pin 7
+    in pins, 1
+    wait 1 pin 7
+    jmp x--, recv_bit
+justify:
+    in null, 21               ; right-justify the 11 bits
+    push
+    jmp idle
