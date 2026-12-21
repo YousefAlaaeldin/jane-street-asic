@@ -259,6 +259,11 @@ Confidence: medium.*
   self-test that measures both cases on a rising-edge sampler; the harness fails without it). Near L24 (bench timing
   hiding sample points) but a different cause. *Evidence: R121 (one case), R126 (measured: 19 and 223 clocks for 20
   and 224). Confidence: low.*
+- **C35 (R127). One pin-branch source cannot watch two lines without blocking.** D1 branches on one pin (JMP PIN) and
+  otherwise only blocks (WAIT), so a protocol that signals by *which* wire moves (Wiegand: a 0 on DATA0, a 1 on
+  DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
+  the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
+  (paper, one case). Confidence: low.*
 - (R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
   yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and

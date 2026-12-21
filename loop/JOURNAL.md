@@ -17,6 +17,46 @@ Template:
 
 ---
 
+## R127 · 2026-12-21 04:30 · WORK · B8 held-out round on D1 (model 2, step 1: Wiegand paper count)
+**Hypothesis:** If I list every way a D1 program can let a pin's level change what it does, then the paper count
+settles whether Wiegand (a 0 is a pulse on DATA0, a 1 on DATA1, frame end by silence) is chip-handled,
+host-assisted, or out of reach on the frozen ISA, before any code (L18), because the only pin-to-control paths
+are JMP PIN and WAIT.
+**Did:** INBOX empty (rechecked); CI through curl: R125's `test` and `docs` green, gds for R125/R126 in progress,
+none red. Paper only, from D1's README and `project.v` (no code, no RTL or bench change).
+- *Paths from a pin into control flow:* JMP cond 5 tests one pin, the JMPCFG register (fixed while running); WAIT
+  blocks on any pin index, with no timeout; cond 6-7 never jump. IN moves pins into the ISR, which only goes to the
+  RX FIFO: nothing reaches X, Y or the PC from a second pin. D1 has one engine (no second engine to watch DATA1).
+- *What a chip-handled panel needs:* poll both lines without blocking until either pulses (a 20-100 us pulse every
+  200 us-20 ms), record which, and end the frame after a silence. Useful fact: during any pulse DATA0's level *is*
+  the bit (DATA0 low: 0; DATA1 low leaves DATA0 high: 1), so `in pins, 1` with in_base = DATA0 stores the bit once a
+  pulse is detected. Detection is the gap: JMP PIN on DATA0 sees only 0s; testing DATA1 means `wait`, which hangs on
+  a frame of 0s. Nothing else branches on DATA1. Mapping DATA1 to the JMP pin only moves the blind spot.
+- *Result on paper:* **not chip-handled on the frozen ISA.** Overflow (park rule): one JMP condition on a second pin,
+  e.g. cond 6 = "pin JMPCFG + 1 is 1" (a second 8:1 input mux and a decode term, roughly tens of cells; cond 6 and
+  JMP operand bit 9 are free, so no existing program changes). With it, about 14-18 words: an idle poll of 3 words
+  (`jmp pin` DATA0, `jmp pin+1` DATA1, back), `in pins, 1` on a pulse, `wait 1` on both lines, a timeout on X (and Y
+  for 25 ms) restarted at each pulse, and at the timeout a push of the ISR plus the bit count. That is an RTL change,
+  which needs a new freeze (rule 6): Yousef's call (STATUS question).
+- *Host-assisted:* possible, about 5 words: `in pins, 2` every 10 us or so (2 samples per shortest pulse), 16 samples
+  per RX word, pushed; the host finds pulses, bits and frame ends (162 words per 26 ms frame, far below the host
+  port's rate, L26). But such a free-running sampler is the most generic engine there is: it would "pass" any slow
+  protocol, so counting it as a held-out pass would empty the score of meaning. I do not count it unless Yousef
+  says so (STATUS question); R054's host-assisted passes (SWD and JTAG bit engines, SENT) all do protocol timing on
+  the chip.
+**Measured:** nothing on a simulator (paper step). `src/` 3/3 (unchanged).
+**Result:** partial: Wiegand is out of reach chip-handled on D1's frozen ISA; written up with its overflow and
+counted as *tried* under B8's park rule, not as a pass. Held-out D1 stays 12.
+**Lesson:** candidate C35: a design with one pin-branch source cannot watch two lines without blocking; a protocol
+that signals on *which* wire moved (Wiegand; also quadrature encoders, two-wire handshakes) needs a branch on a
+second pin or a path from pins into a register.
+**Inbox:** none open.
+**Next:** R128: measure the overflow on the reference model (a test-only engine with cond 6, no RTL change) to give
+Yousef an exact word count and a passing Wiegand frame; or, if that is judged not worth a step, the spare listings
+(Manchester, SWD, JTAG as `.pio` files).
+
+---
+
 ## R126 · 2026-12-21 04:16 · REVIEW · B8 judged after SENT; SENT sensor align; Wiegand model
 **Hypothesis:** If this review fixes the SENT sensor's first-edge timing as an opt-in addition, admits that B8's
 work steps stalled after SENT, and writes a second model chosen for a primitive no held-out tests (two lines,

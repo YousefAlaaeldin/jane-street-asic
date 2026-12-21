@@ -933,6 +933,11 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   decide on paper whether a program can tell DATA0 from DATA1 on the chip (chip-handled), only by sampling both lines
   for the host (host-assisted), or not at all; R128 the program on D1 (or the overflow written up, per the park rule);
   R129 spare (timing limits, from reset L25). R132 review.
+- **Progress:** model 2, step 1 (R127, paper): Wiegand is **not chip-handled on the frozen ISA**: JMP tests one pin
+  (JMPCFG), WAIT blocks with no timeout, and no path leads from a second pin to X, Y or the PC, so a program cannot
+  notice a DATA1 pulse without hanging on a frame of 0s. Overflow: a JMP condition on a second pin (cond 6, free) and
+  about 14-18 words. A host-assisted pass exists only as a free-running sampler (about 5 words), which is not counted
+  (it would pass any slow protocol; Yousef asked in STATUS). Counted as *tried*. Held-out D1 stays 12.
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

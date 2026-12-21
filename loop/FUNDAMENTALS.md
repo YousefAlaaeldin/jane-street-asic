@@ -203,7 +203,9 @@ D1: the chip is a timestamper, the host decodes **[evidence: R121]**. A code wit
 short, another long, as in DCC or Manchester) is different: a timed poll decides it on the chip, which is the
 Manchester receiver's primitive (R037) **[belief, from R037's structure]**. Untested so far: telling *which of two
 lines* moved. D1 branches on one pin (JMP PIN) and blocks on one pin (WAIT); a protocol that puts 0s and 1s on two
-separate wires (Wiegand) tests whether that is enough **[belief: the R126 model, tried from R127]**.
+separate wires (Wiegand) tests whether that is enough. It is not, on paper: with one non-blocking pin test, a
+DATA1 pulse can only be waited for, which hangs on a frame of 0s; a second-pin JMP condition would fix it
+**[evidence: R127, paper]**.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
 **Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below
