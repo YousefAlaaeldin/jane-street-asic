@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R131 · 2026-12-21 05:11 · WORK · B8 / C0 upkeep (promotion rehearsal after this session's changes)
+**Hypothesis:** If `tools/promote.sh` is rerun now, the promoted tree still builds and passes (GL subset, the text and
+formal tests, D0), because this session added only `.pio` files (which `promote.sh` copies with `programs/`),
+test-only code in `test.py`, and a bench model the promoted tests import from the shared `bench/` (depth 1).
+**Did:** INBOX empty (rechecked). `bash tools/promote.sh` in WSL (default: GL subset). No file changed except these
+notes.
+**Measured:** GL subset in the promoted `test/` 14/14; program text and formal tests 4/4 (so `test_program_files` over
+all 19 promoted `.pio` files); D0 in `explore/d0` 3/3; promoted `src/` 12524 cells, 2207 flip-flops (same as R118);
+`promote_ok=1`; about 30 s.
+**Result:** worked: promotion is still rehearsed end to end after R123-R130.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R132 review: B8 has tried its two models (SENT passed host-assisted, Wiegand tried with the overflow
+measured); judge C34 and C35; plan the last Explore days before Converge (2027-01-01).
+
+---
+
 ## R130 · 2026-12-21 05:10 · WORK · B8 held-out round on D1 (spare: SWD and JTAG as text; every held-out listed)
 **Hypothesis:** If the SWD and JTAG hosts (drafted in R129 outside the repo) are added as `.pio` files with their
 numeric variants as `.define`s, each equals its builder at every half-period the tests use, so every held-out

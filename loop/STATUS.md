@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R130 on 2026-12-21. The loop rewrites this page every run.*
+*Updated by run R131 on 2026-12-21. The loop rewrites this page every run.*
 
 | | |
 |---|---|
@@ -13,16 +13,16 @@
 | CI on `main` | green on every `test` and `docs` run this session; gds: every finished run through R087 passed (278 cells, slack 11.379 ns, precheck 10/10, GL 3/3; `src/` unchanged since R056); every gds run through R098's follow-up green; R120-R122 `test`, `docs`, `gds` green (92d1b4e); R103's `test` and `docs` green (read with curl; `gh` logged out); gds_explore of D1 at `c09d6df` green with GL 14/14 (R099) |
 
 ## Last runs
+- R131 (work): promotion rehearsed again: `promote.sh` GL subset 14/14, text+formal 4/4 (all 19 `.pio` files), D0 3/3, 12524 cells, `promote_ok=1`.
 - R130 (work, B8 spare): `programs/swd_host.pio` (29), `jtag_host.pio` (26) = their builders (8 cases): every held-out program has a checked listing; full explore/pio 111/111.
 - R129 (work, B8 spare): `programs/manchester_rx.pio` (14), `manchester_tx.pio` (29), `manchester_tx_encoded.pio` (8) = their builders (7 cases); full explore/pio run at R128: 110/111, the one failure my own (a `.pio` file written mid-run), passing after.
 - R128 (work, B8): the Wiegand overflow on the model only (`Pin2Engine` adds cond 6 = pin JMPCFG+1): an 18-word panel reads H10301 exactly at nominal and SIA-limit timing; on the frozen ISA it reads garbage. No RTL change.
 - R127 (work, B8, paper): Wiegand on D1 is out of reach chip-handled: JMP tests one pin, WAIT blocks, nothing moves a second pin into X/Y/PC. Overflow: JMP cond 6 on pin JMPCFG+1, about 14-18 words. A 5-word sampler would work host-assisted but is not counted (asked below). Held-out stays 12.
 - R126 (review): B8 judged (SENT passed; R123-R125 no score gain: stalled, because rule 5 keeps models in reviews); `SentSensor.send(align=True)` (opt-in, C34) with a self-test, D1 harness uses it; Wiegand model (4 self-tests, 5 mutations, sourced); self-tests 73/73.
-- R125 (work, B8 spare): `programs/onewire.pio` (21), `nec_tx.pio` (22), `ps2_host.pio` (26), `dmx_tx.pio` (17) = their builders (8 cases); one planted fault per file caught.
 
 ## Next up
-1. **R131:** rehearse the promotion again (`tools/promote.sh`: 19 program files, the new bench model).
-   **R132 review:** B8 (two models tried: SENT passed host-assisted, Wiegand tried), C34/C35, the last Explore days.
+1. **R132 review:** B8 (two models tried: SENT passed host-assisted, Wiegand tried with its overflow measured),
+   C34/C35, the last Explore days before Converge.
 2. Converge starts 2027-01-01: promote D1 to `src/`.
 
 ## Needs you
