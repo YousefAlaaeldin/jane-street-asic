@@ -24,7 +24,8 @@ claim to the exact program in one step (clarity), with no score change.
 TX, DMX512, JTAG, SWD, WS2812, Manchester TX, TX host-encoded and RX, PS/2, NEC, 1-Wire); the HDLC and CAN receiver
 rows already named theirs. The file for each row is the one `test_program_files` already checks against that row's
 builder; a script refused any row that already named a file or any file that does not exist. Docs only.
-**Measured:** 17 of 17 held-out rows (and the full CAN receiver) point at a listing. `src/` 3/3 (R144, unchanged
+**Measured:** all 15 held-out rows, the host-encoded Manchester variant and the full CAN receiver point at a
+listing (corrected the same session: first written as "17 of 17"). `src/` 3/3 (R144, unchanged
 since); no code change.
 **Result:** worked.
 **Lesson:** none.
