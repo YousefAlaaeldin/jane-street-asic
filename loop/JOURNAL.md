@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R148 · 2026-12-21 15:04 · WORK · B9 list (b): promotion rehearsal with the whole suite
+**Hypothesis:** If `tools/promote.sh --full` builds the tree D1's promotion produces and runs D1's whole suite there
+(not only the GL subset of R131), it passes 124/124 with D0's 3 tests in `explore/d0`, so promotion on 2027-01-01
+is a copy, not a debugging session.
+**Did:** INBOX empty. `bash tools/promote.sh /tmp/jsasic-promoted --full` in WSL (the tree outside the repo); no
+repo change but this journal, STATUS, DIRECTIONS and SCORE.
+**Measured:** promoted test/ 124/124 (20 min, including R142's HDLC idle and 256-octet tests and the `hdlc_rx.pio`
+listing read through `../programs`); explore/d0 3/3; promoted src/ 12524 cells, 2207 flip-flops; `promote_ok=1`.
+**Result:** worked: the promoted tree passes the whole suite, not just the GL subset.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R149 (model 5, step 2): the activation and ATR receive part on D1, model first (L21): side-set CLK at
+CLKDIV 8, RST via SET pins, start-bit poll, the two parity copies, against `SmartCard` with `clk_hz` set (no
+violations), then the RTL. R150 review (it may take model 5's next steps as they stand).
+
+---
+
 ## R147 · 2026-12-21 15:01 · WORK · B9 list (c): every held-out row in D1's README names its listing
 **Hypothesis:** If each held-out row of D1's README "Programs" table names its `.pio` file, a reader goes from a
 claim to the exact program in one step (clarity), with no score change.

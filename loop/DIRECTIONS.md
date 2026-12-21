@@ -1045,6 +1045,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   program (activation, ATR), R148 commands and both error directions, R149 margins and the listing; R150 review.
 - **Progress:** list (c) (R147): every held-out row in D1's README names its listing. Model 5's program moves to
   R148 (activation, ATR) and R149 (commands, both error directions); R150 review; margins and the listing after it.
+- **Progress:** list (b) (R148): `promote.sh --full`: 124/124 in the promoted tree, D0 3/3, `promote_ok=1`. B9's
+  spare list (a)-(d) is done. Model 5: R149 the program (activation, ATR); R150 review; then commands, margins, listing.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
