@@ -17,6 +17,42 @@ Template:
 
 ---
 
+## R151 · 2026-12-21 20:32 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 2: activation and ATR on D1
+**Hypothesis:** If CLK is a side-set bit that every instruction flips (CLKDIV 8, no delays, no WAIT) and parity is
+held in the program counter, the reader activates the bench card and reads its ATR chip-handled in about 50 words,
+with zero card violations and the RTL equal to the model word for word, because every other timing is counted in
+those same instructions (744 a bit).
+**Did:** INBOX empty. CI on d847e68 green (gds, test, docs; read with curl: `gh` is still logged out). In
+`explore/pio/test/test.py` (no RTL, bench or program-file change): the reader as program text `ISO_READER_TEXT`
+(49 words; moves to `programs/` in the listing step), pins I/O 0 (open drain), CLK 1 (side-set), RST 2 (SET). Host
+words `[1:0]` command, `[17:2]` n: IDLE (n + 1 card clocks), ACT (RST low, then IDLE, then RST high), RECV (one
+character, or the timeout word 0xFFFF0000 after n + 1 idle card clocks), 3 reserved for SEND. Receive: a 2-word
+poll (`jmp pin` / `jmp x--`, one poll per card clock, the timeout free in X), then 10 samples (start, 8 data,
+parity) in two copies of a 12-word bit block (E: even 1s so far, O: odd); a 1 jumps across. One etu = 3 + 4 x 185
++ 1 = 744 instructions; the start-to-middle wait reuses E's loop (8 + 4 x 91 = 372). Ending in O at 10.5 etu pulls
+I/O low, sets X 0 and runs 1 etu through E's loop, whose exit releases and pushes. The host drops a word whose
+parity is wrong; the card repeats. Helpers: `iso_alternation_errors` (static: every reachable instruction has delay
+0 and the opposite side of each successor), `iso_model_run` (the reference engine stepped on the design clock
+against the cocotb card), `iso_rtl_run` (host over SPI: a TX word only when the status shows room). Tests:
+`test_iso7816_reader_model`, `test_iso7816_reader_heldout`.
+**Measured:** both new tests pass first time except one harness slip (the YB 153 mutant's malformed word raised in
+the decoder; now counted as a failure). Model: ATR 3B 02 14 50 at ATR delay 1000, no violations (CLK 3.75 MHz,
+50 % duty, RST low >= 400); T0 sent once with bad parity: signalled, `card.repeats` 1, ATR right; bit time 1/6
+short (YB 153): ATR not read. RTL: words = model in both cases, no violations, `uio_oe` only {0, 6, 7} (0 from
+reset). Times: model 99 s, RTL test 72 s. `test_program_files`, `test_asm_text` pass; `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty. 49 of 64 words used: 15 left for SEND (the paper count said about 14).
+**Result:** worked for this step: activation and the ATR, both parity outcomes, chip-handled, no RTL change. Not
+yet a held-out pass: the reader must also send (headers, data) and take the card's error signal (R152).
+**Lesson:** candidate C40: a clock that must never pause can be checked statically: a 2-colouring of the program's
+control-flow graph (every edge flips the side bit, no delays, no WAIT) proves it for every path, which no
+simulation run does; here it caught nothing because each block was written to it, but it costs one function.
+**Inbox:** none open.
+**Next:** R152 (model 5, step 3): SEND in the 15 free words (out pindirs per etu from the host word, release at 10
+etu, `jmp pin` at 11 etu, push an ACK/NACK word); a READ and an UPDATE command and both error directions, model
+first; then the held-out count if it passes.
+
+---
+
 ## R150 · 2026-12-21 17:28 · REVIEW · B9: model 5 continues; the program step made to fit one session
 **Hypothesis:** If this review keeps model 5 (only its paper count is done) and shrinks the program step's
 verification to the new tests plus the program-file check, the program finally runs in one session's first hour

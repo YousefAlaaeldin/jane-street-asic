@@ -149,3 +149,4 @@ R142,2026-12-21,c09d6df,B9,explore/pio,124,124,5,14,,,,,,,,HDLC RX: idle mark (7
 R144,2026-12-21,50f1448,B9,bench,87,87,,,,,,,,,,"review: B9 model 4 (HDLC) closed; model 5 iso7816.py (ISO 7816-3 T=0 card, design as reader: concurrency) with 5 self-tests and 6 mutation checks; ETSI TS 102 221 + vendor notes"
 R146,2026-12-21,e9e217e,B9,explore/pru,64,64,,,,,,,,,,B9 list (d): parked D2 still green (10 min); no change
 R148,2026-12-21,17d8d35,B9,promoted,124,124,,,12524,2207,,,,,,"B9 list (b): promote.sh --full: D1's whole suite in the promoted tree 124/124, D0 in explore/d0 3/3, promote_ok=1 (20 min)"
+R151,2026-12-21,d847e68,B9,explore/pio,2,2,,14,,,,,,,,"B9 model 5 step 2: ISO 7816 reader activation + ATR on D1, 49 words, chip-handled, no card violations, RTL = model; bad-parity T0 signalled and repeated; only the 2 new tests run (+ program files, asm text, src 3/3)"

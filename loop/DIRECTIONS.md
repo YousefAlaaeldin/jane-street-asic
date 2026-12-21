@@ -1060,6 +1060,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   range, `atr_delay` at 400 and 40000, from reset, L25) and the full suite; R154 the `.pio` listing; R155 a spare
   step (if model 5 is passed: B9's list is empty, so the README and datasheet rows for model 5); R156 review. Exit
   as B8: not passed in 2 program steps (R151-R152) means written up as tried, with its overflow on paper.
+- **Progress:** model 5, step 2 (R151): activation and ATR on D1, chip-handled, 49 words (no RTL change): CLK by
+  side-set on every instruction (statically checked), host script words IDLE / ACT / RECV, parity in the PC with
+  the error signal; model and RTL read the ATR with no card violations, a bad-parity T0 is signalled and repeated,
+  RTL = model word for word. 15 words left for SEND (R152).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

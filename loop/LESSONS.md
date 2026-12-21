@@ -286,6 +286,11 @@ Confidence: medium.*
   WAIT, PULL on empty and PUSH on full each hold the side-set pins, so they stop the moving pin (the smart card's
   CLK); edges must be found by polling and host handshakes pipelined (the host keeps the FIFO ahead), and the host
   port then bounds latency, not only throughput. *Evidence: R145 (paper, one protocol). Confidence: low.*
+- **C40 (R151). A pin that must never pause can be proven by a static check, not only simulated.** Two-colour the
+  program's control-flow graph: every edge (fall-through and jump target) must flip the side-set bit, with no
+  delays and no WAIT. One small function covers every path, where a simulation covers only the paths a test takes.
+  R151 also ran C39 for real: the ISO reader holds CLK by side-set with the host keeping the FIFO ahead, no
+  violations on the RTL. *Evidence: R151 (one program). Confidence: low.*
 - (R150: C39 (R145) written here from R145's journal and kept a candidate: paper only, one protocol. L23 gained
   R149's case (unconfirmed without the log). No other new candidates in R145-R149 (R146-R148 were B9's spare list,
   R149 a CI rebuild). None promoted; C25-C37 unchanged.
