@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R126 (2026-12-21).*
+*Last reviewed: R132 (2026-12-21).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -205,7 +205,9 @@ Manchester receiver's primitive (R037) **[belief, from R037's structure]**. Unte
 lines* moved. D1 branches on one pin (JMP PIN) and blocks on one pin (WAIT); a protocol that puts 0s and 1s on two
 separate wires (Wiegand) tests whether that is enough. It is not, on paper: with one non-blocking pin test, a
 DATA1 pulse can only be waited for, which hangs on a frame of 0s; a second-pin JMP condition would fix it
-**[evidence: R127, paper]**.
+**[evidence: R127, paper]**. Measured on the reference model with that condition added (R128, test only): 18 words. Next
+untested primitive (R132): a frame that ends on *silence* on one line, with a limit on the gap inside it (Modbus
+RTU); D1 should time silence with a JMP PIN poll and a counter **[belief: tried from R133]**.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
 **Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below

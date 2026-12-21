@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R132 · 2026-12-21 05:12 · REVIEW · B8 closed; B9 written; Modbus RTU model
+**Hypothesis:** If this review closes B8 on its evidence, corrects the premise that only two reviews fall before
+Converge, defines B9's steps so work runs cannot stall again, and writes a third model for an untested primitive
+(silence-ended frames on one line), then the remaining Explore steps can keep raising the top score item.
+**Why a review now:** R132 is a multiple of 6; B8's "done when" (two models tried) was met at R128.
+**Did:** INBOX empty (rechecked); CI through curl: every finished run green, gds runs queued. Read R126-R131. Advisor
+consulted: close B8, recount the reviews from the journal, define B9's in-between steps, pick model 3 by a primitive
+that does not reduce to a known failure (two lines, division, XOR), cut STATUS to one screen. Recount: 11-16 steps a
+day lately (3-44 overall), so the "two models before Converge" premise (R120) was wrong; corrected in B8's outcome
+and the STATUS question. DIRECTIONS: B8 done with its outcome; **B9** written before the model (steps per model,
+then a fixed list (a)-(d) for steps with no model work). Model: a research subagent read the Modbus serial-line
+spec V1.02 and the application spec; new `bench/protocols/modbus.py` (`ModbusMaster`, `ModbusReceiver`, `crc16`,
+`rtu_frame`, `char_bits`), 4 self-tests, CHANGELOG entry with sections and URLs, bench README row. My first rejects
+test expected frames 3.4 characters apart to merge into a "crc" frame; the model said "incomplete", which is the
+spec's behaviour (the inside gap is over t1.5): the test was wrong and was fixed. The spec has no worked CRC frame:
+the check uses Simply Modbus's request (76 87). FUNDAMENTALS (last reviewed R132), LESSONS (C34, C35 stay
+candidates), STATUS rewritten to one screen.
+**Measured:** bench self-tests 73/73 -> 77/77 (4 Modbus tests, 2 s). Mutations (restored after): CRC init 0, parity
+sense swapped, no t1.5 check, t3.5 at 2.5 characters, data MSB first: each fails a test. `src/` 3/3; explore/pio
+111/111 (R130); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done. B8 closed; B9 starts with model 3 in place.
+**Lesson:** none promoted.
+**Inbox:** none open.
+**Next:** R133 (B9): Modbus RTU on D1, paper count: an 11-bit UART receive loop plus a silence timer on JMP PIN that
+pushes an end-of-frame word; decide on paper how the t1.5 rule is reported (a flag in the end word, or the host
+from per-character timestamps).
+
+---
+
 ## R131 · 2026-12-21 05:11 · WORK · B8 / C0 upkeep (promotion rehearsal after this session's changes)
 **Hypothesis:** If `tools/promote.sh` is rerun now, the promoted tree still builds and passes (GL subset, the text and
 formal tests, D0), because this session added only `.pio` files (which `promote.sh` copies with `programs/`),

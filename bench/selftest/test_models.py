@@ -23,6 +23,7 @@ from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
 from bench.protocols.i2s import I2sReceiver, I2sSender
+from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb_char_bits, crc16 as mb_crc16, rtu_frame
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
@@ -2299,4 +2300,122 @@ async def test_wiegand_rejects_bad_readers(dut):
         await rdr.send(bits)
         err = await wiegand_done(pnl, task, dut)
         assert err and reason in err, f"{kw}: expected '{reason}', got {err}"
+
+
+# ---- Modbus RTU (R132) ----
+
+MB_FRAMES = [rtu_frame(1, 3, bytes([0x00, 0x00, 0x00, 0x0A])), rtu_frame(0x11, 0x06, bytes([0x00, 0x01, 0x00, 0x03])),
+             rtu_frame(0, 0x10, bytes(range(20))), rtu_frame(247, 0x01, bytes([0xFF, 0x00, 0x80, 0x7F, 0x55, 0xAA]))]
+
+
+def mb_crc_msb_first(data):
+    """CRC-16/MODBUS computed the other way round, independently of the model: each byte bit-reversed, the polynomial
+    0x8005 MSB first from 0xFFFF, and the result bit-reversed."""
+    rev8 = lambda b: int(format(b, "08b")[::-1], 2)
+    crc = 0xFFFF
+    for b in data:
+        crc ^= rev8(b) << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x8005) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return int(format(crc, "016b")[::-1], 2)
+
+
+async def modbus_setup(dut, cpb=12, parity="even", **rcv_kw):
+    await start(dut)
+    rcv = ModbusReceiver(dut.clk, out_bit(dut, "sense", 3), cpb, parity=parity, **rcv_kw)
+    mst = ModbusMaster(dut.clk, in_bit(dut, "drive", 3), cpb, parity=parity)
+    await ClockCycles(dut.clk, 4)
+    task = cocotb.start_soon(rcv.run())
+    return rcv, mst, task
+
+
+async def modbus_done(rcv, task, dut):
+    await ClockCycles(dut.clk, 20)
+    rcv.stop()
+    await task
+
+
+@cocotb.test()
+async def test_modbus_crc(dut):
+    """The model's CRC-16 equals an independent MSB-first computation on 2000 random messages, and the worked
+    example from Simply Modbus (the spec has none): the request 11 03 00 6B 00 03 carries the CRC bytes 76 87 (low
+    byte first); and 01 03 00 00 00 0A gives C5 CD."""
+    assert rtu_frame(0x11, 3, bytes([0x00, 0x6B, 0x00, 0x03]))[-2:] == bytes([0x76, 0x87])
+    assert rtu_frame(1, 3, bytes([0, 0, 0, 0x0A]))[-2:] == bytes([0xC5, 0xCD])
+    rng = random.Random(132)
+    for _ in range(2000):
+        m = bytes(rng.randrange(256) for _ in range(rng.randrange(1, 40)))
+        assert mb_crc16(m) == mb_crc_msb_first(m), m
+    for f in MB_FRAMES:
+        assert mb_crc16(f) == 0, f    # a frame with its CRC appended leaves remainder 0
+
+
+@cocotb.test()
+async def test_modbus_loopback(dut):
+    """Four frames (2 to 24 bytes) decode as "ok" with even, odd and no parity, at a fractional bit time (12.6 clocks),
+    and with a 1.4-character gap between every two characters (inside the 1.5 limit)."""
+    for cpb, parity, char_gap in ((12, "even", 0), (12, "odd", 0), (12, "none", 0), (12.6, "even", 0),
+                                  (12, "even", 1.4 * 11 * 12)):
+        rcv, mst, task = await modbus_setup(dut, cpb=cpb, parity=parity)
+        await mst.send(MB_FRAMES, frame_gap=4 * 11 * cpb, char_gap=char_gap)
+        await modbus_done(rcv, task, dut)
+        assert rcv.frames == [("ok", f) for f in MB_FRAMES], (cpb, parity, char_gap, rcv.frames)
+
+
+@cocotb.test()
+async def test_modbus_wire_timing(dut):
+    """Hand-checked wire at 4 clocks per bit, recorded every clock independently of both models: the byte 0x01 with
+    even parity is low 4 (start), high 4 (bit 0), low 28 (bits 1-7), high from the parity bit on (parity 1: one 1
+    among the data bits; then the stop bit and idle); 0x03 with no parity ends low 24 then high (two stop bits)."""
+    assert mb_char_bits(0x01, "even") == [0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1]
+    assert mb_char_bits(0x03, "none") == [0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1]
+    assert mb_char_bits(0x03, "odd")[9] == 1 and mb_char_bits(0x03, "even")[9] == 0
+    for byte, parity, runs_exp in ((0x01, "even", [(0, 4), (1, 4), (0, 28)]), (0x03, "none", [(0, 4), (1, 8), (0, 24)])):
+        await start(dut)
+        mst = ModbusMaster(dut.clk, in_bit(dut, "drive", 3), 4, parity=parity)
+        line = out_bit(dut, "sense", 3)
+        levels, stop = [], [False]
+
+        async def rec():
+            while not stop[0]:
+                await FallingEdge(dut.clk)
+                levels.append(line())
+
+        await ClockCycles(dut.clk, 2)
+        r = cocotb.start_soon(rec())
+        await mst.send([bytes([byte])], frame_gap=40)
+        stop[0] = True
+        await r
+        runs = []
+        for v in levels[levels.index(0):]:
+            if runs and runs[-1][0] == v:
+                runs[-1] = (v, runs[-1][1] + 1)
+            else:
+                runs.append((v, 1))
+        assert runs[:3] == runs_exp and runs[3][0] == 1 and len(runs) == 4, (byte, parity, runs)
+
+
+@cocotb.test()
+async def test_modbus_rejects_bad_frames(dut):
+    """Each bad frame is reported with the right status and the good frames around it stay "ok" (L7): a 2-character
+    gap inside a frame -> "incomplete" (1.4 passes, in the loopback test); a flipped parity bit -> "parity"; a wrong
+    CRC byte -> "crc"; and the 3.5-character rule bites: two frames 3.4 character times apart merge into one frame,
+    reported "incomplete" (its inside gap is over 1.5), 3.6 apart they are two good frames."""
+    cpb, ch = 12, 11 * 12
+    cases = [(dict(gaps={1: {3: 2.0 * ch}}), 4 * ch, [("ok", 0), ("incomplete", 1), ("ok", 2)]),
+             (dict(bad_parity={1: {2}}), 4 * ch, [("ok", 0), ("parity", 1), ("ok", 2)]),
+             (dict(bad_crc=(1,)), 4 * ch, [("ok", 0), ("crc", 1), ("ok", 2)])]
+    for kw, gap, expect in cases:
+        rcv, mst, task = await modbus_setup(dut, cpb=cpb)
+        await mst.send(MB_FRAMES[:3], frame_gap=gap, **kw)
+        await modbus_done(rcv, task, dut)
+        assert [st for st, _ in rcv.frames] == [st for st, _ in expect], (kw, rcv.frames)
+        for (st, f), (_, i) in zip(rcv.frames, expect):
+            if st == "ok":
+                assert f == MB_FRAMES[i]
+    for gap_chars, n_frames, status in ((3.4, 1, "incomplete"), (3.6, 2, "ok")):
+        rcv, mst, task = await modbus_setup(dut, cpb=cpb)
+        await mst.send(MB_FRAMES[:2], frame_gap=gap_chars * ch)
+        await modbus_done(rcv, task, dut)
+        assert len(rcv.frames) == n_frames and rcv.frames[0][0] == status, (gap_chars, rcv.frames)
 

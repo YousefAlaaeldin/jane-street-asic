@@ -261,4 +261,32 @@
   `test_wiegand_rejects_bad_readers` (15 and 110 us pulses, 150 us apart, both low, 25 bits, a parity error, each
   by name). Mutation checks (not committed): odd parity made even, no both-low check, no minimum pulse width, no
   minimum interval, the reader's lines swapped: each fails a test. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-21 (R132 review): the fourteenth held-out model, `modbus.py`: Modbus RTU with the design as the
+  **receiver** (B9's first model; the first held-out whose frames end on silence on one line, with a maximum gap
+  inside a frame). `ModbusMaster` drives an idle-high line with 11-bit characters (start, 8 data bits LSB first,
+  even/odd parity or a second stop bit, stop), every level on a falling clock edge (C34); options: fractional `cpb`,
+  `char_gap`, per-frame `gaps` before a character, `bad_parity`, `bad_crc`. `ModbusReceiver` (partner and reference)
+  decodes at bit middles, ends a frame after t3.5 of silence (counted from the end of the stop bit) and reports each
+  frame as "ok", "parity", "crc", "incomplete" (a gap over t1.5 inside it) or "framing"; t1.5 and t3.5 default to
+  1.5 and 3.5 character times and can be set (above 19200 baud the spec recommends 750 us and 1750 us). It raises
+  nothing: a real receiver discards bad frames, and tests compare. `crc16` (0xA001 reflected, init 0xFFFF, low byte
+  sent first), `rtu_frame`, `char_bits`. Sources (fetched 2026-12-21): MODBUS over Serial Line V1.02
+  (https://www.modbus.org/file/secure/modbusoverserial.pdf; mirror
+  https://cars.uchicago.edu/software/epics/Modbus_over_serial_line_V1_02.pdf): sec. 2.5.1 (11-bit character, even
+  parity default, no parity needs 2 stop bits, frame layout, 256 bytes max), 2.5.1.1 (t3.5 between frames; "more
+  than 1.5 character times ... declared incomplete and should be discarded"; 750 us / 1.750 ms above 19200), 2.5.1.2
+  and 6.2.2 (CRC algorithm, low byte first), 3.2 (19200 required default, 9600 required; receivers must accept 2 %
+  baud error), 2.2 (addresses); MODBUS Application Protocol V1.1b3
+  (https://www.modbus.org/file/secure/modbusprotocolspecification.pdf) sec. 4.1 (256-byte ADU). The spec has no
+  worked CRC frame; the example used is Simply Modbus (https://www.simplymodbus.ca/FC03.htm): request 11 03 00 6B
+  00 03 with CRC bytes 76 87. Self-tests (4): `test_modbus_crc` (that example; 2000 random messages against an
+  independent MSB-first computation; a frame with its CRC leaves 0), `test_modbus_loopback` (4 frames of 2-24 bytes
+  with even, odd and no parity, at 12.6 clocks per bit, with 1.4-character gaps inside), `test_modbus_wire_timing`
+  (hand-checked runs of 0x01 even parity and 0x03 no parity at 4 clocks per bit), `test_modbus_rejects_bad_frames`
+  (a 2-character gap -> incomplete, a parity flip -> parity, a bad CRC -> crc, frames 3.4 characters apart merge and
+  are incomplete, 3.6 apart are two good frames). My first version of the last case expected the merged frame to be
+  reported "crc"; the model reports "incomplete", which is what the spec's state machine does (the inside gap is
+  over t1.5), so the test was corrected before it was committed. Mutation checks (not committed): CRC init 0, parity
+  sense swapped, no t1.5 check, t3.5 at 2.5 characters, data MSB first: each fails a test. Review-run addition
+  (GUARDRAILS rule 5).
 

@@ -268,6 +268,8 @@ Confidence: medium.*
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
   yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and
   leave this list. C25, C26 and C29 stay candidates, one case each.
+  R132: C35 (R127) kept a candidate (one case, paper plus a model measurement in R128); C34 still one case. None
+  promoted. C25, C26 and C29 unchanged.
   R126: C34 (R121) added and kept a candidate: one case, now measured and fixed opt-in in the bench. None new from
   R122-R125 (R123-R125 wrote program listings). C25, C26 and C29 stay candidates, one case each.
   R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.

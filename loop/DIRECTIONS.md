@@ -901,7 +901,17 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   tool notes. Not done: an equivalence check of the gate-level netlist, a proof of the host port's frame decoding.
 
 ## B8 held-out round on D1 (one model per review, until Converge)
-- **Status:** active from the R120 review. *R120: the SENT model is written (`bench/protocols/sent.py`, 4
+- **Status:** **done (R132 review): "done when" met (two models tried).** Outcome: SENT (R120 model) passed on D1
+  host-assisted (R121-R122: a 12-word edge timestamper; the host divides by the tick and checks the CRC); Wiegand
+  (R126 model) tried and out of reach on the frozen ISA (R127, paper: one pin-branch source), its overflow measured on
+  the reference model only (R128: one JMP condition on a second pin, 18 words). Held-out D1 12 (11 chip-handled + 1
+  host-assisted), unchanged by Wiegand. Plainly: R123-R125 and R129-R131 raised no score, twice for the same cause:
+  once a model is passed or tried, a work step has nothing left that can add a held-out (rule 5). They were spent on
+  listings (every held-out program is now a checked `.pio` file) and a promotion rehearsal. The premise "only the
+  R120 and R126 reviews fall before Converge" was wrong: the journal shows 11-16 steps a day lately (3-44 overall),
+  so about ten Explore days leave room for many reviews; corrected in STATUS. Nothing promoted to LESSONS: C34 and
+  C35 have one case each. Successor: B9.
+- **Was:** active from the R120 review. *R120: the SENT model is written (`bench/protocols/sent.py`, 4
   self-tests, 5 mutation checks, sources in `bench/CHANGELOG.md`). Next: R121 paper count and the program on D1.*
 - **Progress:** step 1 (R121): SENT on D1, paper count 12 words, came out at 12: an edge timestamper (X down one
   per 3 clocks through both parts of every pulse; push at each falling edge). **Host-assisted** (R054): the chip
@@ -967,6 +977,34 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Budget:** 3 work steps per model (R121-R123 for the first).
 - **Exit / park rule:** a model D1 cannot pass in 2 work steps is written up with its overflow on paper (what would
   make it fit), and counts as tried; no RTL change in this direction (rule 6).
+
+## B9 held-out round on D1, third and later models (one model per review, until 2026-12-31)
+- **Status:** active from the R132 review. *R132: model 3 written (`bench/protocols/modbus.py`, 4 self-tests, 5
+  mutation checks, sources in `bench/CHANGELOG.md`; receivers must accept +-2 % baud, 19200 the required default).*
+- **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
+  every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
+  by defining every step in advance, including what follows once a model is done.
+- **How a model is chosen:** by the primitive it tests, from FUNDAMENTALS' list, skipping any that reduce to a
+  known failure on the frozen ISA (a branch on which of two lines moved, a division, an XOR on the chip): another one
+  of those adds neither information nor score. Numbers from vendor or standard documents, with URLs in
+  `bench/CHANGELOG.md`.
+- **Model 3 (R132): Modbus RTU, the design as receiver.** Primitive: a frame that ends on *silence* on one line (at
+  least 3.5 character times), with a maximum gap *inside* a frame (1.5 character times), over 11-bit characters (8
+  data bits and a parity bit). Wiegand needed this too but never got to it; on one line D1 can time silence (a
+  JMP PIN poll with a counter), so it should be chip-handled, with parity and the CRC-16 on the host (R054 allows
+  both).
+- **Steps per model:** (1) paper count (L18); (2) the program on D1, RTL equal to the model; (3) margins: baud
+  tolerance, the t1.5 and t3.5 boundaries, from reset (L25); (4) the `.pio` listing. When a model is passed or
+  tried before the next review, the remaining steps come from this fixed list, in order: (a) the datasheet draft's
+  limits section (one pin-branch source, no division, no XOR, with the R127-R128 numbers; `test_wiegand_pin2_model` is
+  a model-only measurement and is not counted as a chip test or a held-out); (b) a promotion rehearsal with
+  `promote.sh --full` (the whole suite in the promoted tree); (c) D1's README "Programs" table rows for SENT and the
+  listings; (d) the explore/pru tests still pass (D2 parked but kept green).
+- **Done when:** 2026-12-31 (Explore ends).
+- **Budget:** 4 work steps per model.
+- **Exit / park rule:** as B8: a model D1 cannot pass in 2 work steps is written up with its overflow on paper and
+  counts as tried; no RTL change (rule 6).
+- **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
