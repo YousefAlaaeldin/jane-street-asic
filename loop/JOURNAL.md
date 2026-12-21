@@ -17,6 +17,41 @@ Template:
 
 ---
 
+## R133 · 2026-12-21 05:19 · WORK · B9 model 3 (Modbus RTU), step 1: paper count
+**Hypothesis:** If Modbus RTU reception is laid out on paper as D1's UART receive loop for 11-bit characters plus a
+silence timer on JMP PIN after every character, it fits in about 20-26 words, chip-handled (the chip delimits
+frames and applies t1.5 and t3.5; the host checks parity and the CRC-16, which R054 allows), because silence on
+one line is a JMP PIN poll with a counter, the same primitive as the CAN receiver's idle wait (R106).
+**Did:** INBOX empty (rechecked). Paper only; no code.
+- *Rates:* CLKDIV 125 gives 25 ticks per bit at 19200 baud (60 MHz / 19200 = 3125 clocks = 125 x 25, exact).
+  A character is 275 ticks, t1.5 412.5, t3.5 962.5. Other rates up to 19200 only change CLKDIV (9600: 250). Above
+  19200 the spec fixes t1.5 = 750 us, t3.5 = 1750 us: then the counts change (`.define`s), not the structure.
+- *Character (about 9 words, from `uart_rx.pio`):* `wait 0` for the start edge, a delay to the start bit's middle,
+  `jmp pin` back if it was a glitch, `set x, 9`, a loop sampling 10 bits (8 data, parity, stop) 25 ticks apart with
+  `in pins, 1`, `in null, 22` to right-justify, `push`. RX word: [7:0] data, [8] parity, [9] stop (0 = framing error).
+- *Silence (about 8 words):* from the stop bit's middle, stage 1 polls `jmp pin` / `jmp y--` (2 ticks a poll, Y up
+  to 206 = 412 ticks, less the half stop bit already gone): a start edge here continues the frame (jump into the
+  character code past its `wait`). Stage 2 (3 ticks a poll with a delay, Y up to 183 = 550 ticks): a start edge
+  here means a gap of more than t1.5 inside a frame: push a *late* marker word, then receive the character. Stage 2
+  running out is t3.5: push an *end* word and go back to `wait`. Edge latency 2-3 ticks of 25 (8-12 % of a bit) only
+  moves the sample point, which the start delay absorbs (sampling at the middle leaves +-50 %; the spec's +-2 % baud
+  over 11 bits moves the stop-bit sample by 22 %).
+- *Markers (about 4 words):* a character word never has a bit above 9 set, so the end word is 0xFFFFFFFF (`set x, 0`,
+  `jmp x--` makes X = 0xFFFF; `in x, 16` twice) and the late word 0xFFFF0000 (`in x, 16`, `in null, 16`).
+- *Total:* about 22-24 of 64 words; no Y needed during a character (X counts bits), no division, no XOR, one line.
+  The host: collect character words until the end word; the frame is "incomplete" if a late word came, "framing"
+  or "parity" from the bits, "crc" from CRC-16 over the data bytes.
+- *Risk:* a frame of 256 characters is 256 RX words plus markers; the host must drain the 4-word RX FIFO within a
+  character time (572 us at 19200 baud), far inside the host port's rate (L26).
+**Measured:** nothing on a simulator (paper step). `src/` 3/3 (unchanged).
+**Result:** chip-handled on paper, about 22-24 words.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R134: the program, run on the model first (L21) and then the RTL against `ModbusMaster`, with the frames,
+parities and gaps of the self-tests.
+
+---
+
 ## R132 · 2026-12-21 05:12 · REVIEW · B8 closed; B9 written; Modbus RTU model
 **Hypothesis:** If this review closes B8 on its evidence, corrects the premise that only two reviews fall before
 Converge, defines B9's steps so work runs cannot stall again, and writes a third model for an untested primitive

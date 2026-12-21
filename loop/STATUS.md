@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R132 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R133 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,6 +13,7 @@
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R133 (work, paper): Modbus RTU on D1 is chip-handled on paper in about 22-24 words (UART loop + a two-stage silence timer on JMP PIN, end and late marker words).
 - R132 (review): B8 closed (done when met; R123-R125 and R129-R131 raised no score, same cause twice); the "two models before Converge" premise corrected (11-16 steps a day); B9 written with every step defined; Modbus RTU model (4 self-tests, 5 mutations, sourced); self-tests 77/77.
 - R131 (work): promotion rehearsed again: GL 14/14, text+formal 4/4 (19 `.pio` files), D0 3/3, `promote_ok=1`.
 - R130 (work): `swd_host.pio`, `jtag_host.pio`: every held-out program listed; explore/pio 111/111.
@@ -20,8 +21,8 @@
 - R127 (work, paper): Wiegand not chip-handled on the frozen ISA (one pin-branch source).
 
 ## Next up
-1. **B9 model 3 (R133-R136):** Modbus RTU on D1: paper count (UART RX of 11-bit characters plus a silence timer on
-   JMP PIN), the program (RTL = model), margins (+-2 % baud, the t1.5 / t3.5 edges, from reset), the listing.
+1. **B9 model 3 (R134-R136):** Modbus RTU on D1: the program (model first, then RTL = model), margins (+-2 % baud,
+   the t1.5 / t3.5 edges, from reset), the listing.
 2. **R138 review:** model 4. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
