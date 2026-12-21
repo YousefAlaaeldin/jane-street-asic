@@ -915,6 +915,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   shorter than the nominal tick at 60 MHz; at such ticks the host port would bind first (L26), not run on the RTL.
 - **Progress:** spare (R123): `programs/sent_rx.pio`, the SENT receiver as text, equal to the builder's 12 words
   (`test_program_files`). SENT's three steps are used.
+- **Progress:** spare (R124): `can_tx.pio`, `mdio.pio`, `i2s.pio` as text, equal to their builders with every
+  numeric negative variant as a `.define`. R125: the older held-out programs; then the R126 review.
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

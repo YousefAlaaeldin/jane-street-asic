@@ -114,8 +114,9 @@ builder program, 2000 random programs and 50000 random words exactly.
 
 **Example programs as text (R112)**, in `programs/`: `uart_tx.pio` (13 words), `uart_rx.pio` (10), `spi_master.pio`
 (11, any mode: `MODE` and `HALF` are `.define` defaults), `i2c_master.pio` (23), `ws2812.pio` (9, held-out) and
-`can_rx_full.pio` (64, the canonical CAN receiver), and since R123 `sent_rx.pio` (12, held-out: the SENT edge
-timestamper of R121). Each file's header gives the registers and the host's word format.
+`can_rx_full.pio` (64, the canonical CAN receiver), and the held-out programs `sent_rx.pio` (12, R123: the SENT
+edge timestamper of R121), `can_tx.pio` (30), `mdio.pio` (26) and `i2s.pio` (17) (R124; their negative variants are
+`.define` values: `GAP`, `PREAMBLE`, `H`, `RELEASE`, `LJ`). Each file's header gives the registers and the host's word format.
 `test_program_files` assembles every file there, with its defaults and with the parameters other tests use (`-D` /
 `defines` replace a file's `.define` values), and checks the words equal the builder those tests load; a new `.pio`
 file without a case fails it. `python tools/d1asm.py -D MODE=3 explore/pio/programs/spi_master.pio --frame` prints

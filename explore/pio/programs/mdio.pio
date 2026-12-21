@@ -1,0 +1,45 @@
+; MDIO station (IEEE 802.3 clause 22 management, held-out protocol, R072-R073). 26 words.
+; Pins: 0 MDC (side-set), 1 MDIO (SET bit 1, OUT, IN).
+; Registers: SET window pins 0-1 (base 0, count 2); OUT window pin 1, 1 pin, shift left; in_base 1, IN shifts left;
+; side-set 1 pin at pin 0 (values); CLKDIV 0.
+; Host: one TX word per frame: [31:18] ST, OP, PHYAD, REGAD (14 bits); [17] 1 = write (also TA's first bit), 0 = read;
+; for a write [16] = 0 (TA's second bit) and [15:0] the data. One RX word back per frame: after a read bit 16 is TA
+; as the PHY drove it (0) and [15:0] the data; after a write an empty word (the frame is done).
+; MDC is H clocks low and H high; MDIO changes as MDC falls (H clocks of setup and of hold).
+.define H 12                  ; 12: 2.5 MHz MDC, the clause 22 maximum, at 60 MHz
+.define PREAMBLE 32           ; MDC cycles with MDIO 1
+.define RELEASE 1             ; 0 drives MDIO through a read (a negative test)
+
+    set pins, 0b10 side 0     ; MDIO 1, MDC 0, values first
+    set pindirs, 0b11 side 0  ; then drive both
+start:
+    pull side 0               ; one word per frame (MDC low while waiting)
+    set pins, 0b10 side 0     ; MDIO 1 for the preamble
+    set pindirs, 0b11 side 0  ; drive MDIO again (a read released it)
+    set x, PREAMBLE - 1 side 0
+pre:
+    nop side 0 [H - 1]        ; MDC low
+    jmp x--, pre side 1 [H - 1]
+    set x, 13 side 0          ; 14 header bits
+hdr:
+    out pins, 1 side 0 [H - 1]    ; MDIO = next bit as MDC falls
+    jmp x--, hdr side 1 [H - 1]
+    out x, 1 side 0           ; 1 = write (TA's first bit), 0 = read
+    jmp !x, read side 0
+    set pins, 0b10 side 0 [H - 3] ; write: TA 1 (low phase 1 + 1 + H - 2 = H)
+    set x, 16 side 1 [H - 1]  ; 17 more bits
+wr:
+    out pins, 1 side 0 [H - 1]    ; TA's 0, then 16 data bits
+    jmp x--, wr side 1 [H - 1]
+    set pindirs, 0b01 side 0  ; release MDIO (idle)
+    jmp done side 0           ; push an empty word
+read:
+    set pindirs, 0b11 - 0b10 * RELEASE side 0 [H - 3]   ; release MDIO for TA
+    set x, 16 side 1 [H - 1]  ; TA's first rise
+rd:
+    nop side 0 [H - 1]        ; MDC low
+    in pins, 1 side 1 [H - 2] ; MDC rises; MDIO read (3 clocks old: the PHY's bit)
+    jmp x--, rd side 1
+done:
+    push side 0               ; the frame's RX word
+    jmp start side 0

@@ -1,0 +1,33 @@
+; I2S controller, 16-bit stereo, Philips format (held-out protocol, R076-R080). 17 words.
+; Pins: 0 SCK and 1 WS (side-set), 2 SD (OUT).
+; Registers: SET window pins 0-2 (base 0, count 3); OUT window pin 2, 1 pin, shift left; side-set 2 pins at pin 0
+; (values: side bit 0 = SCK, bit 1 = WS); CLKDIV 0.
+; Host: one TX word per frame: [31:16] left sample, [15:0] right sample, MSB first. Keep the TX FIFO from running dry:
+; a late host stalls PULL with SCK high (a glitch a receiver rejects).
+; Every bit clock is 2H clocks: SD changes as SCK falls, SCK rises H clocks later. WS changes with the LSB of the word
+; before the one it selects, so each word's MSB comes one bit clock after the WS change. The first frame is pulled
+; before any SCK edge, then two lead bit clocks (WS 1, WS 0), so the first left MSB also follows a WS change.
+.define H 20                  ; clocks per half bit clock (3-256): 20 is 1.5 MHz SCK at 60 MHz
+.define LJ 0                  ; 1: WS changes with the MSB (left-justified, a negative test)
+.define WS_L 0b10 - 0b10 * LJ ; WS during the left word's LSB slot
+.define WS_R 0b10 * LJ        ; WS during the right word's LSB slot
+
+    set pins, 0 side 0b10     ; SD 0, WS 1, SCK 0: values first
+    set pindirs, 0b111 side 0b10  ; then drive all three
+    pull side 0b10            ; the first frame, before any SCK edge
+    nop side 0b10 [H - 1]     ; lead bit clock with WS 1
+    nop side 0b11 [H - 1]
+    nop side WS_R [H - 1]     ; lead bit clock with WS 0
+    set x, 14 side WS_R+1 [H - 1]
+left:
+    out pins, 1 side 0b00 [H - 1]     ; left bits 15..1, WS 0
+    jmp x--, left side 0b01 [H - 1]
+    out pins, 1 side WS_L [H - 1]     ; left LSB; WS 1 (the right word is next)
+    set x, 14 side WS_L+1 [H - 1]
+right:
+    out pins, 1 side 0b10 [H - 1]     ; right bits 15..1, WS 1
+    jmp x--, right side 0b11 [H - 1]
+    out pins, 1 side WS_R [H - 1]     ; right LSB; WS 0 (the next left word)
+    pull side WS_R+1        ; SCK up (the LSB is sampled), then the next frame
+    set x, 14 side WS_R+1 [H - 3]   ; high = 1 + (H - 2) + 1 = H
+    jmp left side WS_R+1

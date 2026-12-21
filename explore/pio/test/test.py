@@ -5038,6 +5038,16 @@ PROGRAM_FILE_CASES = [
     ("ws2812.pio", {"T1": 36, "T2": 12}, lambda: ws2812_program(t_first=36, t_second=12)),
     ("can_rx_full.pio", {}, lambda: canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)),
     ("sent_rx.pio", {}, lambda: sent_rx_program()),   # R123: the held-out SENT receiver (R121)
+    # R124: the held-out CAN 2.0A transmitter, MDIO station and I2S controller, with their negative variants' defines
+    ("can_tx.pio", {}, lambda: can_program()),
+    ("can_tx.pio", {"GAP": 54}, lambda: can_program(gap=54)),
+    ("mdio.pio", {}, lambda: mdio_program()),
+    ("mdio.pio", {"PREAMBLE": 31}, lambda: mdio_program(preamble=31)),
+    ("mdio.pio", {"H": 8}, lambda: mdio_program(h=8)),
+    ("mdio.pio", {"RELEASE": 0}, lambda: mdio_program(release=False)),
+    ("i2s.pio", {}, lambda: i2s_program()),
+    *[("i2s.pio", {"H": h}, lambda h=h: i2s_program(h)) for h in (3, 4, 20, 256)],
+    ("i2s.pio", {"LJ": 1}, lambda: i2s_program(left_justified=True)),
 ]
 
 

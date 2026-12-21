@@ -1,0 +1,51 @@
+; CAN 2.0A transmitter with bit stuffing and ACK check (held-out protocol, R066-R067). 30 words.
+; Config: CLKDIV 16 (30 ticks per bit: 480 clocks, 125 kbit/s at 60 MHz); SET and OUT windows pin 0 (TXD), 1 pin, OUT
+; shifts right; in_base 1 (RXD), JMP pin 0 (counted from in_base: RXD).
+; Host: TX words, the frame SOF through CRC unstuffed (the host computes the CRC), up to 26 bits per word:
+; [4:0] = n - 1, then n bits (first bit in bit 5), then a flag bit, 1 = last word of the frame. One RX word back per
+; frame: bit 31 is the bus in the middle of the ACK slot (0 = ACKed).
+; Two copies of the bit code, B1 for "the last bit was 1" and B0 for "the last bit was 0": the bit is driven by OUT
+; and read back from the bus by JMP PIN, which picks the next copy, so Y alone counts the run of equal bits and the
+; 5th equal bit falls through JMP Y-- into a stuff bit. Every path from one bit's edge to the next is 30 ticks
+; (the stuff bits and the word boundary included), written as "= 30" sums below.
+.define GAP 84                ; ACK delimiter, EOF and intermission: the next SOF comes exactly after 3 bits
+
+    set pins, 1               ; recessive first, then drive (no dominant glitch at start)
+    set pindirs, 1
+start:
+    pull                      ; first word of a frame (the line stays recessive)
+    out x, 5                  ; X = n - 1
+b1:
+    out pins, 1 [20]          ; last bit 1: drive the bit, 21
+    jmp pin, same1            ; bus 1 = same as last, 1
+    jmp diff                  ; changed to 0, 1             21+1+1+1+6 = 30
+same1:
+    jmp y--, cont [1]         ; run not yet 5, 2            21+1+2+6 = 30
+    nop [5]                   ; 6 (the stuff bit starts where the next bit would)
+    set pins, 0 [21]          ; stuff 0, 22
+    jmp diff                  ; 1                           22+1+1+6 = 30
+stuff1:
+    set pins, 1 [22]          ; stuff 1, 23                 23+1+6 = 30
+diff:
+    set y, 3                  ; a new run, 1
+cont:
+    jmp x--, pad              ; more bits in the word, 1; cont to the next bit = 6
+    out x, 1                  ; word done: last-word flag
+    jmp x--, tail             ; flag 1: end of frame
+    pull                      ; next word (the host keeps a whole frame in the FIFO)
+    out x, 5                  ; 4 ticks from the flag to here, as pad
+sel:
+    jmp pin, b1               ; bus 1 -> B1, else fall into B0
+    out pins, 1 [21]          ; B0, last bit 0: drive the bit, 22
+    jmp pin, diff             ; bus 1 = changed, 1          22+1+1+6 = 30
+    jmp y--, cont             ; run not yet 5, 1            22+1+1+6 = 30
+    jmp stuff1 [5]            ; 6 -> stuff 1                22+1+1+6 = 30
+pad:
+    jmp sel [3]               ; 4
+tail:
+    nop [2]                   ; 3, so the delimiter starts on the bit grid
+    set pins, 1 [44]          ; CRC delimiter and half the ACK slot, 45
+    in pins, 1                ; the bus in the middle of the ACK slot
+    push [255]                ; 256
+    nop [GAP]                 ; 45+1+256+85+1+1+1 = 390 = 13 bits
+    jmp start

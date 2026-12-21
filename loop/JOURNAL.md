@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R124 · 2026-12-21 04:11 · WORK · B8 held-out round on D1 (spare: held-out programs as text)
+**Hypothesis:** If the three most recent held-out programs (CAN 2.0A transmit, MDIO station, I2S controller) are
+written as `.pio` files, with each negative variant that only changes a number as a `.define`, then each assembles to
+exactly its builder's words with no program change, so the write-up can list them and `test_program_files` guards
+them, because they use only syntax the R111 assembler already checks on every builder (disassemble/reassemble).
+**Did:** INBOX empty (rechecked). New `explore/pio/programs/can_tx.pio` (30 words; `GAP`), `mdio.pio` (26; `H`,
+`PREAMBLE`, `RELEASE`), `i2s.pio` (17; `H`, `LJ`, with `WS_L`/`WS_R` defined from `LJ`); headers give pins,
+registers (from `CAN_CFG`, `MDIO_CFG`, `I2S_CFG`) and the host's word formats. 10 new cases in `PROGRAM_FILE_CASES`
+(defaults and every variant the tests use: CAN gap 54; MDIO preamble 31, h 8, no release; I2S h 3/4/20/256,
+left-justified). CAN's no-stuffing variant changes an instruction's kind, so it stays builder-only. README and the
+datasheet draft list the files. No program, RTL, bench or test-logic change.
+**Measured:** first run refused `side WS_R + 1` (a side-set value cannot contain spaces: written `WS_R+1`); then
+`test_program_files` passes: 10 files, 30/26/17 words = the builders, with every variant; a `.define` given by the
+caller also reaches constants defined from it (`LJ` -> `WS_L`). One planted fault per new file (CAN delimiter 45 ->
+44 ticks, MDIO read high phase H-1 -> H, I2S last high phase H-3 -> H-2) fails it; restored. `test_asm_text`,
+`test_info_md_examples` pass; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked as expected.
+**Lesson:** none new (the side-set spacing rule is a tool note, already the assembler's error message).
+**Inbox:** none open.
+**Next:** R125: the older held-out programs as text (1-Wire, NEC IR, PS/2 host, Manchester, SWD, JTAG, DMX512), so
+every held-out program has a listing; R126 review.
+
+---
+
 ## R123 · 2026-12-21 04:09 · WORK · B8 held-out round on D1 (spare step: SENT as an example program)
 **Hypothesis:** If the SENT receiver is written as text in `programs/sent_rx.pio`, then it assembles to exactly the
 12 words `sent_rx_program()` loads (no program change), and judges get a readable listing of D1's only measuring
