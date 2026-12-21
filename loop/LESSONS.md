@@ -291,6 +291,10 @@ Confidence: medium.*
   delays and no WAIT. One small function covers every path, where a simulation covers only the paths a test takes.
   R151 also ran C39 for real: the ISO reader holds CLK by side-set with the host keeping the FIFO ahead, no
   violations on the RTL. *Evidence: R151 (one program). Confidence: low.*
+- **C41 (R152). When a repetition needs data the chip has consumed, the host keeps the data and the chip decides.**
+  The ISO reader's SEND pushes taken / refused at 11 etu and the host sends a refused character again, pacing itself
+  one character ahead (SEND then IDLE 3 etu); the program stays 10 words, the cost is one host answer inside 3 etu.
+  C39 gained its first run here (the reader on the RTL, no stalls). *Evidence: R152 (one protocol). Confidence: low.*
 - (R150: C39 (R145) written here from R145's journal and kept a candidate: paper only, one protocol. L23 gained
   R149's case (unconfirmed without the log). No other new candidates in R145-R149 (R146-R148 were B9's spare list,
   R149 a CI rebuild). None promoted; C25-C37 unchanged.

@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R152 · 2026-12-21 20:55 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 3: SEND and commands: passed
+**Hypothesis:** If SEND takes 11 pin directions from the host word (the 11th releases the line at 10 etu) and reads
+the line at 11 etu, it fits the 15 free words, and a host that keeps (needed + 1) RECVs issued and waits for each
+SEND's result runs whole T=0 commands with both error directions, with no card violations and no RTL change.
+**Did:** INBOX empty; CI on 8cb2674: `test`, `docs` green, gds running. In `explore/pio/test/test.py` only: SEND
+added in the dispatch's fall-through slot (code 3), 10 words: `set x, 10`, then per level `out pindirs, 1` and a
+4 + 4 x 185 = 744-instruction wait, then `in pins, 1` at 11 etu and a jump into the receive exit (push): 0x80000000
+taken, 0 the card's error signal. Program 49 -> 59 words, the static alternation check still empty. Runners take a
+host object (`IsoListHost` keeps R151's fixed list; `IsoT0Host` runs `iso_t0_session`, a generator of act / recv /
+send operations: ATR length from T0, the procedure byte, data either way, SW1 SW2). Host rules: RECV words kept at
+(still needed + 1), so a repeated character is always listened for and the dispatch never starves; a spare RECV
+serves the next receive phase or times out (8 etu), which is also the 12-etu turnaround before the reader sends;
+each SEND is followed by IDLE 3 etu and the next SEND waits for its result (refused: sent again). New tests
+`test_iso7816_reader_commands_model`, `test_iso7816_reader_commands`. R151's tests: the length assert 49 -> 59
+(the same program, grown), and its YB 153 mutant now also fails on "no end" (before, the run stopped silently at
+its clock limit and the decode judged it; same outcome, now explicit).
+**Measured:** model: the session (ATR, READ BINARY 4, UPDATE BINARY 2, READ 3 across the update, unknown INS ->
+6D 00) logs exactly, no violations, no error signals; with the card sending T0 and a READ data byte with bad
+parity, refusing the reader's 7th character, and the host sending P1 with bad parity: (host signalled, card
+repeats, card signalled, host repeats) = (2, 2, 2, 2), log exact. RTL: the same log, RX words = model word for
+word, no violations; error run with the same counts. All 4 ISO tests pass (731 s; the RTL session test 448 s).
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. **Held-out D1 14 -> 15 (14 chip-handled + 1
+host-assisted).** 59 of 64 words.
+**Result:** worked, first run for both new tests: the first held-out protocol that needs concurrency (a clock that
+never pauses while the line is timed in its units) passes on the frozen ISA. The cost of concurrency was paid in
+the program (no delays, no WAIT, every path alternating) and in the host's obligations (keep the FIFO ahead; answer
+within 3 etu), not in hardware. R145's paper estimate (about 60 words) was right: 59.
+**Lesson:** C39 gains its first run (the reader works with the host keeping the FIFO ahead, no stalls). Candidate
+C41: when a protocol's repetition depends on data the chip has already consumed, let the host hold the data and the
+chip make the decision (NACK word), and pace the host by one outstanding character; that keeps the chip's program
+small (SEND 10 words) at the cost of one host round trip per character inside 3 etu.
+**Inbox:** none open.
+**Next:** R153 (model 5, step 4): margins (an ATR delay of 400 and 40000, a card answering late, CLK checks from
+reset, L25) and D1's full suite (about 30 minutes now with the ISO tests); R154 the listing `programs/iso7816_reader.pio`.
+
+---
+
 ## R151 · 2026-12-21 20:32 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 2: activation and ATR on D1
 **Hypothesis:** If CLK is a side-set bit that every instruction flips (CLKDIV 8, no delays, no WAIT) and parity is
 held in the program counter, the reader activates the bench card and reads its ATR chip-handled in about 50 words,

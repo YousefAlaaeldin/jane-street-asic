@@ -1064,6 +1064,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   side-set on every instruction (statically checked), host script words IDLE / ACT / RECV, parity in the PC with
   the error signal; model and RTL read the ATR with no card violations, a bad-parity T0 is signalled and repeated,
   RTL = model word for word. 15 words left for SEND (R152).
+- **Progress:** model 5, step 3 (R152): **passed**, chip-handled, 59 words: SEND (11 levels from the host word,
+  the line read at 11 etu) and a T=0 host (`IsoT0Host`): ATR, READ, UPDATE, READ back, unknown INS, and errors both
+  ways, RTL = model word for word, no card violations. Held-out D1 14 -> 15 (14 chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

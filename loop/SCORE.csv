@@ -150,3 +150,4 @@ R144,2026-12-21,50f1448,B9,bench,87,87,,,,,,,,,,"review: B9 model 4 (HDLC) close
 R146,2026-12-21,e9e217e,B9,explore/pru,64,64,,,,,,,,,,B9 list (d): parked D2 still green (10 min); no change
 R148,2026-12-21,17d8d35,B9,promoted,124,124,,,12524,2207,,,,,,"B9 list (b): promote.sh --full: D1's whole suite in the promoted tree 124/124, D0 in explore/d0 3/3, promote_ok=1 (20 min)"
 R151,2026-12-21,d847e68,B9,explore/pio,2,2,,14,,,,,,,,"B9 model 5 step 2: ISO 7816 reader activation + ATR on D1, 49 words, chip-handled, no card violations, RTL = model; bad-parity T0 signalled and repeated; only the 2 new tests run (+ program files, asm text, src 3/3)"
+R152,2026-12-21,8cb2674,B9,explore/pio,4,4,,15,,,,,,,,"B9 model 5 passed: ISO 7816-3 T=0 reader on D1, 59 words, chip-handled, no RTL change; whole session + errors both ways, RTL = model, no card violations; only the 4 ISO tests run (731 s) + src 3/3"

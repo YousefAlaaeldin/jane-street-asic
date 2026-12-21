@@ -6022,7 +6022,7 @@ async def test_hdlc_256_octet_frame(dut):
 # ---- R151 (B9 model 5, step 2): ISO 7816-3 T=0 reader, activation and ATR (no RTL change) ----
 
 ISO_READER_TEXT = """
-; ISO/IEC 7816-3 reader (interface device), T=0, direct convention. R151: activation and receive.
+; ISO/IEC 7816-3 reader (interface device), T=0, direct convention. R151: activation and receive; R152: send.
 ; Pins: 0 I/O (open drain: value 0, direction switched), 1 CLK (side-set value), 2 RST (SET pins).
 ; SETCFG base 0 count 3, OUTCFG base 0 count 1, INCFG 0, JMPCFG 0, SIDECFG base 1 count 1 (values), IN shifts
 ; right, OUT shifts right, CLKDIV 8: one instruction per half card clock (3.75 MHz at 60 MHz).
@@ -6030,7 +6030,9 @@ ISO_READER_TEXT = """
 ; instructions that can stall are PULL (dispatch) and PUSH: the host keeps the TX FIFO ahead and the RX FIFO read.
 ; Host words: [1:0] command, [17:2] n.  0 IDLE: n + 1 card clocks, then RST high (a no-op once activated).
 ; 1 ACT: RST low, then as IDLE (n >= 399 for 400 card clocks low).  2 RECV: one character, or a timeout word after
-; n + 1 card clocks of idle line.  3: reserved (SEND, R152).
+; n + 1 card clocks of idle line.  3 SEND: [12:2] are 11 I/O pin directions, one per etu (1 = pull low: start,
+; data LSB first, parity, inverted by the host, then 0: released from 10 etu); at 11 etu the line is read and pushed:
+; 0x80000000 taken, 0 the card's error signal (the host sends the character again, at least 2 etu later).
 ; RX words: a character is ISR[31:22] = parity, data 7..0, start bit (low 22 bits 0); a timeout is 0xFFFF0000
 ; (bit 22 set). Parity is kept in the program counter (copies E: even 1s so far, O: odd); a character whose parity
 ; is wrong (O after the parity bit) gets the error signal: I/O low from 10.5 etu for 1 etu. The host drops it.
@@ -6045,7 +6047,17 @@ disp:   pull                side 0
 d1:     jmp !x, act         side 0
         jmp x--, d2         side 1
 d2:     jmp !x, recv        side 0
-        jmp disp            side 1      ; 3: reserved
+send:   set x, 10           side 1      ; 3 SEND: 11 levels, one etu each
+sbit:   out pindirs, 1      side 0
+        set y, YB           side 1
+        nop                 side 0
+sl:     nop                 side 1
+        nop                 side 0
+        nop                 side 1
+        jmp y--, sl         side 0      ; 4 + 4 * (YB + 1) = 744 instructions a level
+        jmp x--, sbit       side 1
+        in pins, 1          side 0      ; 11 etu: high = taken, low = the card's error signal
+        jmp e8              side 1      ; push it
 act:    set pins, 0         side 1      ; RST low
         jmp idle            side 0
 idle:   out x, 16           side 1
@@ -6164,33 +6176,62 @@ def iso_stop_when(words, n_chars):
     return len(chars) >= n_chars and words and words[-1] == 0xFFFF0000
 
 
-async def iso_model_run(dut, script, n_chars, prog=None, max_clocks=3_000_000, **card_kw):
+class IsoListHost:
+    """R151's host: a fixed list of words, then IDLE words; done once `n_chars` characters and then a timeout word
+    have arrived."""
+
+    def __init__(self, script, n_chars):
+        self.queue, self.n_chars, self.words = list(script), n_chars, []
+
+    def word(self):
+        return self.queue.pop(0) if self.queue else iso_word(ISO_IDLE, 0xFFFF)
+
+    def take(self, w):
+        self.words.append(w)
+
+    def done(self):
+        return iso_stop_when(self.words, self.n_chars)
+
+
+def iso_host(script, n_chars):
+    return IsoListHost(script, n_chars) if isinstance(script, list) else script
+
+
+async def iso_model_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_000, **card_kw):
     """Model first (L21): the reference engine runs the program clock by clock against the bench card (cocotb
-    coroutines on the design clock; the DUT itself is not used). The host keeps the TX FIFO full from `script`, then
-    IDLE words, and takes every RX word at once. Returns (RX words, card)."""
+    coroutines on the design clock; the DUT itself is not used). The host (a word list, or an IsoT0Host) fills the
+    TX FIFO whenever it has room and takes every RX word at once. Returns (RX words, card)."""
+    host = iso_host(script, n_chars)
     cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
     hist = []
     eng = pa.Engine(prog or iso_reader_program(), pins_in=lambda t: hist[t - 2] if t >= 2 else 1, **ISO_CFG)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: eng.pins_out & 1, lambda: eng.pins_oe & 1)])
     card = iso_card(dut, line, lambda: eng.pins_out, lambda: eng.pins_oe, **card_kw)
     task = cocotb.start_soon(card.run())
-    queue, words = list(script), []
+    words = []
     for _ in range(max_clocks):
         await FallingEdge(dut.clk)
         hist.append(line.level())
         while len(eng.fifo) < pa.FIFO_DEPTH:
-            eng.fifo.append(queue.pop(0) if queue else iso_word(ISO_IDLE, 0xFFFF))
+            w = host.word()
+            if w is None:
+                break
+            eng.fifo.append(w)
         eng.step()
-        words += eng.rx
+        for w in eng.rx:
+            words.append(w)
+            host.take(w)
         eng.rx = []
-        if iso_stop_when(words, n_chars):
+        if host.done():
             break
+    else:
+        assert False, "no end"
     card.stop()
     await ClockCycles(dut.clk, 2)
     return words, card
 
 
-async def iso_rtl_run(dut, script, n_chars, prog=None, max_clocks=3_000_000, oe_log=None, **card_kw):
+async def iso_rtl_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_000, oe_log=None, **card_kw):
     """The same on the RTL: the host loads the program over SPI, then keeps the TX FIFO full (a word only when the
     status byte shows room) and reads the RX FIFO whenever it holds a word. `oe_log` gets uio_oe every clock."""
     from cocotb.utils import get_sim_time
@@ -6208,20 +6249,31 @@ async def iso_rtl_run(dut, script, n_chars, prog=None, max_clocks=3_000_000, oe_
     card = iso_card(dut, line, lambda: int(dut.uio_out.value), lambda: int(dut.uio_oe.value), **card_kw)
     task = cocotb.start_soon(card.run())
     await load(host, prog or iso_reader_program(), **ISO_CFG)
-    queue, words = list(script), []
-    first = [queue.pop(0) for _ in range(min(pa.FIFO_DEPTH, len(queue)))]
+    sh, words = iso_host(script, n_chars), []
+    first = []
+    while len(first) < pa.FIFO_DEPTH:
+        w = sh.word()
+        if w is None:
+            break
+        first.append(w)
     await host.transfer(pa.write_fifo(*first))
     await start(host)
     t0 = get_sim_time(unit="ps")
-    while not iso_stop_when(words, n_chars):
+    nxt = None
+    while not sh.done():
         assert get_sim_time(unit="ps") - t0 < max_clocks * CLK_PERIOD_PS, "no end"
         st = await status(host)
+        if nxt is None:
+            nxt = sh.word()
         if st & 0x20:
-            words += await read_words(host, 1)
-        elif (st >> 2) & 7 < pa.FIFO_DEPTH:
-            await host.transfer(pa.write_fifo(queue.pop(0) if queue else iso_word(ISO_IDLE, 0xFFFF)))
+            for w in await read_words(host, 1):
+                words.append(w)
+                sh.take(w)
+        elif nxt is not None and (st >> 2) & 7 < pa.FIFO_DEPTH:
+            await host.transfer(pa.write_fifo(nxt))
+            nxt = None
         else:
-            await ClockCycles(dut.clk, 200)
+            await ClockCycles(dut.clk, 100)
     card.stop()
     line.stop()
     watching[0] = False
@@ -6231,14 +6283,14 @@ async def iso_rtl_run(dut, script, n_chars, prog=None, max_clocks=3_000_000, oe_
 
 @cocotb.test()
 async def test_iso7816_reader_model(dut):
-    """R151 (L21, model first): the 49-word reader program on the reference engine against the bench card, CLK at
+    """R151 (L21, model first): the reader program on the reference engine against the bench card, CLK at
     3.75 MHz (CLKDIV 8, 50 % duty), with no violations: CLK never pauses (static check: every reachable instruction
     has delay 0 and the opposite side bit of each successor), RST low 500+ card clocks, the ATR (3B 02 14 50) at an
     ATR delay of 1000 card clocks, then a timeout word. With the card sending ATR character 1 (T0) with a wrong
     parity bit once, the program gives the error signal, the card repeats it, and the host gets the right ATR plus
     one character it drops. A bit time 1/6 short (YB 153) fails to read the ATR (the timing matters)."""
     prog = iso_reader_program()
-    assert len(prog) == 49, len(prog)
+    assert len(prog) == 59, len(prog)
     assert iso_alternation_errors(prog) == []
     words, card = await iso_model_run(dut, iso_atr_script(), 4)
     assert iso_decode(words) == (ISO_ATR, 0, 1), ([hex(w) for w in words], iso_decode(words))
@@ -6246,10 +6298,11 @@ async def test_iso7816_reader_model(dut):
     words, card = await iso_model_run(dut, iso_atr_script(), 5, bad_parity=(1,))
     assert iso_decode(words) == (ISO_ATR, 1, 1), ([hex(w) for w in words], iso_decode(words))
     assert card.violations == [] and card.repeats == 1 and card.log == [("atr", ISO_ATR)], (card.violations, card.repeats)
-    words, card = await iso_model_run(dut, iso_atr_script(), 4, prog=iso_reader_program({"YB": 153}))
     try:
+        words, card = await iso_model_run(dut, iso_atr_script(), 4, prog=iso_reader_program({"YB": 153}),
+                                          max_clocks=1_000_000)
         mutant_ok = iso_decode(words)[0] == ISO_ATR
-    except AssertionError:                      # a malformed word (a start bit read as 1) is a failure too
+    except AssertionError:                      # a malformed word (a start bit read as 1) or no end: a failure too
         mutant_ok = False
     assert not mutant_ok, [hex(w) for w in words]
 
@@ -6272,3 +6325,193 @@ async def test_iso7816_reader_heldout(dut):
     assert words == model, ([hex(w) for w in words], [hex(w) for w in model])
     assert iso_decode(words) == (ISO_ATR, 1, 1) and card.violations == [] and card.repeats == 1, \
         (iso_decode(words), card.violations, card.repeats)
+
+
+# ---- R152 (B9 model 5, step 3): ISO 7816-3 T=0 reader, SEND and commands (no RTL change) ----
+
+ISO_SEND = 3
+ISO_T0_GAP = 8 * ISO_ETU        # RECV timeout inside a command: the card answers 12-16 etu after a start
+ISO_SEND_IDLE = 3 * ISO_ETU     # after each SEND (11 etu): characters 14 etu apart, a repetition 2.5 etu after
+                                # the card's error signal ends, and 3 etu for the host to answer an ACK or NACK
+ISO_ACK, ISO_NACK = 0x80000000, 0
+
+
+def iso_send_word(b, bad_parity=False):
+    """SEND: 11 pin directions, 1 = pull low: start, data LSB first, parity (even), then 0 (released at 10 etu)."""
+    levels = [0] + [(b >> i) & 1 for i in range(8)] + [iso_parity(b) ^ int(bad_parity), 1]
+    return iso_word(ISO_SEND, sum((1 - v) << k for k, v in enumerate(levels)))
+
+
+def iso_t0_session(cmds, log, rst_low=500):
+    """The host's T=0 logic as a generator of operations: ("act", n), ("recv", count, first timeout) -> bytes,
+    ("send", byte). Activation, the ATR (TS, T0, then T0's count of historical bytes), then each command: the
+    header, the procedure byte, then the data either way and SW1 SW2 (an unknown INS: SW without a procedure byte).
+    `log` gets ("atr", bytes) and (header, data, sw)."""
+    yield ("act", rst_low)
+    ts_t0 = yield ("recv", 2, 45000)
+    hist = yield ("recv", ts_t0[1] & 0x0F, ISO_T0_GAP)
+    log.append(("atr", ts_t0 + hist))
+    for header, data in cmds:
+        for b in header:
+            yield ("send", b)
+        proc = (yield ("recv", 1, ISO_T0_GAP))[0]
+        if proc != header[1]:
+            sw2 = yield ("recv", 1, ISO_T0_GAP)
+            log.append((header, b"", bytes([proc]) + sw2))
+            continue
+        got = b""
+        if data:
+            for b in data:
+                yield ("send", b)
+        else:
+            got = yield ("recv", header[4] or 256, ISO_T0_GAP)
+        log.append((header, got, (yield ("recv", 2, ISO_T0_GAP))))
+
+
+class IsoT0Host:
+    """Runs an iso_t0_session against the reader program through its TX and RX FIFOs.
+    RECV: keeps (characters still needed + 1) RECV words issued, so a character the card repeats after an error
+    signal is always being listened for and the dispatch never finds the FIFO empty; a spare RECV left at the end
+    of a phase serves the next receive phase, or, before the reader sends, times out (that is also the 12 etu
+    turnaround). A word with a parity
+    error is dropped (the program has given the error signal; the card repeats). SEND: one SEND and an IDLE of 3
+    etu, then the next only after the SEND's result; a NACK sends the same character again. When the session ends:
+    IDLE words. `bad_send`: indices of the host's characters sent once with a wrong parity bit."""
+
+    def __init__(self, cmds, bad_send=()):
+        self.log, self.bad_send = [], set(bad_send)
+        self.gen = iso_t0_session(cmds, self.log)
+        self.inflight = []            # "cur" (a RECV of this phase), "old" (a spare RECV), "send", in FIFO order
+        self.words, self.strays = [], []
+        self.signalled = self.repeats = self.timeouts = self.n_sent = 0
+        self._next(None)
+
+    def _next(self, value):
+        try:
+            self.op = self.gen.send(value)
+        except StopIteration:
+            self.op = None
+        if self.op and self.op[0] == "recv":
+            self.chars, self.first = [], True
+            if self.op[1] == 0:
+                self._next(b"")
+        elif self.op and self.op[0] == "send":
+            self.state = "issue"
+
+    def word(self):
+        op = self.op
+        if op is None:
+            return iso_word(ISO_IDLE, 0xFFFF) if not self.inflight else None
+        if op[0] == "act":
+            self._next(None)
+            return iso_word(ISO_ACT, op[1])
+        if op[0] == "recv":
+            if self.inflight.count("cur") < op[1] - len(self.chars) + 1:
+                self.inflight.append("cur")
+                t, self.first = (op[2] if self.first else ISO_T0_GAP), False
+                return iso_word(ISO_RECV, t)
+            return None
+        if self.state == "issue":
+            self.state = "idle"
+            self.inflight.append("send")
+            bad = self.n_sent in self.bad_send
+            self.bad_send.discard(self.n_sent)
+            return iso_send_word(op[1], bad)
+        if self.state == "idle":
+            self.state = "wait"
+            return iso_word(ISO_IDLE, ISO_SEND_IDLE)
+        return None
+
+    def take(self, w):
+        self.words.append(w)
+        kind = self.inflight.pop(0)
+        if kind == "send":
+            assert w in (ISO_ACK, ISO_NACK), hex(w)
+            if w == ISO_ACK:
+                self.n_sent += 1
+                self._next(None)
+            else:
+                self.repeats += 1
+                self.state = "issue"
+            return
+        if w == 0xFFFF0000:
+            self.timeouts += 1
+            return
+        if kind == "old":
+            self.strays.append(w)
+            return
+        b, errors, _ = iso_decode([w])
+        if errors:
+            self.signalled += 1
+            return
+        self.chars.append(b[0])
+        if len(self.chars) == self.op[1]:
+            self._next(bytes(self.chars))
+            if not (self.op and self.op[0] == "recv"):  # spare RECVs serve a following receive phase, else time out
+                self.inflight = ["old" if k == "cur" else k for k in self.inflight]
+            else:
+                self.first = False
+
+    def done(self):
+        return self.op is None and not self.inflight
+
+
+ISO_CMDS = [(bytes([0x00, 0xB0, 0x00, 0x10, 0x04]), b""),
+            (bytes([0x00, 0xD6, 0x00, 0x20, 0x02]), b"\xde\xad"),
+            (bytes([0x00, 0xB0, 0x00, 0x1F, 0x03]), b""),
+            (bytes([0x00, 0xA4, 0x00, 0x00, 0x02]), b"")]
+
+
+def iso_expected(card_mem):
+    mem = bytearray(card_mem)
+    return [("atr", ISO_ATR),
+            (ISO_CMDS[0][0], bytes(mem[0x10:0x14]), b"\x90\x00"),
+            (ISO_CMDS[1][0], b"", b"\x90\x00"),
+            (ISO_CMDS[2][0], bytes(mem[0x1F:0x20]) + b"\xde\xad", b"\x90\x00"),
+            (ISO_CMDS[3][0], b"", b"\x6d\x00")]
+
+
+ISO_MEM0 = bytes((i * 7 + 3) & 0xFF for i in range(256))      # the bench card's memory before any UPDATE
+
+
+@cocotb.test()
+async def test_iso7816_reader_commands_model(dut):
+    """R152 (L21, model first): the 59-word reader (SEND added in 10 words) runs a whole T=0 session against the
+    bench card at 3.75 MHz: activation, ATR, READ BINARY 4 bytes, UPDATE BINARY 2 bytes, READ back across the
+    update, an unknown INS (SW 6D 00), with no violations (CLK never paused, characters 12 etu apart, the line
+    turned round after 12 etu) and no error signals. Then both error directions: the card sends T0 and a READ
+    data byte with a wrong parity bit once (the program signals, the card repeats), the card refuses the reader's
+    7th character once (the program reads the error signal at 11 etu, the host sends it again), and the host
+    sends P1 of the first header with a wrong parity bit once (the card signals, the host repeats)."""
+    prog = iso_reader_program()
+    assert len(prog) == 59 and iso_alternation_errors(prog) == []
+    host = IsoT0Host(ISO_CMDS)
+    words, card = await iso_model_run(dut, host, max_clocks=40_000_000)
+    assert host.log == iso_expected(ISO_MEM0), host.log
+    assert card.violations == [] and card.signalled == card.repeats == 0, (card.violations, card.signalled)
+    assert host.signalled == host.repeats == 0 and host.strays == [], (host.signalled, host.repeats, host.strays)
+    assert [e[0] for e in card.log] == ["atr", "read", "update", "read", "unknown"], card.log
+    host = IsoT0Host(ISO_CMDS, bad_send=(2,))
+    words, card = await iso_model_run(dut, host, max_clocks=40_000_000, bad_parity=(1, 7), nack=(6,))
+    assert host.log == iso_expected(ISO_MEM0), host.log
+    assert card.violations == [] and host.strays == [], (card.violations, host.strays)
+    assert (host.signalled, card.repeats, card.signalled, host.repeats) == (2, 2, 2, 2), \
+        (host.signalled, card.repeats, card.signalled, host.repeats)
+
+
+@cocotb.test()
+async def test_iso7816_reader_commands(dut):
+    """Held-out protocol ISO 7816-3 T=0, the design as the reader (R152): the whole session of the model test on
+    the RTL, the host feeding script words over SPI: the same log, the RX words equal the model's word for word,
+    no violations; and the run with both error directions gives the same counts as on the model."""
+    host = IsoT0Host(ISO_CMDS)
+    words, card = await iso_rtl_run(dut, host, max_clocks=40_000_000)
+    mhost = IsoT0Host(ISO_CMDS)
+    model, _ = await iso_model_run(dut, mhost, max_clocks=40_000_000)
+    assert host.log == iso_expected(ISO_MEM0) and card.violations == [], (host.log, card.violations)
+    assert words == model, (len(words), len(model))
+    host = IsoT0Host(ISO_CMDS, bad_send=(2,))
+    words, card = await iso_rtl_run(dut, host, max_clocks=40_000_000, bad_parity=(1, 7), nack=(6,))
+    assert host.log == iso_expected(ISO_MEM0) and card.violations == [], (host.log, card.violations)
+    assert (host.signalled, card.repeats, card.signalled, host.repeats) == (2, 2, 2, 2), \
+        (host.signalled, card.repeats, card.signalled, host.repeats)
