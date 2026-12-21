@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R142 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R143 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,17 +13,17 @@
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R143 (work): datasheet draft gains "Known limits" (one pin-branch source, no division, no XOR, two counters, host port), each row a measured case; test count fixed (124).
 - R142 (work): HDLC idle mark (7-40 1s) and a 256-octet frame (1310 words) = model; fault found and fixed: after idle, one opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14); `hdlc_rx.pio`; 124/124.
 - R141 (work): HDLC margins: re-timing delay 12 by a sweep: senders -7..+6 % on the model (d 1 planted: fails at +2 %); +-3 % = model on the RTL, `uio_oe` 0 from reset; 121/121.
 - R140 (work): HDLC/NRZI receiver on D1, 39 words, chip-handled: RTL = model (four frames, an abort); held-out 13 -> 14; explore/pio 119/119.
 - R139 (work, paper): HDLC/NRZI receiver on D1 chip-handled in about 34 words: NRZI by PC state, one run counter for stuff/flag/abort, one word per 0 bit with the run length (no octet counter needed).
 - R138 (review): B9 model 3 closed (5 steps vs budget 4: R135 lost to the PC stall); boundaries re-swept on the final program: 1.50 / 3.50; model 4 `hdlc.py` (5 self-tests, 5 mutations, RFC 1662 + AX.25 2.2); C36 stays a candidate.
 - R137 (work): Modbus at 19200 baud (CLKDIV 125) = model, `uio_oe` 0 from reset; 256-byte frame whole (266 words = model); `modbus_rx.pio` listing (planted define caught); explore/pio 117/117.
-- R136 (work): Modbus sample points 3 ticks early: senders -4..+3 % decode on the model (was -2..+4), +-2 % gives the model's words on the RTL; planted R134 program fails the margin test; explore/pio 115/115.
 
 ## Next up
-1. **R143 (B9 list (a)):** the datasheet draft's limits section (one pin-branch source, no division, no XOR; the
-   R127-R128 numbers). **R144 review:** model 4 (HDLC) closed, model 5 chosen.
+1. **R144 review:** model 4 (HDLC) closed, model 5 chosen; then B9 list (b) promotion rehearsal with
+   `promote.sh --full`, (c) README rows, (d) explore/pru still green.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

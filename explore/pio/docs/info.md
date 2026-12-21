@@ -121,7 +121,7 @@ instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (2
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
 host that branches on the target's ACK (29), a JTAG host that walks the TAP itself (26),
 a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
-that ends frames on silence (29) and a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
+that ends frames on silence (29), an HDLC receiver on an NRZI line (39) and a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
 ### What has been shown to work
@@ -151,6 +151,18 @@ target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
 | Modbus RTU receiver: 11-bit characters, frames ended by 3.5 characters of silence, gaps over 1.5 flagged | 29 |
 | HDLC receiver on an NRZI line: clock recovered from edges, stuffed 0s removed, flags and aborts found; FCS on the host | 39 |
 
+### Known limits
+
+Measured, not guessed: each limit below was met by a real protocol and is recorded with the program that met it.
+
+| Limit | What it rules out | What was measured |
+|---|---|---|
+| **One pin-branch source.** `JMP PIN` tests one pin (the JMP pin), and only for 1; `WAIT` blocks on any pin with no timeout | a protocol that signals by *which* of two lines moved (Wiegand: a 0 is a pulse on DATA0, a 1 on DATA1) | out of reach on the chip: waiting for a DATA1 pulse hangs on a frame of 0s. A JMP condition on a second pin would fix it: an 18-word Wiegand panel reads H10301 cards exactly on the reference model with that condition added, but the chip does not have it, so this is not counted as a pass. Sampling both lines (`in pins, 2`) and decoding on the host would work for any slow protocol, so it is not counted either |
+| **No division.** The engine counts, but cannot divide one length by another | lengths measured in a unit the sender sets (SENT: the tick comes from each sync pulse) | the chip timestamps every falling edge (12 words) and the host divides: SENT passes host-assisted. Lengths with fixed thresholds stay on the chip (Manchester receive, Modbus RTU's 1.5- and 3.5-character silences) |
+| **No XOR.** No exclusive-or, so no CRC on the chip | checking a CRC before acting on a frame | the host checks Modbus's CRC-16, HDLC's FCS-16 and SENT's CRC-4; the 64-word CAN receiver ACKs a frame before anyone has checked its CRC. NRZI, which is an XOR of two samples, is decoded by the program counter instead: one copy of the bit code per line level |
+| **Two counters, 64 words.** X and Y are the only counters | protocols that need a third counter at once | a counter can be traded for words: the full CAN receiver unrolls its edge search and uses 64 of 64 words; the HDLC receiver pushes the run length it already counts instead of packing octets (39 words) |
+| **Host port.** One 32-bit word per 256 clocks at best (32 bits at clk/8); the test bench's host, which polls the status byte before each word, takes about 408 | receive streams that make one word per bit at under about 408 clocks per bit | the HDLC receiver makes one word per 0 bit: a 256-octet frame ending in 56 zero octets arrives whole at 640 clocks per bit. Programs that pack 32 bits per word are bounded by the wire, not the port |
+
 ### How it is verified
 
 Four kinds of checking. The random tests and the formal proofs were each seen to fail on faults planted in a copy
@@ -159,7 +171,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 106 tests (all kinds together take about 17 minutes) |
+| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 124 tests (all kinds together take about 20 minutes) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

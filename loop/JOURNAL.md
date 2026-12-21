@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R143 · 2026-12-21 14:10 · WORK · B9 list (a): the datasheet draft's limits section
+**Hypothesis:** If D1's datasheet draft (`explore/pio/docs/info.md`, which becomes `docs/info.md` at promotion) gets
+a "Known limits" section built only from measured cases (one pin-branch source, no division, no XOR, two counters,
+the host port), a judge can see where the programmable design stops and why, which raises the clarity item without
+changing any score above it.
+**Did:** INBOX empty (rechecked); CI through curl: `test` and `docs` green for 7274c27, gds runs in progress, R142's
+runs not listed yet. `explore/pio/docs/info.md`: new "Known limits" table, five rows, each with what it rules out and
+the program that met it: one pin-branch source (Wiegand out of reach; the 18-word panel on the model with a
+second-pin JMP condition, R128, said plainly to be model-only and not counted; the 2-line sampler not counted
+either), no division (SENT host-assisted, 12 words; fixed thresholds stay on the chip), no XOR (CRCs on the host;
+the CAN receiver ACKs before a CRC check; NRZI by the program counter), two counters and 64 words (CAN unrolled to
+64 of 64; HDLC pushes run lengths, 39), the host port (256 clocks per word at best, about 408 with the bench host
+polling; HDLC's one word per 0 bit at 640 clocks per bit, R142). Two stale facts fixed in the same file: the
+program listing paragraph now names the HDLC receiver, and the suite is 124 tests, about 20 minutes (was 106, 17).
+**Measured:** docs only. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty; explore/pio unchanged since R142
+(124/124).
+**Result:** worked: every limit in the draft points at a measured case.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R144 review (144 is a multiple of 6): close model 4 (HDLC) on its measurements, decide C38 and C37, choose
+model 5 by its primitive; then B9 list (b)-(d).
+
+---
+
 ## R142 · 2026-12-21 13:42 · WORK · B9 model 4 (HDLC on NRZI), step 4: idle, a long frame, the listing
 **Hypothesis:** If the line goes idle (15+ 1s, RFC 1662 5.4) between frames, the receiver sends one abort word per
 idle stretch, which the host ignores, and loses no frame across R141's rate range; a 256-octet frame ending in zero

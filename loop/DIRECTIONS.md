@@ -1017,6 +1017,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   octets: one word per bit) = model; found and fixed a program fault the bench had hidden: after idle, a single
   opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14: -7..+6 % after idle too);
   `hdlc_rx.pio` listing (with `-D DH=13` as the planted fault). Model 4's steps (1)-(4) are done; R143 is (a).
+- **Progress:** list (a) (R143): the datasheet draft's "Known limits" table, five measured limits.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
