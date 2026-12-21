@@ -5464,7 +5464,7 @@ MB_TICKS = 25                 # ticks per bit: CLKDIV = clocks per bit / 25 (192
 MB_END, MB_LATE = 0xFFFFFFFF, 0x0000FFFF
 
 
-def modbus_rx_program(n1: int = 209, n2: int = 182):
+def modbus_rx_program(n1: int = 210, n2: int = 182, early: int = 3):
     """Modbus RTU receiver on input pin 0 (in_base 0, JMP pin 0, IN shifts right), 25 ticks per bit (CLKDIV = clocks
     per bit / 25). One RX word per character: [7:0] data, [8] parity bit, [9] stop bit (0 = framing error), sampled at
     the bit middles. After each character a two-stage silence timer polls the line: a start bit within t1.5 (stage 1,
@@ -5472,14 +5472,15 @@ def modbus_rx_program(n1: int = 209, n2: int = 182):
     gap over t1.5, and the program pushes MB_LATE after that character (the host discards the frame); stage 2 running
     out is the end of the frame: MB_END. Parity and CRC are checked by the host. Y is the late flag while a character
     is received; X counts its bits and is 0xFFFF after it (JMP X-- falls through at 0 and decrements), which makes
-    the marker words. 29 instructions."""
+    the marker words. `early` moves every sample point that many ticks before the bit middle (R136: 3 widens the
+    fast-sender margin from -2 % to -4 % on the model; slow side +3 %, boundaries unchanged). 29 instructions."""
     return [
         set_(Y, 0),                  # 0 START: a new frame: not late
         wait(0, 0),                  # 1: start edge, seen at tick w
-        set_(X, 9, delay=10),        # 2: 10 samples: 8 data, parity, stop
-        jmp(0, PIN, delay=1),        # 3: w + 12, the start bit's middle: high again = a glitch
+        set_(X, 9, delay=10 - early),  # 2: 10 samples: 8 data, parity, stop
+        jmp(0, PIN, delay=1),        # 3: w + 12 - early, the start bit's middle: high again = a glitch
         nop(delay=22),               # 4 BIT
-        in_(SRC_PINS, 1),            # 5: w + 37, then every 25 ticks
+        in_(SRC_PINS, 1),            # 5: w + 37 - early, then every 25 ticks
         jmp(4, X_DEC),               # 6: no delay here, so the silence timer polls within 7 ticks of the stop
                                      #    sample, before the stop bit ends (R134: with the delay after the sample
                                      #    a back-to-back start was seen 5 ticks late, and the lateness grew)
@@ -5491,13 +5492,13 @@ def modbus_rx_program(n1: int = 209, n2: int = 182):
         push(),                      # 12
         set_(Y, n1),                 # 13 S1: up to t1.5 of silence
         jmp(18, PIN),                # 14 G1: still idle
-        set_(Y, 0, delay=7),         # 15: a start bit inside t1.5: the next character, timed as after WAIT
+        set_(Y, 0, delay=7 - early),  # 15: a start bit inside t1.5: the next character, timed as after WAIT
         set_(X, 9),
         jmp(3),                      # 17
         jmp(14, Y_DEC),              # 18
         set_(Y, n2),                 # 19 S2: up to t3.5
         jmp(24, PIN),                # 20 G2
-        set_(Y, 1, delay=7),         # 21: a start bit after t1.5: late
+        set_(Y, 1, delay=7 - early),  # 21: a start bit after t1.5: late
         set_(X, 9),
         jmp(3),                      # 23
         jmp(20, Y_DEC, delay=1),     # 24: 3 ticks a poll
@@ -5590,11 +5591,13 @@ async def test_modbus_rtu_model(dut):
     assert [st for st, _ in dec(bad_crc=(2,))] == ["ok", "ok", "crc"]
 
 
-async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, **send_kw):
+async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, send_cpb=None, **send_kw):
     """Load the program, let bench ModbusMaster send `frames` (even parity), reading the RX FIFO whenever it holds a
-    word. `gaps` per frame in characters, as `modbus_line`."""
+    word. `gaps` per frame in characters, as `modbus_line`. `send_cpb`: the sender's clocks per bit when its baud rate
+    is off (the program keeps CLKDIV = cpb / 25)."""
     host = await reset(dut)
-    mst = ModbusMaster(dut.clk, in_bit(dut, "uio_in", 0), cpb)          # idle high before the program runs
+    cpb_tx = send_cpb or cpb
+    mst = ModbusMaster(dut.clk, in_bit(dut, "uio_in", 0), cpb_tx)          # idle high before the program runs
     await load(host, modbus_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // MB_TICKS)
     await start(host)
     await ClockCycles(dut.clk, 50)
@@ -5608,7 +5611,7 @@ async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, **send
                 await ClockCycles(dut.clk, 200)
 
     r = cocotb.start_soon(reader())
-    ch = 11 * cpb
+    ch = 11 * cpb_tx
     await mst.send(frames, frame_gap=frame_gap_chars * ch,
                    gaps={f: {k: g * ch for k, g in d.items()} for f, d in (gaps or {}).items()}, **send_kw)
     done[0] = True
@@ -5631,3 +5634,35 @@ async def test_modbus_rtu_heldout(dut):
     assert modbus_host_decode(got) == [("ok", f) for f in MB_RX_FRAMES], modbus_host_decode(got)
     got = await modbus_rx_run(dut, MB_RX_FRAMES, cpb, gaps={1: {3: 1.6}})
     assert [st for st, _ in modbus_host_decode(got)] == ["ok", "incomplete", "ok"], [hex(w) for w in got]
+
+
+# ---- R136 (B9 step 3): Modbus RTU margins: sample points 3 ticks early (no RTL change) ----
+
+MB_LONG = rtu_frame(0x22, 0x10, bytes(range(0x30, 0x30 + 28)))     # 32 bytes
+
+
+@cocotb.test()
+async def test_modbus_rtu_baud_margin_model(dut):
+    """R136 (L21, model first): with the sample points 3 ticks early, senders from 4 % fast to 3 % slow decode "ok"
+    (R135 measured R134's program at -2..+4 %: the fast side had 1 % to spare over the spec's 2 %), and the t1.5 and
+    t3.5 boundaries stay at 1.5 and 3.5 characters (test_modbus_rtu_model). At 625 clocks per bit, CLKDIV 25."""
+    cpb = 625
+    frames = MB_RX_FRAMES + [MB_LONG]
+    for pct in range(-4, 4):
+        tx = cpb * (1 + pct / 100)
+        got = modbus_host_decode(modbus_rx_model(modbus_line(frames, tx), cpb))
+        assert got == [("ok", f) for f in frames], (pct, got)
+    dut._log.info("Modbus RTU on the model: senders -4 % .. +3 % decode ok")
+
+
+@cocotb.test()
+async def test_modbus_rtu_baud_2pct(dut):
+    """R136: on the RTL, bench ModbusMaster 2 % fast and 2 % slow (the receive tolerance the spec asks of a UART
+    receiver) delivers four frames, one of 32 bytes, word for word as the model predicts, all "ok"."""
+    cpb = 625
+    frames = MB_RX_FRAMES + [MB_LONG]
+    for f in (0.98, 1.02):
+        got = await modbus_rx_run(dut, frames, cpb, send_cpb=cpb * f)
+        model = modbus_rx_model(modbus_line(frames, cpb * f), cpb)
+        assert got == model, (f, [hex(w) for w in got], [hex(w) for w in model])
+        assert modbus_host_decode(got) == [("ok", fr) for fr in frames], (f, modbus_host_decode(got))

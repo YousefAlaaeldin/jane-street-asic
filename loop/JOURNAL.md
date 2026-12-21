@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R136 · 2026-12-21 11:53 · WORK · B9 model 3 (Modbus RTU), step 3: baud margins
+**Hypothesis:** If every sample point of the Modbus program moves 3 ticks earlier (R135's measurement on the model),
+the fast-sender margin grows from -2 % to -4 % and the slow side stays at +3 %, with the t1.5 and t3.5 boundaries
+unchanged; then 2 % fast and slow senders give the model's words on the RTL, because the drift that broke R134's
+program at -3 % is the stop sample sitting too close to the next start.
+**Did:** Preflight: no lock, tree clean, `main` CI green (gds for 4867cd6 still running), INBOX empty; `gh` still
+logged out (CI read with curl). `explore/pio/test/test.py`: `modbus_rx_program(n1=210, n2=182, early=3)` (delays
+`10 - early` at instruction 2 and `7 - early` at 15 and 21; still 29 words), `modbus_rx_run(send_cpb=...)`
+(the sender's rate apart from CLKDIV), `MB_LONG` (a 32-byte frame), `test_modbus_rtu_baud_margin_model` (senders
+-4..+3 % in 1 % steps, four frames, on the model) and `test_modbus_rtu_baud_2pct` (bench ModbusMaster at 0.98 and
+1.02 x 625 clocks per bit on the RTL, words equal to the model's). README row updated. No RTL or bench change.
+**Measured:** Modbus tests 4/4 (model 0.3 s; RTL +-2 % 19 s). Planted fault (R134's program: `early=0`, `n1=209`):
+the margin test fails at -4 % (parity and framing errors in every frame); restored. Boundary test
+(`test_modbus_rtu_model`: 1.4 / 1.6 and 3.4 / 3.6 characters) passes unchanged with early 3. `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty. Full explore/pio run: 115/115 (19 min; last full pass 111/111 at R130).
+**Result:** worked: the receiver now takes senders from 4 % fast to 3 % slow on the model and the spec's +-2 % on the
+RTL, 2 % to spare on the fast side instead of 1 %.
+**Lesson:** none new (C36's second face, R135, is now measured on the RTL as well).
+**Inbox:** none open.
+**Next:** R137 (B9 step 4): 19200 baud at CLKDIV 125, `uio_oe` 0 from reset (L25), a 256-byte frame (the host keeps
+up, L26), then `modbus_rx.pio` checked word for word against the builder. R138 review.
+
+---
+
 ## R135 · 2026-12-21 05:23 · WORK · B9 model 3 (Modbus RTU), step 3: margins (partial; no code committed)
 **Hypothesis:** If senders 2 % fast and slow (the spec's receive tolerance) are run against R134's program, it
 passes, since sampling at the middle leaves about +-4.5 % over 10.5 bits.
