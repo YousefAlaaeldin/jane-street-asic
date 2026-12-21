@@ -1047,6 +1047,19 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   R148 (activation, ATR) and R149 (commands, both error directions); R150 review; margins and the listing after it.
 - **Progress:** list (b) (R148): `promote.sh --full`: 124/124 in the promoted tree, D0 3/3, `promote_ok=1`. B9's
   spare list (a)-(d) is done. Model 5: R149 the program (activation, ATR); R150 review; then commands, margins, listing.
+- **Progress:** R149 was a FIX step (gds red on 8000566, rebuilt green on 9d4750c); no B9 work.
+- **R150 review: continue; model 5 stays the model.** Model 5 is neither passed nor tried: only its paper count
+  (R145) is done, 1 work step of its budget of 4. Its program step was put off three times (R146-R148) because the
+  program plus D1's full suite (20 min) did not fit before a session's 1 h 45 min mark; the spare list (a)-(d) filled
+  those steps and is now used up. **Change:** the program step verifies with the new ISO tests plus
+  `test_program_files` (`TESTCASE=` in WSL) and `src/` 3/3; the full explore/pio suite runs in the next step
+  (margins), so the program step fits in one session's first hour. No new model this review: one model per review is
+  the pace, and model 5 is open. **Steps:** R151 activation and ATR on D1 (side-set CLK at CLKDIV 8, RST by SET
+  pins, start-bit poll, the two parity copies; model first, L21; `SmartCard(clk_hz=...)` with no violations, RTL =
+  model); R152 a READ and an UPDATE command, both error-signal directions; R153 margins (CLK frequency and duty in
+  range, `atr_delay` at 400 and 40000, from reset, L25) and the full suite; R154 the `.pio` listing; R155 a spare
+  step (if model 5 is passed: B9's list is empty, so the README and datasheet rows for model 5); R156 review. Exit
+  as B8: not passed in 2 program steps (R151-R152) means written up as tried, with its overflow on paper.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

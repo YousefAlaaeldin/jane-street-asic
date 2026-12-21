@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R150 · 2026-12-21 17:28 · REVIEW · B9: model 5 continues; the program step made to fit one session
+**Hypothesis:** If this review keeps model 5 (only its paper count is done) and shrinks the program step's
+verification to the new tests plus the program-file check, the program finally runs in one session's first hour
+instead of being put off a fourth time.
+**Why a review now:** 150 is a multiple of 6.
+**Did:** INBOX empty. CI: R149's rebuild (9d4750c) is green in every job: gds run 50797607694 (gds, gl_test,
+precheck, viewer), `test`, `docs`; so `main` is green and the 8000566 failure was transient, as inferred. Metrics not
+recorded: `loop/ci_metrics.py` downloads artifacts with `gh` (logged out); `src/` is unchanged since its last
+recorded build. Read R145-R149. FUNDAMENTALS item 11 gains R145's paper result (stalling instructions forbidden on
+the main path, the host keeps the FIFO ahead; about 60 of 64 words), marked paper only. LESSONS: C39 (written in
+R145's journal, not yet in the file) added as a candidate; L23 gains R149's case, flagged as inferred. DIRECTIONS
+B9: the decision and steps R151-R156. Housekeeping: R149's header says 16:15; it was committed at about 16:11.
+**Decision: continue.** Model 5 has used 1 work step of 4 (R145); R146-R148 went to the spare list because the
+program plus D1's 20-minute suite did not fit before the 1 h 45 min mark. From now on the program step runs the new
+ISO tests and `test_program_files` (`TESTCASE=`) plus `src/` 3/3, and the full suite moves to the margins step.
+No new model: model 5 is open. Exit as B8: not passed in R151-R152 means written up as tried.
+**Time against phases:** 10 days of Explore left (to 12-31), about 6 steps per model, so model 5 and perhaps one
+more model before Converge; promotion is rehearsed (`promote_ok=1`, R148).
+**Measured:** nothing new on the chip. `src/` 3/3 (R149); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done.
+**Lesson:** C39 added as a candidate (paper, one protocol); none promoted.
+**Inbox:** none open.
+**Next:** R151 (model 5, step 2): activation and ATR on D1, model first (L21): side-set CLK at CLKDIV 8, RST by SET
+pins, start-bit poll, the two parity copies, against `SmartCard(clk_hz=...)` with no violations, then the RTL.
+
+---
+
 ## R149 · 2026-12-21 16:15 · FIX · CI: gds red on main (8000566), most likely infrastructure
 **Hypothesis:** If gds run 50790235722 (R148's commit 8000566) failed in the infrastructure, then `src/` still passes
 locally and a push with `src/` unchanged rebuilds `main` green, because R148 changed only `loop/` files and the gds

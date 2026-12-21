@@ -123,6 +123,11 @@ Consequences **[belief, from the table]**:
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several
     buses). Options: several engines, or one engine interleaving. D1 has one engine, so only interleaving; untested
     by any held-out so far (R144 tally: every other item is passed or a known limit), chosen for model 5.
+    **On paper (R145):** on one engine, interleaving means the side-set field moves the free-running pin (the
+    smart card's CLK) on every instruction, so every instruction that can stall (WAIT, PULL on an empty FIFO, PUSH on
+    a full one) stops that pin and is forbidden on the main path; edges are found by a `jmp pin` poll instead, and
+    the host must keep the FIFO ahead, so the host port bounds latency as well as throughput. Count: about 60 of 64
+    words for a T=0 reader. Not yet run on the model or the RTL **[evidence: R145, paper only]**.
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.

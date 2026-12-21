@@ -169,7 +169,9 @@ Confidence: medium.*
 **L23. A red gds on `main` is not always the design: classify the failed log before touching `src/`**
 (`python loop/ci_failure.py <run-id>`). All four gds failures so far were infrastructure (two IHP PDK download
 timeouts, two GitHub Pages deploy timeouts), and the fix each time was a rebuild of an unchanged `src/`.
-*Evidence: R022, R026, R044. Confidence: medium.*
+*Evidence: R022, R026, R044. Confidence: medium.* R149: a fifth red gds of the same shape (2 minutes into Build
+GDS, `src/` unchanged) went green on an unchanged rebuild; its log could not be read (`gh` logged out), so the cause
+is inferred from the shape, and the session spent about 70 minutes waiting for the rebuild under rule 3.
 
 **L24. A bench model that answers with zero output delay hides sample points at the synchroniser minimum: run every
 read of a device-driven pin with the device 1 clock late, and quote the fastest rate with its margin.** D1's JTAG
@@ -280,7 +282,14 @@ Confidence: medium.*
   DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
   the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
   (paper, one case). Confidence: low.*
-- (R144: C38 (R142) merged into L7 with R140-R141's hidden delay: two cases of one shape. C37 (R139) written here
+- **C39 (R145). On a single engine that must keep a pin moving, every instruction that can stall is forbidden.**
+  WAIT, PULL on empty and PUSH on full each hold the side-set pins, so they stop the moving pin (the smart card's
+  CLK); edges must be found by polling and host handshakes pipelined (the host keeps the FIFO ahead), and the host
+  port then bounds latency, not only throughput. *Evidence: R145 (paper, one protocol). Confidence: low.*
+- (R150: C39 (R145) written here from R145's journal and kept a candidate: paper only, one protocol. L23 gained
+  R149's case (unconfirmed without the log). No other new candidates in R145-R149 (R146-R148 were B9's spare list,
+  R149 a CI rebuild). None promoted; C25-C37 unchanged.
+  R144: C38 (R142) merged into L7 with R140-R141's hidden delay: two cases of one shape. C37 (R139) written here
   and kept a candidate, one program. C35 and C36 unchanged. R138: C36 kept a candidate: R134-R136 are one program, so one case with two faces. L25 and L26 gained R137's
   evidence. None promoted. R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
