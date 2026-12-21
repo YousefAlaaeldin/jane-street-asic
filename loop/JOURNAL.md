@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R141 · 2026-12-21 13:16 · WORK · B9 model 4 (HDLC on NRZI), step 3: margins
+**Hypothesis:** If the sender's rate is swept on the model, the receiver takes about +-6 %, because the bit clock is
+re-timed on every edge and at most 7 bit times pass without one (R139's estimate); a wrong re-timing delay (planted
+in R140, invisible at the exact rate) must narrow it; and on the RTL 3 % off gives the model's words, with no pin
+driven from reset (L25).
+**Did:** INBOX empty (rechecked). Model sweeps (scratch, then tests): `d` (re-timing delay) 7-12 against senders
+-12..+12 %. `hdlc_rx_program` default `d` 10 -> 12. `hdlc_rx_run(oe_log=...)`. Tests `test_hdlc_rate_margin_model`
+and `test_hdlc_rate_3pct_from_reset`. README row. No RTL or bench change. A harness bug on the way: a fractional
+clock count after the sender (`ClockCycles` needs an int) failed the new RTL test before it ran; fixed.
+**Measured:** model, four frames: d 10: -8..+5 %; d 9: -8..+5; d 11: -7..+5; **d 12: -7..+6** (chosen: centred,
+same width); d 1: -12..+1. So the range is about 14 % wide whatever the delay, which only centres it: close to the
+paper's +-6 %. The test asserts -7..+6 pass with 1 and 3 flags between frames and around an abort, -8 and +7 fail,
+and d 1 fails at +2 %. RTL: 3 % fast and slow equal the model, all "ok", `uio_oe` only 0 (14 s). HDLC tests 4/4.
+Full explore/pio run 121/121 (19 min). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: the receiver takes senders 7 % fast to 6 % slow on the model and 3 % either way on the RTL.
+**Lesson:** none new (L21: the delay error that the exact-rate test could not see showed up at once in a sweep).
+**Inbox:** none open.
+**Next:** R142 (B9 model 4, step 4): a long frame (256 octets, the host keeps up: L26), idle mark of 15+ 1s between
+frames (RFC 1662 5.4), then `hdlc_rx.pio` checked word for word against the builder. R144 review.
+
+---
+
 ## R140 · 2026-12-21 12:53 · WORK · B9 model 4 (HDLC on NRZI), step 2: the program on D1
 **Hypothesis:** If R139's layout is written as a program (bit windows per line level, JMP PIN polls every 2 ticks
 at 32 ticks a bit, a run counter in X, a run word per 0 and flag and abort words), it fits in about 34-40 words and,

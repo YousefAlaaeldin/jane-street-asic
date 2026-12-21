@@ -5724,7 +5724,7 @@ HD_TICKS = 32                 # ticks per bit: CLKDIV = clocks per bit / 32
 HD_FLAG, HD_ABORT = 0xFFFF0000, 0xFF000000
 
 
-def hdlc_rx_program(n: int = 14, d: int = 10, dh: int = 13):
+def hdlc_rx_program(n: int = 14, d: int = 12, dh: int = 13):
     """HDLC receiver on an NRZI line on input pin 0 (in_base 0, JMP pin 0, IN shifts right), 32 ticks per bit.
     NRZI by the program counter: one bit window per line level (center to center, a JMP PIN poll every 2 ticks, Y
     the poll count `n`); an edge in the window is a 0, none a 1. X counts the run of 1s down from 5. A 1 pushes
@@ -5732,7 +5732,8 @@ def hdlc_rx_program(n: int = 14, d: int = 10, dh: int = 13):
     clock (`d`: from the edge to the new bit's center). A sixth 1 (JMP X-- falls through, X = 0xFFFF) enters a second
     window: an edge is a flag (pushes 0xFFFF0000, the same code as a 0), none an abort (pushes 0xFF000000, then waits
     for the next edge: `dh` from it to the center). The host expands the runs, drops the flag's leading 0, and checks
-    octets, length and FCS. 39 instructions."""
+    octets, length and FCS. 39 instructions. R141: `d` 12 (was 10) centers the sender-rate range: -7..+6 % on the
+    model (d 10: -8..+5)."""
     return [
         jmp(4, PIN),                 # 0 START
         wait(1, 0),                  # 1 HUNT_L: the next edge (a 0 after idle or an abort): not pushed
@@ -5843,9 +5844,17 @@ async def test_hdlc_model(dut):
     assert dec([bytes([1, 2, 3]), HD_RX_FRAMES[3]]) == [("short", bytes([1, 2, 3])), ("ok", HD_RX_FRAMES[3])]
 
 
-async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, **send_kw):
-    """Load the program, let bench HdlcSender send `frames`, reading the RX FIFO whenever it holds a word."""
+async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, oe_log=None, **send_kw):
+    """Load the program, let bench HdlcSender send `frames`, reading the RX FIFO whenever it holds a word. `oe_log`:
+    a set that gets uio_oe on every clock from reset (L25)."""
     host = await reset(dut)
+    watching = [oe_log is not None]
+    if oe_log is not None:
+        async def watch():
+            while watching[0]:
+                await FallingEdge(dut.clk)
+                oe_log.add(int(dut.uio_oe.value))
+        cocotb.start_soon(watch())
     snd = HdlcSender(dut.clk, in_bit(dut, "uio_in", 0), send_cpb or cpb)          # idle high before the program runs
     await load(host, hdlc_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // HD_TICKS)
     await start(host)
@@ -5861,11 +5870,12 @@ async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, **send_kw):
 
     r = cocotb.start_soon(reader())
     await snd.send(frames, **send_kw)
-    await ClockCycles(dut.clk, 4 * (send_cpb or cpb))
+    await ClockCycles(dut.clk, int(4 * (send_cpb or cpb)))
     done[0] = True
     await r
     while (await status(host)) & 0x20:
         got.extend(await read_words(host, 1))
+    watching[0] = False
     return got
 
 
@@ -5882,3 +5892,41 @@ async def test_hdlc_heldout(dut):
     assert hdlc_host_decode(got) == [("ok", f) for f in HD_RX_FRAMES], hdlc_host_decode(got)
     got = await hdlc_rx_run(dut, HD_RX_FRAMES, cpb, abort=(1,))
     assert [st for st, _ in hdlc_host_decode(got)] == ["ok", "abort", "ok", "ok"], [hex(w) for w in got]
+
+
+# ---- R141 (B9 step 3): HDLC receiver margins (no RTL change) ----
+
+@cocotb.test()
+async def test_hdlc_rate_margin_model(dut):
+    """R141 (L21, model first): senders from 7 % fast to 6 % slow decode four frames "ok" (the bit clock is re-timed
+    on every edge; at most 7 bit times pass without one), with 1 or 3 flags between frames and around an abort; at
+    8 % fast and 7 % slow some frame fails, so the range is measured, not assumed. A re-timing delay of 1 tick
+    instead of 12 decodes only up to 1 % slow (the check that the delay matters)."""
+    cpb = 640
+    def ok(pct, prog=None, **kw):
+        line = hdlc_line(HD_RX_FRAMES, cpb * (1 + pct / 100), **kw)
+        try:
+            return hdlc_host_decode(hdlc_rx_model(line, cpb, prog)) == [("ok", f) for f in HD_RX_FRAMES]
+        except AssertionError:
+            return False
+    for pct in range(-7, 7):
+        assert ok(pct) and ok(pct, flags_between=3), pct
+    assert not ok(-8) and not ok(7)
+    assert ok(1, hdlc_rx_program(d=1)) and not ok(2, hdlc_rx_program(d=1))
+    for pct in (-7, 6):
+        line = hdlc_line(HD_RX_FRAMES, cpb * (1 + pct / 100), abort=(1,))
+        assert [st for st, _ in hdlc_host_decode(hdlc_rx_model(line, cpb))] == ["ok", "abort", "ok", "ok"], pct
+
+
+@cocotb.test()
+async def test_hdlc_rate_3pct_from_reset(dut):
+    """R141: on the RTL, bench HdlcSender 3 % fast and 3 % slow delivers the four frames word for word as the model
+    predicts, all "ok"; from reset to the last word the program never turns on a pin driver (L25: uio_oe only 0)."""
+    cpb = 640
+    for f in (0.97, 1.03):
+        oe = set()
+        got = await hdlc_rx_run(dut, HD_RX_FRAMES, cpb, send_cpb=cpb * f, oe_log=oe)
+        model = hdlc_rx_model(hdlc_line(HD_RX_FRAMES, cpb * f), cpb)
+        assert got == model, (f, [hex(w) for w in got], [hex(w) for w in model])
+        assert hdlc_host_decode(got) == [("ok", fr) for fr in HD_RX_FRAMES], (f, hdlc_host_decode(got))
+        assert oe == {0}, oe

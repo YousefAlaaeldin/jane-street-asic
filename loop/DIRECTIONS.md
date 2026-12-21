@@ -1011,6 +1011,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   third counter packs octets: the host expands runs, packs octets, checks alignment, length and FCS.
 - **Progress:** model 4, step 2 (R140): **passed**, chip-handled, 39 words: RTL = model word for word (four frames,
   an abort). Held-out D1 13 -> 14 (13 chip-handled + 1 host-assisted).
+- **Progress:** model 4, step 3 (R141): re-timing delay 10 -> 12 by a sweep: senders -7..+6 % on the model (the
+  width, about 14 %, does not depend on the delay); 3 % either way = model on the RTL; `uio_oe` 0 from reset.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

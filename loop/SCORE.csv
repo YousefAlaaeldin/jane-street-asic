@@ -144,3 +144,4 @@ R136,2026-12-21,c09d6df,B9,explore/pio,115,115,5,13,,,,,,,,"Modbus RX sample poi
 R137,2026-12-21,c09d6df,B9,explore/pio,117,117,5,13,,,,,,,,"Modbus RX at 19200 baud (CLKDIV 125) = model, uio_oe 0 from reset; 256-byte frame = model; modbus_rx.pio listing (20 .pio files); zero RTL change"
 R138,2026-12-21,8d0b21a,B9,bench,82,82,,,,,,,,,,"review: B9 model 3 closed (Modbus RTU, 5 steps vs 4: R135 lost to PC stall); model 4 hdlc.py (HDLC on NRZI, receiver) with 5 self-tests and 5 mutation checks, RFC 1662 + AX.25 2.2"
 R140,2026-12-21,c09d6df,B9,explore/pio,119,119,5,14,,,,,,,,"HDLC on NRZI receiver held-out on D1 (39 words, chip-handled): RTL = model (four frames, an abort); held-out D1 14 = 13 chip-handled + 1 host-assisted; zero RTL change"
+R141,2026-12-21,c09d6df,B9,explore/pio,121,121,5,14,,,,,,,,"HDLC RX margins: re-timing delay 12 by sweep; senders -7..+6 % on the model, +-3 % on the RTL = model; uio_oe 0 from reset; zero RTL change"
