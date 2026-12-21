@@ -1,0 +1,47 @@
+; Manchester transmitter, IEEE 802.3 convention, frames of bytes (held-out, R040). 29 words.
+; Pin 0. Registers: SET window pin 0 (count 8 in the tests: only pin 0 is driven); OUT shifts right; CLKDIV 0.
+; Host: one TX word per byte: [7:0] the byte (sent LSB first), bit 8 = 1 for the frame's last byte. Queue a frame's
+; words ahead: a PULL that waits would stretch a half bit.
+; Every half bit is exactly CPB / 2 clocks on every path: the delays absorb the instructions between pin moves, and
+; the 8th bit of a byte has its own copy whose delays absorb the byte boundary. After a frame the line idles low for
+; 2 bits so a receiver sees the frame end.
+.define CPB 40                ; clocks per bit, even, 18-126 (2 x CPB must fit the 8-bit delay)
+.define H CPB // 2
+.define ZERO_EXTRA 0          ; extra clocks in a 0's first half (a negative test)
+
+    set pindirs, 1
+    set pins, 0               ; idle low
+frame:
+    pull                      ; a frame's first byte
+    set pins, 0 [H - 1]       ; start bit 1: first half low
+    set pins, 1 [H - 4]       ; second half high (+ SET Y, OUT, JMP)
+    set y, 6                  ; 7 bits through the loop, the 8th below
+next:
+    out x, 1                  ; next bit, LSB first
+    jmp !x, zero
+    set pins, 0 [H - 1]       ; a 1: low, then high
+    set pins, 1 [H - 4]       ; (+ JMP Y--, OUT, JMP)
+loop:
+    jmp y--, next             ; after 7 bits, falls into the 8th bit's copy
+    out x, 1                  ; the 8th bit
+    jmp !x, zero8
+    set pins, 0 [H - 1]       ; a 1
+    set pins, 1 [H - 9]       ; (+ JMP, OUT, JMP, then PULL, SET, JMP, OUT, JMP or NOP)
+    jmp flag
+zero8:
+    set pins, 1 [H - 1]       ; a 0
+    set pins, 0 [H - 8]
+flag:
+    out x, 1                  ; the last-byte flag
+    jmp !x, more
+    nop [4]                   ; last: the boundary edge after a final 1 comes at H
+    set pins, 0 [2 * CPB]     ; back to idle low for 2 bits, so the frame ends
+    jmp frame
+more:
+    pull                      ; the next byte
+    set y, 6
+    jmp next
+zero:
+    set pins, 1 [H - 1 + ZERO_EXTRA]  ; a 0 (bits 1-7): high, then low
+    set pins, 0 [H - 5]       ; (+ JMP, JMP Y--, OUT, JMP)
+    jmp loop

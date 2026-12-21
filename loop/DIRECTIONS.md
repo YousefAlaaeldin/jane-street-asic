@@ -941,6 +941,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** model 2, step 2 (R128): the overflow measured on the reference model only: with cond 6 = "pin JMPCFG
   + 1 is 1" (`Pin2Engine`, test only) an 18-word panel reads H10301 exactly at nominal and SIA-limit timing; on the
   frozen ISA it reads garbage. No RTL change; still tried, not passed.
+- **Progress:** spare (R129): `manchester_rx.pio`, `manchester_tx.pio`, `manchester_tx_encoded.pio` as text, equal
+  to their builders. 10 of 12 held-out programs listed (SWD and JTAG next).
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

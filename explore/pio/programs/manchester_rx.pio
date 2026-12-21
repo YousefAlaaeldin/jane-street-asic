@@ -1,0 +1,31 @@
+; Manchester receiver, IEEE 802.3 convention (1 = rising edge at mid-bit), frames of bytes (held-out, R037). 14 words.
+; Registers: in_base 0 (the line on input pin 0), JMP pin 0, IN shifts right; CLKDIV 0.
+; Host: one RX word per byte in [7:0], first bit received in bit 0. Frame ends are not reported.
+; Syncs on the start bit's mid-bit rise; then for every bit it waits to 3/4 of a bit after the last mid-bit edge (the
+; next bit's first half): high there means a 0 follows (WAIT for its falling mid-bit edge); low means a 1 or the end
+; of the frame (poll for the rise for half a bit, 2 clocks a poll, else back to waiting for a frame). Every mid-bit
+; edge re-times the next sample, so the sender's clock is recovered from the data. Down to 28 clocks per bit; the
+; compensated variant (R039, 15 words, down to 10) stays a builder in the tests.
+.define CPB 120               ; clocks per bit (500 kbit/s at 60 MHz)
+.define D (3 * CPB) // 4 - 4  ; from the edge to 3/4 bit, less the instructions on the way
+
+frame:
+    wait 1 pin 0              ; the start bit's mid-bit rise
+byte:
+    set x, 7                  ; 8 bits per byte
+sample:
+    nop [D]                   ; to 3/4 bit after the last mid-bit edge
+    jmp pin, zero             ; first half high: a 0 follows
+    set y, CPB // 4           ; first half low: a 1, or the end of the frame
+poll:
+    jmp pin, bit              ; poll for the rise
+    jmp y--, poll
+    jmp frame                 ; no edge for half a bit: end of frame
+zero:
+    wait 0 pin 0              ; the falling mid-bit edge of a 0
+bit:
+    in pins, 1                ; the second half is the bit
+    jmp x--, sample
+    in null, 24               ; right-justify the byte
+    push
+    jmp byte

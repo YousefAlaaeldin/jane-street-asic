@@ -5057,6 +5057,15 @@ PROGRAM_FILE_CASES = [
     ("dmx_tx.pio", {}, lambda: dmx_program()),
     ("dmx_tx.pio", {"BREAK_ITERS": 18}, lambda: dmx_program(break_iters=18)),
     ("dmx_tx.pio", {"STOP_DELAY": 0}, lambda: dmx_program(stop_delay=0)),
+    # R129: the held-out Manchester receiver and both transmitters
+    ("manchester_rx.pio", {}, lambda: manchester_rx_program(120)),
+    *[("manchester_rx.pio", {"CPB": c}, lambda c=c: manchester_rx_program(c)) for c in (20, 28, 120)],
+    ("manchester_tx.pio", {}, lambda: manchester_tx_program(40)),
+    ("manchester_tx.pio", {"CPB": 36, "ZERO_EXTRA": 9}, lambda: manchester_tx_program(36, zero_first_half_extra=9)),
+    ("manchester_tx_encoded.pio", {}, lambda: manchester_tx_encoded_program(40)),
+    ("manchester_tx_encoded.pio", {"CPB": 8}, lambda: manchester_tx_encoded_program(8)),
+    ("manchester_tx_encoded.pio", {"CPB": 36, "HALF_EXTRA": 9},
+     lambda: manchester_tx_encoded_program(36, half_extra=9)),
 ]
 
 

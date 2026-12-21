@@ -1,0 +1,20 @@
+; Manchester transmitter as a timed serialiser of host-encoded half bits (held-out variant, R043). 8 words.
+; Pin 0. Registers: SET window pin 0 (count 8 in the tests); OUT window pin 0, 1 pin, shift right; CLKDIV 0.
+; Host: every bit as two half bits (not-bit, bit), 32 half bits per TX word, LSB first; idle and frame ends are the
+; host's padding (idle low). While the TX FIFO is empty PULL waits with the line at the padding's level.
+; Every half bit is one OUT with its delay; the 32nd of a word has its own copy, 3 clocks shorter, which absorbs
+; JMP, PULL and SET X. Exact down to 8 clocks per bit.
+.define CPB 40                ; clocks per bit, even, 8-514
+.define H CPB // 2
+.define HALF_EXTRA 0          ; extra clocks per half bit (a negative test)
+
+    set pindirs, 1
+    set pins, 0               ; idle low
+word:
+    pull                      ; the next word
+    set x, 30
+half:
+    out pins, 1 [H - 2 + HALF_EXTRA]  ; half bits 1-31 (+ JMP)
+    jmp x--, half
+    out pins, 1 [H - 4]       ; half bit 32 (+ JMP, PULL, SET X)
+    jmp word

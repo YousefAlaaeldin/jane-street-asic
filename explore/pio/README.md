@@ -116,8 +116,10 @@ builder program, 2000 random programs and 50000 random words exactly.
 (11, any mode: `MODE` and `HALF` are `.define` defaults), `i2c_master.pio` (23), `ws2812.pio` (9, held-out) and
 `can_rx_full.pio` (64, the canonical CAN receiver), and the held-out programs `sent_rx.pio` (12, R123: the SENT
 edge timestamper of R121), `can_tx.pio` (30), `mdio.pio` (26) and `i2s.pio` (17) (R124), `onewire.pio` (21),
-`nec_tx.pio` (22), `ps2_host.pio` (26) and `dmx_tx.pio` (17) (R125); their negative variants that change only a number
-are `.define` values (`GAP`, `PREAMBLE`, `H`, `RELEASE`, `LJ`, `RTS`, `BREAK_ITERS`, `STOP_DELAY`). Each file's header gives the registers and the host's word format.
+`nec_tx.pio` (22), `ps2_host.pio` (26) and `dmx_tx.pio` (17) (R125), `manchester_rx.pio` (14),
+`manchester_tx.pio` (29) and `manchester_tx_encoded.pio` (8) (R129); their negative variants that change only a number
+are `.define` values (`GAP`, `PREAMBLE`, `H`, `RELEASE`, `LJ`, `RTS`, `BREAK_ITERS`, `STOP_DELAY`, `CPB`,
+`ZERO_EXTRA`, `HALF_EXTRA`). Each file's header gives the registers and the host's word format.
 `test_program_files` assembles every file there, with its defaults and with the parameters other tests use (`-D` /
 `defines` replace a file's `.define` values), and checks the words equal the builder those tests load; a new `.pio`
 file without a case fails it. `python tools/d1asm.py -D MODE=3 explore/pio/programs/spi_master.pio --frame` prints

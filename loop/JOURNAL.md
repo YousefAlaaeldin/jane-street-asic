@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R129 · 2026-12-21 04:51 · WORK · B8 held-out round on D1 (spare: Manchester programs as text)
+**Hypothesis:** If the Manchester receiver and both transmitters are written as `.pio` files, with the bit time as a
+`.define` and the derived delays as expressions, each equals its builder at every bit time the tests use, with no
+program change.
+**Did:** INBOX empty (rechecked). New `explore/pio/programs/manchester_rx.pio` (14 words; `CPB`, `D = (3 * CPB) //
+4 - 4`), `manchester_tx.pio` (29; `CPB`, `H`, `ZERO_EXTRA`; the builder's `min(255, 2 * cpb)` written as `2 * CPB`,
+valid for CPB up to 126, said in the header), `manchester_tx_encoded.pio` (8; `CPB`, `HALF_EXTRA`). 7 new cases (RX
+at 20, 28, 120 clocks per bit; TX at 40 and 36 with the extra; encoded at 40, 8 and 36 with the extra). The
+compensated receiver (R039) changes the instruction list, so it stays builder-only. README and datasheet list them.
+SWD and JTAG drafted in the scratchpad for R130. No program, RTL, bench or test-logic change.
+**Measured:** the full explore/pio run started after R128 (1104 s): 110/111; the one failure is `test_program_files`,
+because I wrote `manchester_rx.pio` into `programs/` while that run had R128's `test.py` (without the case) loaded:
+my process error, not a code fault (lesson below). With the cases, `test_program_files` passes: 17 files, 14/29/8
+words = the builders, every variant. One planted fault per file (RX poll count +1, TX 0-half -> H-7, encoded 32nd
+half -> H-3) fails it; restored. `test_asm_text`, `test_info_md_examples` pass; `src/` 3/3; `git diff c09d6df --
+explore/pio/src` empty. So explore/pio is 111 tests: 110 seen passing on R128's code, plus `test_program_files`
+passing on R129's.
+**Result:** worked. 10 of 12 held-out programs (11 files) have a checked listing; SWD and JTAG remain.
+**Lesson:** none for LESSONS (tool habit: never write into a folder a running suite reads; draft elsewhere until it
+ends).
+**Inbox:** none open.
+**Next:** R130 (B8 spare): `swd_host.pio` and `jtag_host.pio` (drafted), then a full explore/pio run; R132 review.
+
+---
+
 ## R128 · 2026-12-21 04:31 · WORK · B8 held-out round on D1 (model 2, step 2: the overflow measured on the model)
 **Hypothesis:** If the reference model gets R127's proposed JMP condition 6 ("pin JMPCFG + 1 is 1") in a test-only
 subclass, then a Wiegand panel program of about 14-18 words reads H10301 frames exactly, so Yousef's question has
