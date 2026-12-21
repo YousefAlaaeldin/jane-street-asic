@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R149 · 2026-12-21 16:15 · FIX · CI: gds red on main (8000566), most likely infrastructure
+**Hypothesis:** If gds run 50790235722 (R148's commit 8000566) failed in the infrastructure, then `src/` still passes
+locally and a push with `src/` unchanged rebuilds `main` green, because R148 changed only `loop/` files and the gds
+runs of the commits before it (17d8d35, fbf5469, e9e217e, same `src/`) passed.
+**Did:** INBOX empty. CI through curl: `test` and `docs` green for 8000566; `gds` red. The jobs API shows the gds job
+stopping in "Build GDS" 2 min 7 s after it started (11:26 to 11:28 UTC), viewer, precheck and gl_test skipped; the two
+annotations only say "exit code 1". The log itself needs `gh` (logged out; the logs endpoint answers 403 without a
+token), so `loop/ci_failure.py` could not classify it. The shape (2 minutes into Build GDS, before any synthesis
+could finish, unchanged `src/`) is the one R044 read in full: an IHP PDK download timeout. This push is the rebuild.
+No RTL, test or bench change.
+**Measured:** `src/` tests 3/3 locally (this step). `git diff 17d8d35 8000566 -- src test info.yaml` empty.
+**Result:** partial: the cause is inferred, not read. Green is confirmed by this push's gds run, which a later step
+reads; if it fails the same way, the log has to be read (needs `gh`).
+**Lesson:** none new (L23's shape again; a fifth case, unconfirmed without the log).
+**Inbox:** none open.
+**Next:** read this push's gds run. If green: R150 review (150 is a multiple of 6), then model 5 step 2 (activation
+and ATR on D1). If red again: write it under "Needs you" (the log is unreadable without `gh`).
+
+---
+
 ## R148 · 2026-12-21 15:04 · WORK · B9 list (b): promotion rehearsal with the whole suite
 **Hypothesis:** If `tools/promote.sh --full` builds the tree D1's promotion produces and runs D1's whole suite there
 (not only the GL subset of R131), it passes 124/124 with D0's 3 tests in `explore/d0`, so promotion on 2027-01-01
