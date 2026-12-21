@@ -141,3 +141,4 @@ R131,2026-12-21,c09d6df,C0,explore/pio,,,,,12524,2207,,,,,14/14,"promote.sh rehe
 R132,2026-12-21,c09d6df,B9,bench,77,77,,,,,,,,,,review: B8 closed (2 models tried); review-count premise corrected; B9 written; Modbus RTU model (14th held-out model) with 4 self-tests and 5 mutation checks
 R134,2026-12-21,c09d6df,B9,explore/pio,,,5,13,12553,2207,,,,,,"Modbus RTU receiver held-out on D1 (29 words, chip-handled): RTL = model, t1.5/t3.5 at 1.50/3.50 chars on the model; held-out D1 13 = 12 chip-handled + 1 host-assisted; zero RTL change"
 R136,2026-12-21,c09d6df,B9,explore/pio,115,115,5,13,,,,,,,,"Modbus RX sample points 3 ticks early: baud margin -4..+3 % on the model (was -2..+4), +-2 % on the RTL equal to the model; zero RTL change"
+R137,2026-12-21,c09d6df,B9,explore/pio,117,117,5,13,,,,,,,,"Modbus RX at 19200 baud (CLKDIV 125) = model, uio_oe 0 from reset; 256-byte frame = model; modbus_rx.pio listing (20 .pio files); zero RTL change"

@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R137 · 2026-12-21 12:16 · WORK · B9 model 3 (Modbus RTU), step 4: 19200 baud, from reset, 256 bytes, listing
+**Hypothesis:** If the Modbus program runs at the spec's own rate (19200 baud: 3125 clocks per bit, CLKDIV 125) and
+on its longest frame (256 bytes), it gives the model's words unchanged, because the program counts ticks, not clocks,
+and one RX word per character (6875 clocks at 625 per bit) is far slower than the host port's 256-clock limit (L26);
+and since it only reads, `uio_oe` stays 0 from reset (L25). The text listing assembles to the builder's words.
+**Did:** INBOX empty (rechecked); CI for 8e96135 queued, 4867cd6's gds still running. `explore/pio/programs/
+modbus_rx.pio` (29 words; `.define N1 210`, `N2 182`, `EARLY 3`; `-D EARLY=0 -D N1=209` is R134's program), two
+`PROGRAM_FILE_CASES` rows, both versions in `asm_builder_programs` (disassemble/assemble round trip).
+`modbus_rx_run(oe_log=...)` records `uio_oe` on every clock from reset. Tests `test_modbus_rtu_19200_from_reset`
+(three frames at CLKDIV 125, words equal to the model, all "ok", `uio_oe` only 0) and `test_modbus_rtu_256_byte_frame`
+(a 256-byte frame and a short one, 266 words equal to the model, both "ok"). README row and program list, datasheet
+program list. No RTL or bench change.
+**Measured:** Modbus tests 6/6 (19200 baud 26 s, 256 bytes 30 s); `test_program_files`, `test_asm_text` pass.
+Planted fault (`.define EARLY 2` in the listing): `test_program_files` fails at exactly words 2, 15 and 21; restored.
+Full explore/pio run 117/117 (19 min); `test_info_md_examples` rerun after the datasheet edit: pass. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: B9 model 3 is complete: Modbus RTU receiver, chip-handled, 29 words, at the spec's rate, its
+longest frame, -4..+3 % senders on the model and +-2 % on the RTL, with a listing; 20 `.pio` files.
+**Lesson:** none new (L25 and L26 held as predicted; one more case each).
+**Inbox:** none open.
+**Next:** R138 review (138 = 6 x 23): close B9 model 3, choose model 4 from fundamentals, check B9's budget and the
+Converge plan (promotion 2027-01-01).
+
+---
+
 ## R136 · 2026-12-21 11:53 · WORK · B9 model 3 (Modbus RTU), step 3: baud margins
 **Hypothesis:** If every sample point of the Modbus program moves 3 ticks earlier (R135's measurement on the model),
 the fast-sender margin grows from -2 % to -4 % and the slow side stays at +3 %, with the t1.5 and t3.5 boundaries

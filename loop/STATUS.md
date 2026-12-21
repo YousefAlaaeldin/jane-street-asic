@@ -1,18 +1,19 @@
 # Status
 
-*Updated by run R136 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R137 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Converge 2027-01-01, deadline 2027-01-18 23:59 AoE (28 days left) |
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
-| Working on | **B9** (from R132): one held-out model per review until 12-31. Model 3: **Modbus RTU receiver** (frames end on silence): passed on D1 in R134, chip-handled, 29 words; baud margin -4..+3 % on the model, +-2 % on the RTL (R136). B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
+| Working on | **B9** (from R132): one held-out model per review until 12-31. Model 3: **Modbus RTU receiver** (frames end on silence): passed on D1 in R134, chip-handled, 29 words; baud margin -4..+3 % on the model, +-2 % on the RTL (R136); 19200 baud, from reset, 256-byte frame, `modbus_rx.pio` (R137): **model 3 complete**. B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
 | Flexibility score | **D1: 13 held-out = 12 chip-handled + 1 host-assisted (SENT)**; Modbus RTU receiver passed in R134; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **115/115** (R136); bench self-tests 77/77 (R132); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
-| Programs as text | all 12 held-out and the designed examples: 19 `.pio` files checked word for word against the builders (R123-R130) |
+| Tests | `src/` (D0) 3/3; explore/pio **117/117** (R137); bench self-tests 77/77 (R132); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
+| Programs as text | every held-out program and the designed examples: 20 `.pio` files checked word for word against the builders (R123-R137) |
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R137 (work): Modbus at 19200 baud (CLKDIV 125) = model, `uio_oe` 0 from reset; 256-byte frame whole (266 words = model); `modbus_rx.pio` listing (planted define caught); explore/pio 117/117.
 - R136 (work): Modbus sample points 3 ticks early: senders -4..+3 % decode on the model (was -2..+4), +-2 % gives the model's words on the RTL; planted R134 program fails the margin test; explore/pio 115/115.
 - R135 (work, partial, no code): model sweep: R134's Modbus program takes -2..+4 % (fast side thin); sample points 3 ticks earlier give -4..+3 %, boundaries unchanged; not committed (the PC stalled 05:42-07:32, session over its limit).
 - R134 (work): Modbus RTU on D1, 29 words, chip-handled: RTL = model; boundaries at 1.50 / 3.50 characters; held-out 12 -> 13. A first version drifted (delay after the last sample), found on the model.
@@ -20,12 +21,9 @@
 - R132 (review): B8 closed (done when met; R123-R125 and R129-R131 raised no score, same cause twice); the "two models before Converge" premise corrected (11-16 steps a day); B9 written with every step defined; Modbus RTU model (4 self-tests, 5 mutations, sourced); self-tests 77/77.
 - R131 (work): promotion rehearsed again: GL 14/14, text+formal 4/4 (19 `.pio` files), D0 3/3, `promote_ok=1`.
 - R130 (work): `swd_host.pio`, `jtag_host.pio`: every held-out program listed; explore/pio 111/111.
-- R128 (work): Wiegand's overflow on the model only: with a second-pin JMP condition an 18-word panel reads H10301 exactly; garbage on the frozen ISA.
 
 ## Next up
-1. **B9 model 3 (R137):** 19200 baud at CLKDIV 125, `uio_oe` 0 from reset (L25), a 256-byte frame (L26); then
-   `modbus_rx.pio` checked word for word against the builder. R138 review.
-2. **R138 review:** model 4. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
+1. **R138 review** (138 = 6 x 23): close B9 model 3; choose model 4. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
 - **`gh` is logged out** (since 2026-12-19: keyring token invalid, HTTP 401). `git push` works; reading CI and

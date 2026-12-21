@@ -1,0 +1,53 @@
+; Modbus RTU receiver (held-out protocol, R134; sample points moved R136). 29 words. Chip-handled: the chip delimits
+; frames and applies t1.5 and t3.5; the host checks parity and the CRC-16.
+; Registers: in_base 0 (the line on input pin 0), JMP pin 0, IN shifts right; CLKDIV = clocks per bit / 25
+; (25 ticks per bit: 125 at 19200 baud and 60 MHz).
+; Host: one RX word per character: [7:0] data, [8] parity bit, [9] stop bit (0 = framing error). 0x0000FFFF after a
+; character means it came after more than t1.5 of silence (the frame is incomplete: discard it); 0xFFFFFFFF is the
+; end of a frame (t3.5 of silence).
+; Every sample is EARLY ticks before its bit middle: senders from 4 % fast to 3 % slow decode (EARLY 0: 2 % fast).
+; After each character a two-stage silence timer polls the line: stage 1 (2 ticks a poll, N1) covers t1.5, stage 2
+; (3 ticks a poll, N2) up to t3.5. Each stage has its own entry into the character code, timed like the WAIT path.
+; Y is the late flag while a character is received; X counts its bits and is 0xFFFF after it (JMP X-- falls through
+; at 0 and decrements), which makes the marker words.
+.define N1 210                ; stage 1 polls: t1.5
+.define N2 182                ; stage 2 polls: t3.5
+.define EARLY 3               ; ticks before the bit middles
+
+start:
+    set y, 0                  ; a new frame: not late
+    wait 0 pin 0              ; start edge
+    set x, 9 [10 - EARLY]     ; 10 samples: 8 data, parity, stop
+char:
+    jmp pin, start [1]        ; the start bit's middle: high again = a glitch
+bit:
+    nop [22]
+    in pins, 1                ; sample, then every 25 ticks
+    jmp x--, bit              ; no delay after the sample: the silence timer polls before the stop bit ends (R134)
+    in null, 22               ; right-justify the 10 bits
+    push
+    jmp !y, s1                ; not late
+    in x, 16                  ; late: 0x0000FFFF after the character
+    in null, 16
+    push
+s1:
+    set y, N1                 ; up to t1.5 of silence
+g1:
+    jmp pin, w1               ; still idle
+    set y, 0 [7 - EARLY]      ; a start bit inside t1.5: the next character
+    set x, 9
+    jmp char
+w1:
+    jmp y--, g1
+    set y, N2                 ; up to t3.5
+g2:
+    jmp pin, w2
+    set y, 1 [7 - EARLY]      ; a start bit after t1.5: late
+    set x, 9
+    jmp char
+w2:
+    jmp y--, g2 [1]           ; 3 ticks a poll
+    in x, 16                  ; t3.5 of silence: the end of the frame
+    in x, 16
+    push                      ; 0xFFFFFFFF
+    jmp start

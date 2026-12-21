@@ -119,8 +119,8 @@ receiver with destuffing, resynchronisation and ACK in 64 instructions, and prot
 instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
 host that branches on the target's ACK (29), a JTAG host that walks the TAP itself (26),
-a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17) and a
-SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
+a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
+that ends frames on silence (29) and a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
 ### What has been shown to work

@@ -4966,6 +4966,7 @@ def asm_builder_programs():
         "canrx_full_idle": canrx_full_program(CANFULL_IDLE),
         "canrx_full_drain": canrx_full_program(CANFULL_IDLE, err_drain=True),
         "canrx_full_delim": canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True),
+        "modbus_rx": modbus_rx_program(), "modbus_rx_r134": modbus_rx_program(209, early=0),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5073,6 +5074,9 @@ PROGRAM_FILE_CASES = [
     *[("jtag_host.pio", {"H": h}, lambda h=h: jtag_program(h)) for h in (4, 5, 8)],
     ("jtag_host.pio", {}, lambda: jtag_program(4)),
     ("jtag_host.pio", {"H": 5, "NO_EXIT": 1}, lambda: jtag_program(5, no_exit_tms=True)),
+    # R137: the held-out Modbus RTU receiver; EARLY 0 / N1 209 is R134's version
+    ("modbus_rx.pio", {}, lambda: modbus_rx_program()),
+    ("modbus_rx.pio", {"EARLY": 0, "N1": 209}, lambda: modbus_rx_program(209, early=0)),
 ]
 
 
@@ -5591,11 +5595,18 @@ async def test_modbus_rtu_model(dut):
     assert [st for st, _ in dec(bad_crc=(2,))] == ["ok", "ok", "crc"]
 
 
-async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, send_cpb=None, **send_kw):
+async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, send_cpb=None, oe_log=None, **send_kw):
     """Load the program, let bench ModbusMaster send `frames` (even parity), reading the RX FIFO whenever it holds a
     word. `gaps` per frame in characters, as `modbus_line`. `send_cpb`: the sender's clocks per bit when its baud rate
-    is off (the program keeps CLKDIV = cpb / 25)."""
+    is off (the program keeps CLKDIV = cpb / 25). `oe_log`: a set that gets uio_oe on every clock from reset (L25)."""
     host = await reset(dut)
+    watching = [oe_log is not None]
+    if oe_log is not None:
+        async def watch():
+            while watching[0]:
+                await FallingEdge(dut.clk)
+                oe_log.add(int(dut.uio_oe.value))
+        cocotb.start_soon(watch())
     cpb_tx = send_cpb or cpb
     mst = ModbusMaster(dut.clk, in_bit(dut, "uio_in", 0), cpb_tx)          # idle high before the program runs
     await load(host, modbus_rx_program(), in_base=0, jmp_pin=0, in_right=True, clkdiv=cpb // MB_TICKS)
@@ -5618,6 +5629,7 @@ async def modbus_rx_run(dut, frames, cpb, frame_gap_chars=4.0, gaps=None, send_c
     await r
     while (await status(host)) & 0x20:
         got.extend(await read_words(host, 1))
+    watching[0] = False
     return got
 
 
@@ -5666,3 +5678,37 @@ async def test_modbus_rtu_baud_2pct(dut):
         model = modbus_rx_model(modbus_line(frames, cpb * f), cpb)
         assert got == model, (f, [hex(w) for w in got], [hex(w) for w in model])
         assert modbus_host_decode(got) == [("ok", fr) for fr in frames], (f, modbus_host_decode(got))
+
+
+# ---- R137 (B9 step 4): Modbus RTU at 19200 baud from reset, and a 256-byte frame (no RTL change) ----
+
+@cocotb.test()
+async def test_modbus_rtu_19200_from_reset(dut):
+    """R137: at 19200 baud and 60 MHz (3125 clocks per bit, CLKDIV 125, the spec's rate for t1.5 and t3.5 in
+    characters) the bench master's three frames arrive word for word as the model predicts and decode "ok"; from
+    reset to the last word the program never turns on a pin driver (L25: uio_oe is 0 on every clock)."""
+    cpb = 3125
+    oe = set()
+    got = await modbus_rx_run(dut, MB_RX_FRAMES, cpb, oe_log=oe)
+    model = modbus_rx_model(modbus_line(MB_RX_FRAMES, cpb), cpb)
+    assert got == model, ([hex(w) for w in got], [hex(w) for w in model])
+    assert modbus_host_decode(got) == [("ok", f) for f in MB_RX_FRAMES], modbus_host_decode(got)
+    assert oe == {0}, oe
+
+
+MB_MAX = rtu_frame(0x05, 0x10, bytes((i * 37 + 11) & 0xFF for i in range(252)))     # 256 bytes, Modbus's longest ADU
+
+
+@cocotb.test()
+async def test_modbus_rtu_256_byte_frame(dut):
+    """R137 (L26): Modbus's longest frame, 256 bytes back to back, then a short one: at 625 clocks per bit one RX word
+    per character is one word per 6875 clocks, far slower than the host port needs (256 at best), so the host keeps
+    up: 256 + 1 + 8 + 1 words, equal to the model, both frames "ok"."""
+    cpb = 625
+    frames = [MB_MAX, MB_RX_FRAMES[0]]
+    assert len(MB_MAX) == 256
+    got = await modbus_rx_run(dut, frames, cpb)
+    model = modbus_rx_model(modbus_line(frames, cpb), cpb)
+    assert got == model, (len(got), len(model))
+    assert len(got) == 256 + 1 + len(MB_RX_FRAMES[0]) + 1
+    assert modbus_host_decode(got) == [("ok", f) for f in frames], [st for st, _ in modbus_host_decode(got)]
