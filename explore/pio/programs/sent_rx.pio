@@ -1,0 +1,27 @@
+; SENT (SAE J2716) receiver as an edge timestamper (held-out protocol, R121). 12 words. Host-assisted: the chip
+; measures, the host decodes.
+; Registers: in_base 0 (the SENT line on input pin 0), JMP pin 0, IN shifts left; CLKDIV 0.
+; Host: one RX word per falling edge, [15:0] = X at that edge. X counts down by one every 3 clocks through the low and
+; the high part of every pulse alike, so the difference of two words (mod 2^16) is one falling-edge-to-falling-edge
+; interval in units of 3 clocks. The host takes the tick from each 56-tick sync interval, then the status nibble, the
+; 6 data nibbles and the CRC-4 (12-27 ticks each), and checks the CRC and the 1/64 sync rule.
+; Both X-- jumps target the next instruction, so X passing 0 (where JMP X-- falls through) changes nothing.
+
+    set x, 0
+    jmp x--, idle             ; X = 0 -> 0xFFFF (falls through either way)
+idle:
+    wait 1 pin 0              ; idle high
+    wait 0 pin 0              ; the first falling edge
+edge:
+    in x, 16                  ; timestamp
+    push
+low:
+    jmp x--, low_pin          ; low part: count (3 clocks a loop)
+low_pin:
+    jmp pin, high             ; line high: the high part
+    jmp low
+high:
+    jmp x--, high_pin [1]     ; high part: count (3 clocks a loop)
+high_pin:
+    jmp pin, high             ; still high
+    jmp edge                  ; fell: timestamp

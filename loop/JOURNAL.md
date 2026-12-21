@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R123 · 2026-12-21 04:09 · WORK · B8 held-out round on D1 (spare step: SENT as an example program)
+**Hypothesis:** If the SENT receiver is written as text in `programs/sent_rx.pio`, then it assembles to exactly the
+12 words `sent_rx_program()` loads (no program change), and judges get a readable listing of D1's only measuring
+program, because R112's `test_program_files` already checks every file there against its builder.
+**Did:** Preflight: no lock, tree clean, up to date; INBOX empty; CI through curl (`gh` still logged out): `test`,
+`docs` and `gds` green on R120-R122 (92d1b4e). New `explore/pio/programs/sent_rx.pio` (labels for the low and high
+loops, header with registers, the host's word format and the decode steps); one case in `PROGRAM_FILE_CASES`; README
+"Example programs" and the datasheet draft's examples paragraph name it. `promote.sh` already copies `programs/`.
+No program, RTL, bench or test-logic change.
+**Measured:** `test_program_files` passes with the new case (12 words = builder); planted fault (the high loop's
+`[1]` delay dropped) fails it, restored after. `test_asm_text` and `test_info_md_examples` pass. Full explore/pio
+suite not rerun (one table row added; 110/110 at R122). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+Note: `COCOTB_TEST_FILTER` with a `|` breaks `make`'s shell line; run one test name per call.
+**Result:** worked as expected; B8's first model is complete with a text listing.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R124/R125: more held-out programs as `.pio` files (CAN 2.0A transmit, MDIO, I2S) so the write-up can show
+every held-out listing, each checked by `test_program_files`; R126 review: bench sensor's first-edge fix and the
+second model.
+
+---
+
 ## R122 · 2026-12-21 01:16 · WORK · B8 held-out round on D1 (step 2: SENT pause, from reset, shortest tick)
 **Hypothesis:** If the harness adds a pause pulse, watches the pin drivers from reset, and sweeps the tick on the
 model, then SENT on D1 needs no program change for any of it, because the program only timestamps falling edges

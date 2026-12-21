@@ -5037,6 +5037,7 @@ PROGRAM_FILE_CASES = [
     ("ws2812.pio", {}, lambda: ws2812_program()),
     ("ws2812.pio", {"T1": 36, "T2": 12}, lambda: ws2812_program(t_first=36, t_second=12)),
     ("can_rx_full.pio", {}, lambda: canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)),
+    ("sent_rx.pio", {}, lambda: sent_rx_program()),   # R123: the held-out SENT receiver (R121)
 ]
 
 

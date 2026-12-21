@@ -114,7 +114,8 @@ bit:
 ```
 
 More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
-receiver with destuffing, resynchronisation and ACK in 64 instructions) are in `programs/`. Each file's header lists
+receiver with destuffing, resynchronisation and ACK in 64 instructions, a SENT receiver that timestamps every
+falling edge for the host to decode, in 12) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
 ### What has been shown to work
