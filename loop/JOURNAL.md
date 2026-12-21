@@ -17,6 +17,41 @@ Template:
 
 ---
 
+## R139 · 2026-12-21 12:56 · WORK · B9 model 4 (HDLC on NRZI), step 1: paper count
+**Hypothesis:** If NRZI is decoded by the program counter (one bit window per line level, the level known from where
+the program is) and the stuff/flag/abort decisions come from one run counter, an HDLC receiver fits D1 in about 30-40
+words, chip-handled under R054, with zero RTL change.
+**Did:** INBOX empty (rechecked). Paper only, no code. Counters first (L18): the obvious layout needs three (the
+bit window's poll timer, the run of 1s, the bit count for octets), and D1 has two, as CAN did (R089). Unrolling the
+run of 1s into the program (k ones seen, k = 0..6, per level) frees X for the bit count but costs about 100 words.
+**Layout chosen: push run lengths, not bits.** Y times each bit window (center to center, a `jmp pin` poll every 2
+ticks); X counts the run of 1s from 5 down. No edge in a window is a 1: `jmp x--` back to the same level's window
+(nothing pushed). An edge is a 0: delay to the new bit's center, `in x, 16` and `push` (the word says how many 1s came
+before this 0: X = 1..5 is 5 - X ones then a 0; X = 0 is five 1s and a stuffed 0, dropped), `set x, 5`, and `jmp pin`
+picks the window for the new level. When `jmp x--` falls through (a sixth 1) the program enters a second window pair:
+an edge is a flag (push X = 0xFFFF as 0xFFFF0000), no edge an abort (push 0xFF000000, then WAIT for the next edge at
+either level). Count: start and level dispatch 3, window HIGH 5 (falling edge needs a `jmp pin` over a `jmp edge`,
+since JMP tests pin = 1), window LOW 4, edge path 4, six-ones windows 8, flag 4, abort and hunt about 6: **about 34
+words** of 64. Host: expands the run words into bits, drops the flag's leading 0 before each flag word, packs octets,
+checks the bit count mod 8, the 4-octet minimum and the FCS (R054 allows the check; the decisions NRZI, clock,
+destuffing, flag and abort are on the chip, so chip-handled). Host load: one word per 0 bit at most (all-zero data:
+one per bit); with the bench host's 408 clocks per word (L26) about 146 kbit/s at 60 MHz, AX.25's 9600 baud is
+6250 clocks per bit. Clock: re-timed on every edge, at most 7 bit times without one; at 32 ticks a bit and a poll
+every 2, the margin is roughly (16 - 2) / (7 x 32), about 6 %. Asymmetry to settle on the model: the HIGH window's
+edge exit is one tick later than the LOW one's. Start-up and idle mark: from reset the program waits in the hunt
+(no word); idle after a closing flag gives one abort word, which the host ignores outside a frame.
+**Measured:** nothing on the chip (paper step); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked on paper: chip-handled in about 34 words; the third counter is avoided by pushing runs, not bits
+or octets.
+**Lesson:** candidate C37: when a receiver is one counter short, push what the counters already hold (here the run
+length, which the destuffer needs anyway) and let the host expand it, instead of adding a counter for packing.
+**Inbox:** none open.
+**Next:** R140 (B9 model 4, step 2): `hdlc_rx_program` in explore/pio's tests at 32 ticks a bit, model first (L21)
+against `hdlc.line_bits` / `nrzi`, the host decode (`hdlc_host_decode`: run words to octets), then the RTL against
+`HdlcSender`.
+
+---
+
 ## R138 · 2026-12-21 12:41 · REVIEW · B9: model 3 closed; model 4 (HDLC on NRZI) written
 **Hypothesis:** If this review closes Modbus RTU on its measurements and writes a fourth model for a primitive no
 held-out has tested (data in the change between samples, frames delimited by an in-stream pattern), the next work

@@ -1005,6 +1005,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   every edge (the longest level is 7 bits), what goes to the host (one RX word per octet, an end word with the
   bit count mod 8); R140 the program on D1, RTL equal to the model; R141 margins (sender rate, from reset, a long
   frame); R142 the `.pio` listing; then (a)-(d) below. R144 review.
+- **Progress:** model 4, step 1 (R139, paper): chip-handled in about 34 words. NRZI by the program counter (a bit
+  window per line level); Y times the window, X counts the run of 1s; the program pushes one word per 0 bit holding
+  the run length before it (X = 0: a stuffed 0), a flag word (0xFFFF0000) and an abort word (0xFF000000), so no
+  third counter packs octets: the host expands runs, packs octets, checks alignment, length and FCS.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

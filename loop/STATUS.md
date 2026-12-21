@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R138 (review) on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R139 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,17 +13,17 @@
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R139 (work, paper): HDLC/NRZI receiver on D1 chip-handled in about 34 words: NRZI by PC state, one run counter for stuff/flag/abort, one word per 0 bit with the run length (no octet counter needed).
 - R138 (review): B9 model 3 closed (5 steps vs budget 4: R135 lost to the PC stall); boundaries re-swept on the final program: 1.50 / 3.50; model 4 `hdlc.py` (5 self-tests, 5 mutations, RFC 1662 + AX.25 2.2); C36 stays a candidate.
 - R137 (work): Modbus at 19200 baud (CLKDIV 125) = model, `uio_oe` 0 from reset; 256-byte frame whole (266 words = model); `modbus_rx.pio` listing (planted define caught); explore/pio 117/117.
 - R136 (work): Modbus sample points 3 ticks early: senders -4..+3 % decode on the model (was -2..+4), +-2 % gives the model's words on the RTL; planted R134 program fails the margin test; explore/pio 115/115.
 - R135 (work, partial, no code): model sweep: R134's Modbus program takes -2..+4 % (fast side thin); sample points 3 ticks earlier give -4..+3 %, boundaries unchanged; not committed (the PC stalled 05:42-07:32, session over its limit).
 - R134 (work): Modbus RTU on D1, 29 words, chip-handled: RTL = model; boundaries at 1.50 / 3.50 characters; held-out 12 -> 13. A first version drifted (delay after the last sample), found on the model.
 - R133 (work, paper): Modbus RTU on D1 is chip-handled on paper in about 22-24 words (UART loop + a two-stage silence timer on JMP PIN, end and late marker words).
-- R132 (review): B8 closed (done when met; R123-R125 and R129-R131 raised no score, same cause twice); the "two models before Converge" premise corrected (11-16 steps a day); B9 written with every step defined; Modbus RTU model (4 self-tests, 5 mutations, sourced); self-tests 77/77.
 
 ## Next up
-1. **B9 model 4 (R139-R142):** HDLC/NRZI receiver on D1: R139 paper count (NRZI by PC state, the stuff/flag/abort
-   run counter, words to the host), R140 program = model on the RTL, R141 margins, R142 `.pio` listing. R144 review.
+1. **B9 model 4 (R140-R142):** HDLC/NRZI receiver on D1 (R139: about 34 words on paper): R140 program = model on
+   the RTL, R141 margins, R142 `.pio` listing. R144 review.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
