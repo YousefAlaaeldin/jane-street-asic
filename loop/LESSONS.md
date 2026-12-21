@@ -251,10 +251,20 @@ Confidence: medium.*
   swapped (planted in R111); only the hand-written CAN receiver text, compared with the Python builder's words,
   caught it. Pair every round-trip test with one source written independently of the code under test. *Evidence:
   R111 (one case, a planted fault). Confidence: low.*
+- **C34 (R121). A bench sender that sets its first level at once and later ones on clock edges makes its first
+  interval a clock short for one kind of sampler.** SENT's sensor set the line low immediately and then waited on
+  falling edges, so started just after a rising edge its first low pulse and its sync interval were each one clock
+  short for a design sampling on rising edges; D1's RTL then differed from the cycle-exact model by one count in
+  some words. Start every timed sender on the edge it uses for the rest (R126: `SentSensor.send(align=True)`, with a
+  self-test that measures both cases on a rising-edge sampler; the harness fails without it). Near L24 (bench timing
+  hiding sample points) but a different cause. *Evidence: R121 (one case), R126 (measured: 19 and 223 clocks for 20
+  and 224). Confidence: low.*
 - (R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
   yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and
   leave this list. C25, C26 and C29 stay candidates, one case each.
+  R126: C34 (R121) added and kept a candidate: one case, now measured and fixed opt-in in the bench. None new from
+  R122-R125 (R123-R125 wrote program listings). C25, C26 and C29 stay candidates, one case each.
   R114: none new from R110-R113 beyond C29, which stays a candidate: one case, a planted fault.
   R108: C27 (R105) and C28 (R107) merged into L29, with R106; C25 and C26 stay candidates, one case each.
   R102: R100's and R101's candidates (a coverage gate for random tests; a mutant behind a guard needs a timing

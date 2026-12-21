@@ -81,9 +81,16 @@ class SentSensor:
         for _ in range(clocks):
             await FallingEdge(self.clk)
 
-    async def send(self, frames, pause: int | None = None, idle_ticks: int = 20) -> None:
+    async def send(self, frames, pause: int | None = None, idle_ticks: int = 20, align: bool = False) -> None:
         """frames: list of (status, [data nibbles]). Every interval is rounded to whole clocks from a running time, so
-        a fractional tick spreads its error instead of piling it up."""
+        a fractional tick spreads its error instead of piling it up.
+
+        `align` (R126): wait for a falling clock edge before the first level, so every segment, the first included,
+        starts on a falling edge. Without it the first level is set at once and every later one at a falling edge,
+        so a send started just after a rising edge has a first low segment one clock short for a design that samples
+        on rising edges (found in R121). The default keeps the original behaviour."""
+        if align:
+            await FallingEdge(self.clk)
         t, now = 0.0, 0
         tick = self.tick
         for k, (status, data) in enumerate(frames):

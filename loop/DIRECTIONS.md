@@ -919,6 +919,20 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   numeric negative variant as a `.define`. R125: the older held-out programs; then the R126 review.
 - **Progress:** spare (R125): `onewire.pio`, `nec_tx.pio`, `ps2_host.pio`, `dmx_tx.pio` as text, equal to their
   builders. 9 of 12 held-out programs have a listing (missing: Manchester RX/TX, SWD, JTAG).
+- **R126 review: continue, second model written.** Scored against the exit criteria: model 1 (SENT) passed on D1 in
+  R121 within its 3-step budget (host-assisted). Stated plainly: R123-R125 produced no score gain and no new lesson
+  (R123 was the spare; R124-R125 wrote program listings, useful for the write-up but outside B8's hypothesis), so by
+  PROTOCOL's wording B8 was stalled. Cause: rule 5 adds models only in reviews, so work steps in B8 cannot raise the
+  held-out score once a model is passed; that is now evidence under the STATUS question to Yousef, and the rule is
+  unchanged. Second model chosen by the primitive it tests (not list order): **Wiegand** (`bench/protocols/wiegand.py`,
+  4 self-tests, 5 mutation checks, sources in `bench/CHANGELOG.md`). DCC was dropped as the second model: its natural
+  receiver (wait for an edge, sample after a fixed delay, branch on the level) is Manchester RX's primitive (R037),
+  so it adds no coverage. Wiegand asks for two things no held-out has: telling which of two lines pulsed, and ending
+  a frame on silence. Also: `SentSensor.send(align=True)` (C34), opt-in, harness switched to it.
+- **Steps for model 2:** R127 paper count first: D1 branches on one pin (JMP PIN) and blocks on one pin (WAIT), so
+  decide on paper whether a program can tell DATA0 from DATA1 on the chip (chip-handled), only by sampling both lines
+  for the host (host-assisted), or not at all; R128 the program on D1 (or the overflow written up, per the park rule);
+  R129 spare (timing limits, from reset L25). R132 review.
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

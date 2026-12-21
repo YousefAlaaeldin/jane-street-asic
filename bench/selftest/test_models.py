@@ -7,7 +7,7 @@ import random
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 
 from bench.protocols.i2c import I2cMaster, I2cSlave, OpenDrainLine, design_puller
 from bench.protocols.onewire import OneWireMaster, OneWireSlave, crc8, make_rom
@@ -23,6 +23,7 @@ from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
 from bench.protocols.i2s import I2sReceiver, I2sSender
+from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
@@ -2117,6 +2118,48 @@ async def test_sent_wire_timing(dut):
 
 
 @cocotb.test()
+async def test_sent_send_align(dut):
+    """R126: a send started just after a rising clock edge, seen by a sampler on rising edges (as a design sees its
+    input pin): without `align` the first low pulse is one clock short (19 of 20 clocks at 4 clocks per tick), the
+    later ones are exact, and the sync gap is one clock short too (223 for 224); with `align=True` every low pulse is 20 clocks and every falling-edge gap is the wire's
+    (224 for the sync, 60 for status 3)."""
+    line = out_bit(dut, "sense", 6)
+    data = [1, 2, 3, 4, 5, 6]
+    results = {}
+    for align in (False, True):
+        await start(dut)
+        snd = SentSensor(dut.clk, in_bit(dut, "drive", 6), tick=4)
+        await ClockCycles(dut.clk, 4)
+        falls, lows, stop = [], [], [False]
+
+        async def rec():
+            prev, t, down = line(), 0, None
+            while not stop[0]:
+                await RisingEdge(dut.clk)
+                t += 1
+                v = line()
+                if prev == 1 and v == 0:
+                    falls.append(t)
+                    down = t
+                if prev == 0 and v == 1:
+                    lows.append(t - down)
+                prev = v
+
+        await RisingEdge(dut.clk)
+        r = cocotb.start_soon(rec())
+        await snd.send([(3, data)], align=align)
+        stop[0] = True
+        await r
+        results[align] = (lows, [b - a for a, b in zip(falls, falls[1:])])
+    lows, gaps = results[False]
+    assert lows[0] == 19 and lows[1:] == [20] * 9, lows
+    assert gaps[0] == 223 and gaps[1:] == [60, 52, 56, 60, 64, 68, 72, 56], gaps
+    lows, gaps = results[True]
+    assert lows == [20] * 10, lows
+    assert gaps == [224, 60, 52, 56, 60, 64, 68, 72, 56], gaps
+
+
+@cocotb.test()
 async def test_sent_rejects_bad_sensors(dut):
     """Each broken sensor is caught with the right reason (L7): a wrong CRC nibble in the 3rd frame, a legacy-CRC
     sensor (no final zero step), a clock that drifts 3 % per frame (sync pulses differ by more than 1/64), low pulses
@@ -2131,3 +2174,129 @@ async def test_sent_rejects_bad_sensors(dut):
         await snd.send(frames)
         err = await sent_done(rcv, task, dut)
         assert err and reason in err, f"{kw}: expected '{reason}', got {err}"
+
+
+# ---- Wiegand (R126) ----
+
+WG_FRAMES = [(1, 741), (0, 0), (255, 65535), (0x5A, 0x1234), (200, 40000)]
+
+
+async def wiegand_setup(dut, us=2, panel_kw=None, **reader_kw):
+    await start(dut)
+    pnl = WiegandPanel(dut.clk, out_bit(dut, "sense", 4), out_bit(dut, "sense", 5), us=us, **(panel_kw or {}))
+    rdr = WiegandReader(dut.clk, in_bit(dut, "drive", 4), in_bit(dut, "drive", 5), us=us, **reader_kw)
+    await ClockCycles(dut.clk, 4)
+
+    async def guarded():
+        try:
+            await pnl.run()
+            return None
+        except AssertionError as e:
+            return str(e)
+    return pnl, rdr, cocotb.start_soon(guarded())
+
+
+async def wiegand_done(pnl, task, dut):
+    await ClockCycles(dut.clk, 20)
+    pnl.stop()
+    return await task
+
+
+def wiegand_parity_by_count(facility, card):
+    """H10301 written from the vendors' description, independently of the model: P (even over the 12 bits after it),
+    8 facility bits, 16 card bits, P (odd over the 12 bits before it), as a string."""
+    body = format(facility, "08b") + format(card, "016b")
+    first = "0" if body[:12].count("1") % 2 == 0 else "1"
+    last = "1" if body[12:].count("1") % 2 == 0 else "0"
+    return first + body + last
+
+
+@cocotb.test()
+async def test_wiegand_h10301(dut):
+    """The model's H10301 bits equal Telaeris's worked example (facility 1, card 741 -> 10000000100000010111001011)
+    and an independent string version on 2000 random cards; decode inverts them; flipping any single one of the 26
+    bits of any of 50 frames is refused by a parity check."""
+    assert "".join(map(str, h10301_bits(1, 741))) == "10000000100000010111001011"
+    rng = random.Random(126)
+    cards = [(rng.randrange(256), rng.randrange(65536)) for _ in range(2000)] + WG_FRAMES
+    for fc, card in cards:
+        bits = h10301_bits(fc, card)
+        assert "".join(map(str, bits)) == wiegand_parity_by_count(fc, card), (fc, card)
+        assert h10301_decode(bits) == (fc, card)
+    for fc, card in cards[:50]:
+        for k in range(26):
+            bits = h10301_bits(fc, card)
+            bits[k] ^= 1
+            try:
+                h10301_decode(bits)
+            except AssertionError as e:
+                assert "parity" in str(e)
+            else:
+                assert False, (fc, card, k)
+
+
+@cocotb.test()
+async def test_wiegand_loopback(dut):
+    """Five H10301 frames back to back decode exactly at the nominal timing (50 us pulses 1 ms apart), at the SIA
+    limits (20 us and 100 us pulses, 200 us apart), and with a fractional interval (733.3 us), at 2 clocks per us."""
+    for kw in (dict(), dict(pulse_us=20, interval_us=200), dict(pulse_us=100, interval_us=200),
+               dict(interval_us=733.3)):
+        pnl, rdr, task = await wiegand_setup(dut, **kw)
+        for fc, card in WG_FRAMES:
+            await rdr.send(h10301_bits(fc, card))
+        assert await wiegand_done(pnl, task, dut) is None, kw
+        assert [h10301_decode(f) for f in pnl.frames] == WG_FRAMES, (kw, pnl.frames)
+
+
+@cocotb.test()
+async def test_wiegand_wire_timing(dut):
+    """Hand-checked wire, recorded at every clock independently of both models: at 1 clock per us, bits 0 1 1 0 are
+    falling edges on DATA0 at 0 and 3000 and on DATA1 at 1000 and 2000 (relative to the first), every low pulse 50
+    clocks, never both lines low, both idle high after; a 4-bit panel takes it as one frame."""
+    pnl, rdr, task = await wiegand_setup(dut, us=1, panel_kw=dict(n_bits=4))
+    d0, d1 = out_bit(dut, "sense", 4), out_bit(dut, "sense", 5)
+    falls, lows, both, stop = {0: [], 1: []}, [], [0], [False]
+
+    async def rec():
+        prev, t, down = (d0(), d1()), 0, {}
+        while not stop[0]:
+            await FallingEdge(dut.clk)
+            t += 1
+            v = (d0(), d1())
+            both[0] += v == (0, 0)
+            for k in (0, 1):
+                if prev[k] == 1 and v[k] == 0:
+                    falls[k].append(t)
+                    down[k] = t
+                if prev[k] == 0 and v[k] == 1:
+                    lows.append(t - down[k])
+            prev = v
+
+    r = cocotb.start_soon(rec())
+    await rdr.send([0, 1, 1, 0])
+    stop[0] = True
+    await r
+    assert await wiegand_done(pnl, task, dut) is None
+    t0 = falls[0][0]
+    assert [t - t0 for t in falls[0]] == [0, 3000] and [t - t0 for t in falls[1]] == [1000, 2000], falls
+    assert lows == [50] * 4 and both[0] == 0, (lows, both)
+    assert d0() == 1 and d1() == 1
+    assert pnl.frames == [[0, 1, 1, 0]], pnl.frames
+
+
+@cocotb.test()
+async def test_wiegand_rejects_bad_readers(dut):
+    """Each broken reader is caught with the right reason (L7): 15 us pulses, 110 us pulses, pulses 150 us apart, a
+    bit sent on both lines at once, a 25-bit frame, a parity error (the 5th bit flipped)."""
+    good = h10301_bits(1, 741)
+    flipped = list(good)
+    flipped[4] ^= 1
+    cases = [(dict(pulse_us=15), good, "pulse of"), (dict(pulse_us=110), good, "pulse of"),
+             (dict(interval_us=150), good, "apart"), (dict(both_low=(3,)), good, "both low"),
+             (dict(), good[:25], "frame of 25 bits"), (dict(), flipped, "parity")]
+    for kw, bits, reason in cases:
+        pnl, rdr, task = await wiegand_setup(dut, **kw)
+        await rdr.send(bits)
+        err = await wiegand_done(pnl, task, dut)
+        assert err and reason in err, f"{kw}: expected '{reason}', got {err}"
+

@@ -228,3 +228,37 @@
   Mutation checks (not committed): seed 0 fails 2 tests; no zero-nibble step fails 3; nibbles 11 + n fail 3; no
   1/64 check and no low-pulse check each fail the broken-sensor test. Not modelled: the status nibble's serial
   messages, a status-in-CRC sensor, analog edges. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-21 (R126 review): two additions.
+  (1) `sent.SentSensor.send` gains `align=False` (opt-in): with `align=True` the first level waits for a falling clock
+  edge like every later one. The default is unchanged. Why: R121 found that a send started just after a rising edge
+  has its first low pulse and its sync interval one clock short for a design sampling on rising edges (measured
+  here: 19 and 223 clocks for 20 and 224). New self-test `test_sent_send_align` measures both cases on a rising-edge
+  sampler; with `align` made a no-op it fails. D1's SENT harness now uses `align=True` instead of its own falling-edge
+  wait (without either, its RTL-vs-model comparison fails). This tightens the stimulus and loosens no check.
+  (2) the thirteenth held-out model, `wiegand.py`: the Wiegand reader interface with the design as the **panel**
+  (B8's second model; the first held-out that asks the design to tell which of two lines pulsed, and to end a frame
+  on silence). `WiegandReader` drives DATA0 and DATA1 (idle high; a 0 is a low pulse on DATA0, a 1 on DATA1; every
+  level changes on a falling clock edge, C34); options `pulse_us`, `interval_us` (fractional allowed), `both_low`.
+  `WiegandPanel` (partner and reference) raises, phrased on the wire, on a pulse outside 20-100 us, pulses closer
+  than 200 us, both lines low at once, a frame of the wrong length (ended by 25 ms of silence), an H10301 parity
+  error. `h10301_bits` / `h10301_decode`: even parity over the first 13 bits, 8-bit facility, 16-bit card (MSB
+  first), odd parity over the last 13. Sources (fetched 2026-12-21; the SIA AC-01-1996.10 text itself is paywalled,
+  so its numbers are as vendors quote them): Suprema (https://support.supremainc.com/en/support/solutions/articles/
+  24000028006: "following the SIA standard", width 20-100 us, interval 200 us-20 ms); Baltech
+  (https://docs.baltech.de/developers/wiegand.html: both wires idle high, pulses never overlap, default 50 us / 2 ms);
+  HID "Understanding card formats" (https://www.idesco.com/files/articles/HID%20-%20Understanding%20card%20formats.pdf:
+  zeros on DATA0, ones on DATA1, H10301 layout and parity coverage); SimonsVoss
+  (https://help.simons-voss.com/system3060/srel3/en-GB/1447490315.html: bit numbers of both parity spans, MSB first);
+  Keri (https://kerisys.com/?p=972: 100 us / 1 ms nominal); Telaeris (https://telaeris.com/down-and-dirty-with-wiegand:
+  facility 1, card 741 = 10000000100000010111001011); Tibbo (https://docs.tibbo.com/object_ser_mode_wiegand: a frame
+  ends by timeout). Sources disagree on the typical pulse (50 or 100 us) and interval (1 or 2 ms); the defaults are
+  50 us / 1 ms, inside every range. No source gives a standard end-of-frame timeout: 25 ms is ours, longer than the
+  20 ms longest interval. "Both lines low is an error" is our reading of "never overlap" (a rule for the sender).
+  Self-tests (4): `test_wiegand_h10301` (Telaeris's example; 2000 random cards against an independent string
+  version; every single-bit flip of 50 frames refused), `test_wiegand_loopback` (5 frames at nominal timing, at the
+  SIA limits 20 and 100 us pulses 200 us apart, and at a 733.3 us interval), `test_wiegand_wire_timing` (a
+  hand-checked wire at 1 clock per us: falls on DATA0 at 0 and 3000, DATA1 at 1000 and 2000, lows 50), and
+  `test_wiegand_rejects_bad_readers` (15 and 110 us pulses, 150 us apart, both low, 25 bits, a parity error, each
+  by name). Mutation checks (not committed): odd parity made even, no both-low check, no minimum pulse width, no
+  minimum interval, the reader's lines swapped: each fails a test. Review-run addition (GUARDRAILS rule 5).
+

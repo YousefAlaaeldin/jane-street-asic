@@ -5243,11 +5243,10 @@ async def sent_rx_run(dut, frames, tick, pause=None, oe_log=None, **sensor_kw):
                 await FallingEdge(dut.clk)
                 oe_log.add(int(dut.uio_oe.value))
         cocotb.start_soon(watch())
-    # SentSensor sets its first level at once and every later one at a falling clock edge, so started just after a
-    # rising edge its first segment is a clock short for a design that samples on rising edges; start it on a
-    # falling edge so every interval is what the reference model sees (bench fix noted for the R126 review)
-    await FallingEdge(dut.clk)
-    await snd.send(frames, pause=pause)
+    # align (R126): the sensor's first level waits for a falling clock edge like every later one, so every interval is
+    # what the reference model sees (R121 started it on a falling edge by hand: without that the first segment is a
+    # clock short for a design that samples on rising edges)
+    await snd.send(frames, pause=pause, align=True)
     done[0] = True
     await r
     while (await status(host)) & 0x20:

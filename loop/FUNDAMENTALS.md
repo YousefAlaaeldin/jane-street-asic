@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R120 (2026-12-21).*
+*Last reviewed: R126 (2026-12-21).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -194,6 +194,16 @@ where a frame ends **[evidence: R088]**. *Unit note (R088):* CAN's 1.58 % is a p
 may differ by 2 df, about 3.2 %; the bench's sweeps (perfect receiver, off-rate sender) measure that relative offset,
 so R071's +-0.5 % is about df 0.25 %, and the comparisons with 1.58 % written before R088 understate the gap by 2. That is the case D4's assists (edge-tracking clock recovery,
 destuffing, CRC) or a larger program memory would have to answer.
+
+Measuring codes (R121-R122): D1 measures pulse lengths well (a count-down on X, 3 clocks per count, pushed at each
+edge: SENT's 180-clock tick read to a few clocks, exact down to 10 clocks per tick on the model) but cannot turn a
+length into a value on the chip when the unit is set by the sender (SENT's tick comes from each sync pulse: a
+division), nor check an XOR CRC. So a code whose symbols are lengths in a sender-set unit is **host-assisted** on
+D1: the chip is a timestamper, the host decodes **[evidence: R121]**. A code with a fixed threshold (one length
+short, another long, as in DCC or Manchester) is different: a timed poll decides it on the chip, which is the
+Manchester receiver's primitive (R037) **[belief, from R037's structure]**. Untested so far: telling *which of two
+lines* moved. D1 branches on one pin (JMP PIN) and blocks on one pin (WAIT); a protocol that puts 0s and 1s on two
+separate wires (Wiegand) tests whether that is enough **[belief: the R126 model, tried from R127]**.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
 **Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below

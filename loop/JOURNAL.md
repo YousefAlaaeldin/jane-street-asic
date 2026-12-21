@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R126 · 2026-12-21 04:16 · REVIEW · B8 judged after SENT; SENT sensor align; Wiegand model
+**Hypothesis:** If this review fixes the SENT sensor's first-edge timing as an opt-in addition, admits that B8's
+work steps stalled after SENT, and writes a second model chosen for a primitive no held-out tests (two lines,
+frame end by silence), then the remaining Explore steps can again raise the top score item, because rule 5 lets
+models in only here.
+**Why a review now:** R126 is a multiple of 6.
+**Did:** INBOX empty (rechecked). Read R120-R125. Advisor consulted on the review's shape: make the sensor fix an
+opt-in keyword (rule 5: additions only), choose the model by its primitive, say B8 stalled. Bench: `SentSensor.send`
+gains `align=False`; with `align=True` the first level waits for a falling edge. New self-test
+`test_sent_send_align`. D1's SENT harness uses `align=True` in place of its own falling-edge wait (not both: two
+waits would shift the line). Model: a research subagent collected vendor sources (Suprema quoting SIA, Baltech, HID,
+SimonsVoss, Keri, Telaeris, Tibbo; SIA's own text is paywalled); new `bench/protocols/wiegand.py` (`WiegandReader`,
+`WiegandPanel`, `h10301_bits`, `h10301_decode`), 4 self-tests, CHANGELOG entry with URLs and disagreements, bench
+README row. DCC was dropped as the second model: same primitive as Manchester RX (R037). DIRECTIONS: B8 judged
+(continue; stalled stated, cause rule 5) and model 2's steps written before any program. FUNDAMENTALS: measuring
+codes are host-assisted on D1 (no division, no XOR), fixed-threshold codes are Manchester's primitive, two-line
+codes untested. LESSONS: C34 added as a candidate (one case, now measured).
+**Measured:** align self-test: without `align` the first low pulse is 19 clocks and the sync gap 223 (for 20 and
+224), with it every pulse and gap exact; fails with `align` a no-op. D1's harness without align: RTL and model differ
+by one count (0xed41 vs 0xed40); with it the 4 SENT tests pass (26 s). Wiegand: Telaeris's example bits exact;
+2000 random cards equal an independent version; 5 mutations (odd parity made even, no both-low check, no minimum
+pulse, no minimum interval (its first attempt did not apply and was redone), lines swapped) each fail a test.
+Bench self-tests 68/68 -> 73/73. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done. B8 continues with model 2 (Wiegand).
+**Lesson:** C34 (candidate). None promoted.
+**Inbox:** none open.
+**Next:** R127 (B8): Wiegand on D1, paper count first: can one JMP pin and one WAIT pin tell DATA0 from DATA1 on the
+chip, or only by sampling both lines for the host?
+
+---
+
 ## R125 · 2026-12-21 04:13 · WORK · B8 held-out round on D1 (spare: older held-out programs as text)
 **Hypothesis:** If four older held-out programs (1-Wire master, NEC IR transmitter, PS/2 host, DMX512 transmitter)
 are written as `.pio` files the same way as R124's, each equals its builder with no program change, because they use
