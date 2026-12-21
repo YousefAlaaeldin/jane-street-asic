@@ -4947,6 +4947,29 @@ def program_text(name):
 CANRX_FULL_TEXT = program_text("can_rx_full.pio")   # R111 kept it here as a string; R112 moved it to the file
 
 
+# R154: the 59 words of the ISO 7816-3 reader that passed in R151-R153, written out before the text moved to
+# programs/iso7816_reader.pio: the ISO tests load that file, so it is checked against this list, not against itself.
+ISO_READER_WORDS = [
+    0x100000, 0x100506, 0x200000, 0x300442, 0x000036, 0x000446, 0x000034, 0x000448,
+    0x00003B, 0x10060A, 0x300021, 0x1007B8, 0xF00000, 0xF00400, 0xF00000, 0xF00400,
+    0x00008D, 0x00044A, 0x400001, 0x00050B, 0x100400, 0x000016, 0x300450, 0xF00000,
+    0x000457, 0x100004, 0x000402, 0x300450, 0x0001A0, 0x10060A, 0x10035B, 0x000507,
+    0x00045C, 0x400030, 0x00050B, 0x400001, 0x0005B1, 0x1003B8, 0xF00400, 0xF00000,
+    0xF00400, 0x000186, 0x000543, 0x100106, 0x500400, 0xF00000, 0x000402, 0x400001,
+    0x0005A5, 0x1003B8, 0xF00400, 0xF00000, 0xF00400, 0x000192, 0x00054F, 0x100107,
+    0x100600, 0x1003B8, 0x000507,
+]
+
+
+def iso_reader_words(yb: int = 184):
+    """The frozen words with another YB: the operand of the four `set y, YB` (addresses 11, 37, 49, 57)."""
+    words = list(ISO_READER_WORDS)
+    for i in (11, 37, 49, 57):
+        assert words[i] & 0x3FF == pa.Y << 8 | 184, i
+        words[i] = words[i] & ~0xFF | yb
+    return words
+
+
 def asm_builder_programs():
     """Every program builder in this suite, with the parameters the tests use (name -> words)."""
     progs = {
@@ -4969,6 +4992,7 @@ def asm_builder_programs():
         "canrx_full_delim": canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True),
         "modbus_rx": modbus_rx_program(), "modbus_rx_r134": modbus_rx_program(209, early=0),
         "hdlc_rx": hdlc_rx_program(),
+        "iso7816_reader": iso_reader_words(),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5084,6 +5108,9 @@ PROGRAM_FILE_CASES = [
     ("hdlc_rx.pio", {"DH": 13}, lambda: hdlc_rx_program(dh=13)),
     ("hdlc_rx.pio", {"D": 1}, lambda: hdlc_rx_program(d=1)),
     ("hdlc_rx.pio", {"N": 10}, lambda: hdlc_rx_program(n=10)),
+    # R154: the held-out ISO 7816-3 T=0 reader, against its frozen words; YB 153 is the short etu R151's test rejects
+    ("iso7816_reader.pio", {}, lambda: iso_reader_words()),
+    ("iso7816_reader.pio", {"YB": 153}, lambda: iso_reader_words(yb=153)),
 ]
 
 
@@ -6021,83 +6048,7 @@ async def test_hdlc_256_octet_frame(dut):
 
 # ---- R151 (B9 model 5, step 2): ISO 7816-3 T=0 reader, activation and ATR (no RTL change) ----
 
-ISO_READER_TEXT = """
-; ISO/IEC 7816-3 reader (interface device), T=0, direct convention. R151: activation and receive; R152: send.
-; Pins: 0 I/O (open drain: value 0, direction switched), 1 CLK (side-set value), 2 RST (SET pins).
-; SETCFG base 0 count 3, OUTCFG base 0 count 1, INCFG 0, JMPCFG 0, SIDECFG base 1 count 1 (values), IN shifts
-; right, OUT shifts right, CLKDIV 8: one instruction per half card clock (3.75 MHz at 60 MHz).
-; CLK never pauses: every instruction alternates side 1 / side 0 and has no delay, and there is no WAIT. The only
-; instructions that can stall are PULL (dispatch) and PUSH: the host keeps the TX FIFO ahead and the RX FIFO read.
-; Host words: [1:0] command, [17:2] n.  0 IDLE: n + 1 card clocks, then RST high (a no-op once activated).
-; 1 ACT: RST low, then as IDLE (n >= 399 for 400 card clocks low).  2 RECV: one character, or a timeout word after
-; n + 1 card clocks of idle line.  3 SEND: [12:2] are 11 I/O pin directions, one per etu (1 = pull low: start,
-; data LSB first, parity, inverted by the host, then 0: released from 10 etu); at 11 etu the line is read and pushed:
-; 0x80000000 taken, 0 the card's error signal (the host sends the character again, at least 2 etu later).
-; RX words: a character is ISR[31:22] = parity, data 7..0, start bit (low 22 bits 0); a timeout is 0xFFFF0000
-; (bit 22 set). Parity is kept in the program counter (copies E: even 1s so far, O: odd); a character whose parity
-; is wrong (O after the parity bit) gets the error signal: I/O low from 10.5 etu for 1 etu. The host drops it.
-.define YB 184          ; one etu: 3 + 4 * (YB + 1) + 1 = 744 instructions = 372 card clocks
-.define YS 91           ; start edge seen -> start-bit sample: 8 + 4 * YS = 372 instructions (half an etu)
-init:   set pins, 0         side 0      ; RST low
-        set pindirs, 6      side 1      ; drive CLK and RST, I/O released
-disp:   pull                side 0
-        out x, 2            side 1
-        jmp !x, idle        side 0
-        jmp x--, d1         side 1
-d1:     jmp !x, act         side 0
-        jmp x--, d2         side 1
-d2:     jmp !x, recv        side 0
-send:   set x, 10           side 1      ; 3 SEND: 11 levels, one etu each
-sbit:   out pindirs, 1      side 0
-        set y, YB           side 1
-        nop                 side 0
-sl:     nop                 side 1
-        nop                 side 0
-        nop                 side 1
-        jmp y--, sl         side 0      ; 4 + 4 * (YB + 1) = 744 instructions a level
-        jmp x--, sbit       side 1
-        in pins, 1          side 0      ; 11 etu: high = taken, low = the card's error signal
-        jmp e8              side 1      ; push it
-act:    set pins, 0         side 1      ; RST low
-        jmp idle            side 0
-idle:   out x, 16           side 1
-iloop:  nop                 side 0
-        jmp x--, iloop      side 1
-        set pins, 4         side 0      ; RST high
-        jmp disp            side 1
-recv:   out x, 16           side 1      ; timeout in card clocks
-rpoll:  jmp pin, rwait      side 0      ; high: keep waiting
-        set x, 10           side 1      ; start edge: 10 samples (start, 8 data, parity)
-        set y, YS           side 0
-        jmp e4              side 1      ; half an etu to the start bit's middle
-rwait:  jmp x--, rpoll      side 1
-        in x, 16            side 0      ; timeout: 0xFFFF0000
-        jmp e8              side 1
-e0:     in pins, 1          side 0      ; E: an even number of 1s so far
-        jmp pin, o2         side 1
-e2:     set y, YB           side 0
-e3:     nop                 side 1
-e4:     nop                 side 0
-        nop                 side 1
-        jmp y--, e3         side 0
-        jmp x--, e0         side 1
-e8:     set pindirs, 6      side 0      ; 10.5 etu: release I/O (after an error signal)
-        push                side 1
-        nop                 side 0
-        jmp disp            side 1
-o0:     in pins, 1          side 0      ; O: an odd number of 1s so far
-        jmp pin, e2         side 1
-o2:     set y, YB           side 0
-o3:     nop                 side 1
-        nop                 side 0
-        nop                 side 1
-        jmp y--, o3         side 0
-        jmp x--, o0         side 1
-        set pindirs, 7      side 0      ; 10.5 etu, parity wrong: the error signal
-        set x, 0            side 1
-        set y, YB           side 0
-        jmp e4              side 1      ; 1 etu in E's loop, then e8 releases and pushes
-"""
+ISO_READER_TEXT = program_text("iso7816_reader.pio")   # R154 moved the text there; its words: ISO_READER_WORDS
 ISO_CFG = dict(base=0, count=3, out_base=0, out_count=1, in_base=0, in_right=True, side_base=1, side_count=1,
                jmp_pin=0, clkdiv=8)
 ISO_IDLE, ISO_ACT, ISO_RECV = 0, 1, 2

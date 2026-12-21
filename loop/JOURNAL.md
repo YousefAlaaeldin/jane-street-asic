@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R154 · 2026-12-22 00:12 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 5: the listing
+**Hypothesis:** If the 59 passing words are written out before the text moves to a file, then the ISO tests can load
+the shipped file itself and the listing cannot drift from the program that passed.
+**Did:** INBOX empty; CI (curl): `test`, `docs` and `gds` green on 8cb2674, 32ba2e5 and 5c205c7. The words were dumped
+from the string in `test.py` at 5c205c7 into `ISO_READER_WORDS`, then the text moved to
+`explore/pio/programs/iso7816_reader.pio` (`ISO_READER_TEXT` reads it, as the CAN receiver does). The file's header
+gains the host's obligations from R153 (stall points, 3 etu to answer, CLKDIV 7-30). `test_program_files` checks the
+file with its defaults and with `YB=153` (R151's planted short etu) against the frozen list, the expected words
+patched in the list and not assembled from the file; the list joins the disassembler round trip in `test_asm_text`.
+D1's README names the listing.
+**Measured:** 59 words, equal to the frozen list. A planted `set x, 11` for `set x, 10` in the file fails
+`test_program_files` at word 29; restored. `test_asm_text`, `test_program_files`, `test_info_md_examples` and the 3
+ISO model tests 6/6 (469 s); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the RTL ISO tests and
+the rest of the suite (the words loaded are identical to R153's, 130/130).
+**Result:** worked. Every held-out program has a listing again (22 files).
+Tool note: to run several tests by name use `COCOTB_TESTCASE=a,b,c`; a `COCOTB_TEST_FILTER` with `|` or `$` is
+mangled by make and its shell and matches nothing (`tests_total=0`).
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R155 the datasheet draft (`explore/pio/docs/info.md`: fifteen protocols, the reader's row, concurrency and
+the host deadline, stale test counts), and a parallel runner for the 38-minute suite; R156 review.
+
+---
+
 ## R153 · 2026-12-21 21:54 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 4: margins and the full suite
 **Hypothesis:** If the reader's timing is all in instructions, then ATR delays at both ends of 400-40000, any
 CLKDIV that keeps CLK in 1-5 MHz, and a host slower than every clock all work unchanged, and the only limit is the

@@ -1071,6 +1071,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   card), two stall points (dispatch PULL, receive PUSH), host latency clean to 17000 clocks (bound: the 3-etu IDLE,
   17856), CLK stops at 24000; full suite 130/130. For the R156 review: a late-answering card needs a bench option
   (rule 5), not added.
+- **Progress:** model 5, step 5 (R154): `programs/iso7816_reader.pio`, the file the ISO tests now load, checked
+  against the 59 words frozen before the move (a planted wrong operand fails it). R155 is the datasheet.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
