@@ -260,6 +260,11 @@ Confidence: medium.*
   self-test that measures both cases on a rising-edge sampler; the harness fails without it). Near L24 (bench timing
   hiding sample points) but a different cause. *Evidence: R121 (one case), R126 (measured: 19 and 223 clocks for 20
   and 224). Confidence: low.*
+- **C38 (R142). Sweep the margin of every path a frame runs only once, with the least the standard allows.** D1's
+  HDLC receiver re-synchronises after an idle line through a separate hunt path with its own delay; R141's sweep
+  (no idle) never ran it, and the bench's two opening flags gave it a second chance, so a one-tick error there was
+  invisible until one opening flag (RFC 1662's minimum) and a 6 % slow sender lost frames. *Evidence: R142 (one
+  program, found on the model). Confidence: low.*
 - **C36 (R134). In a receiver that looks for the next start after each character, put the bit loop's delay before
   the sample.** D1's Modbus receiver first had it after: the last sample's delay hid the next start bit, which was
   then seen 5 ticks late, and the error grew by about 2 ticks per back-to-back character until bytes shifted.

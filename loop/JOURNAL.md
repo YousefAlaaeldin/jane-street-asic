@@ -17,6 +17,42 @@ Template:
 
 ---
 
+## R142 · 2026-12-21 13:42 · WORK · B9 model 4 (HDLC on NRZI), step 4: idle, a long frame, the listing
+**Hypothesis:** If the line goes idle (15+ 1s, RFC 1662 5.4) between frames, the receiver sends one abort word per
+idle stretch, which the host ignores, and loses no frame across R141's rate range; a 256-octet frame ending in zero
+octets (one RX word per bit, the host's heaviest load: a word per 640 clocks against about 408 to read one, L26)
+equals the model; and `hdlc_rx.pio` assembles to the builder's words.
+**Did:** Session start 13:38; INBOX empty; CI through curl (`gh` still logged out): `test` and `docs` green for
+7274c27 and 8be41bd, gds runs in progress. `programs/hdlc_rx.pio` (39 words, defines `N`, `D`, `DH`) and three
+`PROGRAM_FILE_CASES` rows (defaults, `-D D=1`, `-D DH=13`; `-D N=10` too). Tests: `hdlc_idle_bits` (frame groups
+with `idle` 1s and `open_flags` flags after each), `test_hdlc_idle_between_frames_model`,
+`test_hdlc_idle_between_frames` (RTL; bench `HdlcReceiver` watches the same line), `test_hdlc_256_octet_frame`.
+`hdlc_line` and `hdlc_rx_run` take NRZI `levels` (the bench's `send_levels`; no bench change). README, DIRECTIONS.
+**Found on the way:** my first idle test asserted one abort word per idle stretch at every rate and failed at 7 1s,
+7 % fast (the seven 1s read as six and a flag: harmless outside a frame). Measuring every case then showed a real
+fault: at 6 % slow the abort count rose (5-6) while frames still decoded, because the bench opens each group with
+two flags; with **one** opening flag after idle (legal: RFC 1662 needs one) a 6 % slow sender lost frames (decoded
+2 or 1 of 4). The cause is the hunt path's delay from the first edge to the bit center (`dh`), used only after an
+abort or idle, so R141's sweep (no idle) never reached it. Sweep of `dh` 8-22, idle 7/15/16/40, one opening flag:
+13: -7..+5 %; **14 and 15: -7..+6** (same at 0.2 % steps); 16+: the fast side shrinks. `dh` 13 -> 14 (the smaller
+change). Program word 2 and 5 change (delay field only); still 39 words.
+**Measured:** model: idle 15/16/40 with one or two opening flags at -7, -3, 0, +3, +6 %: four frames "ok", one
+abort word per idle stretch (3); idle 7 from -7 to +6 %: "ok"; `dh` 13 planted: "ok" at +5 %, frames lost at +6 %.
+RTL: idle 15 (exact) and 40 (sender 3 % slow) with one opening flag = model word for word, all "ok", bench
+`HdlcReceiver` reports the same four frames. 256-octet frame (258 with FCS, 56 zero octets) then a short one: 1310 RX
+words = model, both "ok" (24 s). Listing = builder for 4 parameter sets. Full explore/pio 124/124 (20 min), `src/`
+3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked, and it fixed a fault: HDLC's receiver now takes -7..+6 % after an idle line as well as inside
+frames; the host keeps up with one word per bit at 640 clocks per bit.
+**Lesson:** candidate C38: a path run once per frame (here the hunt after idle) needs its own margin sweep with the
+least the standard allows (one opening flag); bench defaults that are generous (two flags) give it a second chance
+and hide its timing error. Related to L21 (the model sweep found it at once).
+**Inbox:** none open.
+**Next:** R143 (B9 list (a)): the datasheet draft's limits section (one pin-branch source, no division, no XOR, with
+the R127-R128 numbers). R144 review (model 4 closed; model 5 chosen).
+
+---
+
 ## R141 · 2026-12-21 13:16 · WORK · B9 model 4 (HDLC on NRZI), step 3: margins
 **Hypothesis:** If the sender's rate is swept on the model, the receiver takes about +-6 %, because the bit clock is
 re-timed on every edge and at most 7 bit times pass without one (R139's estimate); a wrong re-timing delay (planted

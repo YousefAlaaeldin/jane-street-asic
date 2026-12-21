@@ -1,0 +1,71 @@
+; HDLC receiver on an NRZI line (held-out protocol, R140; delays chosen R141, R142). 39 words. Chip-handled: the
+; chip decodes NRZI, recovers the bit clock, removes stuffed 0s and finds flags and aborts; the host packs octets and
+; checks alignment, the 4-octet minimum and the FCS-16.
+; Registers: in_base 0 (the line on input pin 0), JMP pin 0, IN shifts right; CLKDIV = clocks per bit / 32
+; (32 ticks per bit: 20 at 640 clocks per bit; at 9600 baud and 60 MHz, 195 gives 6240 clocks per bit for the
+; sender's 6250, 0.2 % apart, well inside the margin below).
+; Host: a word X << 16 with X = 1..5 is (5 - X) 1s then a 0; X = 0 is five 1s and a stuffed 0 (drop the 0).
+; 0xFFFF0000 is a flag (its leading 0 is the last bit pushed before it: drop it); 0xFF000000 is an abort, also sent
+; once when the line goes idle after a closing flag (ignore it outside a frame).
+; NRZI by the program counter: one bit window per line level, from bit center to bit center, a JMP PIN poll every 2
+; ticks (Y counts N polls); an edge in the window is a 0, none a 1. X counts the run of 1s down from 5; a sixth 1
+; (JMP X-- falls through: X = 0xFFFF) enters a second window pair, where an edge is a flag and none a seventh 1.
+; Senders from 7 % fast to 6 % slow decode, also after an idle line with one opening flag (R141, R142; D 1 only
+; to 1 % slow, DH 13 only to 5 % slow after idle).
+.define N 14                  ; polls per bit window
+.define D 12                  ; from an edge to the new bit's center (13 ticks with the IN)
+.define DH 14                 ; from the hunt's edge to the bit's center (R142: 13 lost frames after idle)
+
+start:
+    jmp pin, hunt_h
+hunt_l:                       ; line low: wait for the next edge (after an abort or idle); not pushed
+    wait 1 pin 0
+    set x, 5 [DH]
+    jmp w_h
+hunt_h:
+    wait 0 pin 0
+    set x, 5 [DH]
+    jmp w_l
+w_l:                          ; line low; the window starts at a bit center
+    set y, N
+p_l:
+    jmp pin, e_l              ; rose: a 0
+    jmp y--, p_l
+    jmp x--, w_l              ; no edge: a 1
+six_l:                        ; a sixth 1
+    set y, N
+q_l:
+    jmp pin, e_l              ; rose: a flag (X = 0xFFFF)
+    jmp y--, q_l
+    in x, 8                   ; a seventh 1: abort (0xFF000000)
+    push
+    jmp hunt_l
+e_l:                          ; a 0 (or a flag); the new level is high
+    in x, 16 [D]
+    push
+    set x, 5
+    jmp w_h
+w_h:                          ; line high
+    set y, N
+p_h:
+    jmp pin, still_h
+    in x, 16 [D]              ; fell: a 0; the new level is low
+    push
+    set x, 5
+    jmp w_l
+still_h:
+    jmp y--, p_h
+    jmp x--, w_h              ; no edge: a 1
+six_h:
+    set y, N
+q_h:
+    jmp pin, still_6h
+    in x, 16 [D]              ; fell: a flag
+    push
+    set x, 5
+    jmp w_l
+still_6h:
+    jmp y--, q_h
+    in x, 8                   ; abort
+    push
+    jmp hunt_h

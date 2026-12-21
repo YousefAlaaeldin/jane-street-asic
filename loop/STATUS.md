@@ -1,29 +1,29 @@
 # Status
 
-*Updated by run R141 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R142 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Converge 2027-01-01, deadline 2027-01-18 23:59 AoE (28 days left) |
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
-| Working on | **B9** (from R132): one held-out model per review until 12-31. Model 3: **Modbus RTU receiver** (frames end on silence): passed on D1 in R134, chip-handled, 29 words; baud margin -4..+3 % on the model, +-2 % on the RTL (R136); 19200 baud, from reset, 256-byte frame, `modbus_rx.pio` (R137): **model 3 complete**. Model 4 (R138): **HDLC on an NRZI line**: passed on D1 in R140, chip-handled, 39 words; senders -7..+6 % on the model, +-3 % on the RTL (R141). B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
+| Working on | **B9** (from R132): one held-out model per review until 12-31. Model 3: **Modbus RTU receiver** (frames end on silence): passed on D1 in R134, chip-handled, 29 words; baud margin -4..+3 % on the model, +-2 % on the RTL (R136); 19200 baud, from reset, 256-byte frame, `modbus_rx.pio` (R137): **model 3 complete**. Model 4 (R138): **HDLC on an NRZI line**: passed on D1 in R140, chip-handled, 39 words; senders -7..+6 % on the model, +-3 % on the RTL (R141); idle mark, a 256-octet frame, `hdlc_rx.pio`, and a fix: hunt delay 13 -> 14 (one opening flag after idle lost frames at 6 % slow) (R142): **steps (1)-(4) done**. B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
 | Flexibility score | **D1: 14 held-out = 13 chip-handled + 1 host-assisted (SENT)**; Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **121/121** (R141); bench self-tests 82/82 (R138); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
-| Programs as text | every held-out program and the designed examples: 20 `.pio` files checked word for word against the builders (R123-R137) |
+| Tests | `src/` (D0) 3/3; explore/pio **124/124** (R142); bench self-tests 82/82 (R138); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
+| Programs as text | every held-out program and the designed examples: 21 `.pio` files checked word for word against the builders (R123-R142) |
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R142 (work): HDLC idle mark (7-40 1s) and a 256-octet frame (1310 words) = model; fault found and fixed: after idle, one opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14); `hdlc_rx.pio`; 124/124.
 - R141 (work): HDLC margins: re-timing delay 12 by a sweep: senders -7..+6 % on the model (d 1 planted: fails at +2 %); +-3 % = model on the RTL, `uio_oe` 0 from reset; 121/121.
 - R140 (work): HDLC/NRZI receiver on D1, 39 words, chip-handled: RTL = model (four frames, an abort); held-out 13 -> 14; explore/pio 119/119.
 - R139 (work, paper): HDLC/NRZI receiver on D1 chip-handled in about 34 words: NRZI by PC state, one run counter for stuff/flag/abort, one word per 0 bit with the run length (no octet counter needed).
 - R138 (review): B9 model 3 closed (5 steps vs budget 4: R135 lost to the PC stall); boundaries re-swept on the final program: 1.50 / 3.50; model 4 `hdlc.py` (5 self-tests, 5 mutations, RFC 1662 + AX.25 2.2); C36 stays a candidate.
 - R137 (work): Modbus at 19200 baud (CLKDIV 125) = model, `uio_oe` 0 from reset; 256-byte frame whole (266 words = model); `modbus_rx.pio` listing (planted define caught); explore/pio 117/117.
 - R136 (work): Modbus sample points 3 ticks early: senders -4..+3 % decode on the model (was -2..+4), +-2 % gives the model's words on the RTL; planted R134 program fails the margin test; explore/pio 115/115.
-- R135 (work, partial, no code): model sweep: R134's Modbus program takes -2..+4 % (fast side thin); sample points 3 ticks earlier give -4..+3 %, boundaries unchanged; not committed (the PC stalled 05:42-07:32, session over its limit).
 
 ## Next up
-1. **B9 model 4 (R142-R143):** HDLC/NRZI receiver (passed R140, 39 words; margins R141): R142 a 256-octet frame
-   (L26), idle mark of 15+ 1s between frames, then `hdlc_rx.pio`; R143 from B9's list (a)-(d). R144 review.
+1. **R143 (B9 list (a)):** the datasheet draft's limits section (one pin-branch source, no division, no XOR; the
+   R127-R128 numbers). **R144 review:** model 4 (HDLC) closed, model 5 chosen.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

@@ -5078,6 +5078,11 @@ PROGRAM_FILE_CASES = [
     # R137: the held-out Modbus RTU receiver; EARLY 0 / N1 209 is R134's version
     ("modbus_rx.pio", {}, lambda: modbus_rx_program()),
     ("modbus_rx.pio", {"EARLY": 0, "N1": 209}, lambda: modbus_rx_program(209, early=0)),
+    # R142: the held-out HDLC receiver on an NRZI line; D 1 and DH 13 are the planted delays the margin tests reject
+    ("hdlc_rx.pio", {}, lambda: hdlc_rx_program()),
+    ("hdlc_rx.pio", {"DH": 13}, lambda: hdlc_rx_program(dh=13)),
+    ("hdlc_rx.pio", {"D": 1}, lambda: hdlc_rx_program(d=1)),
+    ("hdlc_rx.pio", {"N": 10}, lambda: hdlc_rx_program(n=10)),
 ]
 
 
@@ -5717,14 +5722,14 @@ async def test_modbus_rtu_256_byte_frame(dut):
 
 # ---- R140 (B9): held-out HDLC receiver on an NRZI line (ISA frozen at c09d6df; no RTL change) ----
 
-from bench.protocols.hdlc import HdlcSender, with_fcs, line_bits as hdlc_line_bits, nrzi as hdlc_nrzi, \
+from bench.protocols.hdlc import HdlcSender, HdlcReceiver, with_fcs, line_bits as hdlc_line_bits, nrzi as hdlc_nrzi, \
     fcs16 as hdlc_fcs16, GOOD_FCS as HDLC_GOOD, MIN_OCTETS as HDLC_MIN
 
 HD_TICKS = 32                 # ticks per bit: CLKDIV = clocks per bit / 32
 HD_FLAG, HD_ABORT = 0xFFFF0000, 0xFF000000
 
 
-def hdlc_rx_program(n: int = 14, d: int = 12, dh: int = 13):
+def hdlc_rx_program(n: int = 14, d: int = 12, dh: int = 14):
     """HDLC receiver on an NRZI line on input pin 0 (in_base 0, JMP pin 0, IN shifts right), 32 ticks per bit.
     NRZI by the program counter: one bit window per line level (center to center, a JMP PIN poll every 2 ticks, Y
     the poll count `n`); an edge in the window is a 0, none a 1. X counts the run of 1s down from 5. A 1 pushes
@@ -5733,7 +5738,8 @@ def hdlc_rx_program(n: int = 14, d: int = 12, dh: int = 13):
     window: an edge is a flag (pushes 0xFFFF0000, the same code as a 0), none an abort (pushes 0xFF000000, then waits
     for the next edge: `dh` from it to the center). The host expands the runs, drops the flag's leading 0, and checks
     octets, length and FCS. 39 instructions. R141: `d` 12 (was 10) centers the sender-rate range: -7..+6 % on the
-    model (d 10: -8..+5)."""
+    model (d 10: -8..+5). R142: `dh` 14 (was 13): after an idle line a single opening flag from a 6 % slow sender
+    was read as an abort and its frames lost (dh 13: -7..+5 % after idle; 14 and 15: -7..+6, as inside frames)."""
     return [
         jmp(4, PIN),                 # 0 START
         wait(1, 0),                  # 1 HUNT_L: the next edge (a 0 after idle or an abort): not pushed
@@ -5781,10 +5787,11 @@ HD_RX_FRAMES = [with_fcs(bytes([0x7E, 0xFF, 0xFF, 0x7D, 0x00, 0x3F])), with_fcs(
                 with_fcs(bytes([0xFF] * 8)), with_fcs(bytes([0x96, 0x70]))]
 
 
-def hdlc_line(frames, cpb, lead=500, **kw):
-    """The line clock by clock as bench HdlcSender drives it (same running-time rounding), then idle high."""
+def hdlc_line(frames, cpb, lead=500, levels=None, **kw):
+    """The line clock by clock as bench HdlcSender drives it (same running-time rounding), then idle high.
+    `levels` (R142): NRZI levels to send instead of `frames`, as `HdlcSender.send_levels` takes them."""
     line, t, now = [1] * lead, 0.0, 0
-    for v in hdlc_nrzi(hdlc_line_bits(frames, **kw)):
+    for v in (levels if levels is not None else hdlc_nrzi(hdlc_line_bits(frames, **kw))):
         t += cpb
         n = round(t) - now
         line.extend([v] * n)
@@ -5844,9 +5851,9 @@ async def test_hdlc_model(dut):
     assert dec([bytes([1, 2, 3]), HD_RX_FRAMES[3]]) == [("short", bytes([1, 2, 3])), ("ok", HD_RX_FRAMES[3])]
 
 
-async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, oe_log=None, **send_kw):
-    """Load the program, let bench HdlcSender send `frames`, reading the RX FIFO whenever it holds a word. `oe_log`:
-    a set that gets uio_oe on every clock from reset (L25)."""
+async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, oe_log=None, levels=None, **send_kw):
+    """Load the program, let bench HdlcSender send `frames` (or NRZI `levels`, R142), reading the RX FIFO whenever
+    it holds a word. `oe_log`: a set that gets uio_oe on every clock from reset (L25)."""
     host = await reset(dut)
     watching = [oe_log is not None]
     if oe_log is not None:
@@ -5869,7 +5876,10 @@ async def hdlc_rx_run(dut, frames, cpb, send_cpb=None, oe_log=None, **send_kw):
                 await ClockCycles(dut.clk, 200)
 
     r = cocotb.start_soon(reader())
-    await snd.send(frames, **send_kw)
+    if levels is not None:
+        await snd.send_levels(levels)
+    else:
+        await snd.send(frames, **send_kw)
     await ClockCycles(dut.clk, int(4 * (send_cpb or cpb)))
     done[0] = True
     await r
@@ -5930,3 +5940,79 @@ async def test_hdlc_rate_3pct_from_reset(dut):
         assert got == model, (f, [hex(w) for w in got], [hex(w) for w in model])
         assert hdlc_host_decode(got) == [("ok", fr) for fr in HD_RX_FRAMES], (f, hdlc_host_decode(got))
         assert oe == {0}, oe
+
+
+# ---- R142 (B9 step 4): HDLC idle mark between frames, a 256-octet frame (no RTL change) ----
+
+def hdlc_idle_bits(groups, idle, open_flags=1):
+    """Frame groups separated by `idle` 1s after each closing flag (RFC 1662 5.4: 15 or more 1s is an idle line; 7
+    to 14 an abort, here outside a frame), each group opened again by `open_flags` flags; NRZI-ready bits."""
+    bits = []
+    for g, frames in enumerate(groups):
+        bits += hdlc_line_bits(frames, open_flags=open_flags, lead_ones=16 if g == 0 else 0,
+                               trail_ones=idle if g < len(groups) - 1 else 16)
+    return bits
+
+
+HD_IDLE_GROUPS = [HD_RX_FRAMES[:1], HD_RX_FRAMES[1:2], HD_RX_FRAMES[2:]]
+
+
+@cocotb.test()
+async def test_hdlc_idle_between_frames_model(dut):
+    """R142 (L21, model first): after 15, 16 or 40 1s of idle mark the receiver sends one abort word per idle stretch
+    (the host ignores it: no frame is open), waits for the next edge, and the four frames decode "ok" with one or two
+    opening flags after each idle, for senders from 7 % fast to 6 % slow (R141's range inside frames). Seven 1s (an
+    abort outside a frame) also lose nothing (at 7 % fast they read as a flag, which is harmless here). The hunt's
+    delay matters: with 13 ticks instead of 14 a single opening flag from a 6 % slow sender reads as an abort and
+    frames are lost (found in R142; the bench's two opening flags had hidden it)."""
+    cpb = 640
+    words = lambda idle, pct, of=1, prog=None: hdlc_rx_model(
+        hdlc_line(None, cpb * (1 + pct / 100), levels=hdlc_nrzi(hdlc_idle_bits(HD_IDLE_GROUPS, idle, of))), cpb, prog)
+    all_ok = [("ok", f) for f in HD_RX_FRAMES]
+    for idle in (15, 16, 40):
+        for of in (1, 2):
+            for pct in (-7, -3, 0, 3, 6):
+                w = words(idle, pct, of)
+                assert hdlc_host_decode(w) == all_ok, (idle, of, pct, hdlc_host_decode(w))
+                assert w.count(HD_ABORT) == len(HD_IDLE_GROUPS), (idle, of, pct, w.count(HD_ABORT))
+    for pct in range(-7, 7):
+        assert hdlc_host_decode(words(7, pct)) == all_ok, pct
+    assert hdlc_host_decode(words(15, 5, prog=hdlc_rx_program(dh=13))) == all_ok
+    assert hdlc_host_decode(words(15, 6, prog=hdlc_rx_program(dh=13))) != all_ok
+
+
+@cocotb.test()
+async def test_hdlc_idle_between_frames(dut):
+    """R142: on the RTL, 15 1s of idle mark (exact rate) and 40 (sender 3 % slow) between frame groups, each opened
+    by a single flag, give the model's words exactly; the four frames decode "ok" and bench HdlcReceiver, watching
+    the same line, reports the same four frames."""
+    cpb = 640
+    for idle, f in ((15, 1.0), (40, 1.03)):
+        levels = hdlc_nrzi(hdlc_idle_bits(HD_IDLE_GROUPS, idle))
+        rcv = HdlcReceiver(dut.clk, lambda: int(dut.uio_in.value) & 1 if dut.uio_in.value.is_resolvable else 1, cpb * f)
+        task = cocotb.start_soon(rcv.run())
+        got = await hdlc_rx_run(dut, None, cpb, send_cpb=cpb * f, levels=levels)
+        rcv.stop()
+        await task
+        model = hdlc_rx_model(hdlc_line(None, cpb * f, levels=levels), cpb)
+        assert got == model, (idle, [hex(w) for w in got], [hex(w) for w in model])
+        assert hdlc_host_decode(got) == [("ok", f) for f in HD_RX_FRAMES], (idle, hdlc_host_decode(got))
+        assert rcv.frames == [("ok", f) for f in HD_RX_FRAMES], (idle, rcv.frames)
+
+
+HD_LONG = with_fcs(bytes((i * 37 + 11) & 0xFF for i in range(200)) + bytes(56))   # 256 octets before the FCS
+
+
+@cocotb.test()
+async def test_hdlc_256_octet_frame(dut):
+    """R142 (L26): a 256-octet frame (AX.25's default information field; 56 zero octets at its end, where every bit
+    is a 0 and so one RX word per bit, the host's heaviest load: one word per 640 clocks against about 408 to read
+    one) then a short frame: the words equal the model's, both frames "ok"."""
+    cpb = 640
+    frames = [HD_LONG, HD_RX_FRAMES[3]]
+    assert len(HD_LONG) == 258
+    got = await hdlc_rx_run(dut, frames, cpb)
+    model = hdlc_rx_model(hdlc_line(frames, cpb), cpb)
+    assert got == model, (len(got), len(model))
+    assert hdlc_host_decode(got) == [("ok", f) for f in frames], [st for st, _ in hdlc_host_decode(got)]
+    dut._log.info(f"256-octet frame: {len(got)} RX words")
