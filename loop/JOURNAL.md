@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R128 · 2026-12-21 04:31 · WORK · B8 held-out round on D1 (model 2, step 2: the overflow measured on the model)
+**Hypothesis:** If the reference model gets R127's proposed JMP condition 6 ("pin JMPCFG + 1 is 1") in a test-only
+subclass, then a Wiegand panel program of about 14-18 words reads H10301 frames exactly, so Yousef's question has
+exact numbers; and on the frozen ISA (cond 6 never jumps) the same program fails, confirming the paper count.
+**Did:** INBOX empty (rechecked). `explore/pio/test/test.py`: `Pin2Engine(pa.Engine)` executes a cond-6 JMP as cond 5
+on pin JMPCFG + 1 (test only; `pioasm.py` and the RTL unchanged); `wiegand_panel_program()` (18 words: a sentinel 1
+into the ISR, an idle poll of both lines, `in pins, 1` on a pulse since DATA0's level is the bit, `wait 1` on both
+lines, a silence timer of 33 x 770 ticks = 25.4 ms at CLKDIV 60 that keeps polling both lines and restarts on every
+pulse, then `push`); `wiegand_ticks` (the line at 1 tick per us, as `WiegandReader` drives it); and
+`test_wiegand_pin2_model`. D1 README: "A known limit: two lines". No RTL, `pioasm.py` or bench change.
+**Measured:** 18 words (inside R127's 14-18). On `Pin2Engine`: the five H10301 cards exact at 50 us / 1 ms, at
+20 us / 200 us and at 100 us / 200 us; a frame with one 20 ms interval not split; a 25-bit frame returned as 25 bits;
+no pin driven. On `pa.Engine` (the frozen ISA) the same program returns garbage. Planted fault (the second `wait` on
+DATA0 instead of DATA1) fails the test; restored. Poll period 3 us against a 20 us shortest pulse. `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: the overflow is one JMP condition and 18 words. Still *tried*, not a pass (model only, no RTL).
+**Lesson:** none new (C35 gains its measurement).
+**Inbox:** none open.
+**Next:** R129 (B8 spare): Manchester, SWD and JTAG programs as `.pio` files (the last 3 held-out listings); R132
+review.
+
+---
+
 ## R127 · 2026-12-21 04:30 · WORK · B8 held-out round on D1 (model 2, step 1: Wiegand paper count)
 **Hypothesis:** If I list every way a D1 program can let a pin's level change what it does, then the paper count
 settles whether Wiegand (a 0 is a pulse on DATA0, a 1 on DATA1, frame end by silence) is chip-handled,

@@ -938,6 +938,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   notice a DATA1 pulse without hanging on a frame of 0s. Overflow: a JMP condition on a second pin (cond 6, free) and
   about 14-18 words. A host-assisted pass exists only as a free-running sampler (about 5 words), which is not counted
   (it would pass any slow protocol; Yousef asked in STATUS). Counted as *tried*. Held-out D1 stays 12.
+- **Progress:** model 2, step 2 (R128): the overflow measured on the reference model only: with cond 6 = "pin JMPCFG
+  + 1 is 1" (`Pin2Engine`, test only) an 18-word panel reads H10301 exactly at nominal and SIA-limit timing; on the
+  frozen ISA it reads garbage. No RTL change; still tried, not passed.
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

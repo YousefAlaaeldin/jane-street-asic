@@ -5324,3 +5324,117 @@ async def test_sent_heldout_short_tick(dut):
         return True
     assert ok(SENT_MIN_TICK), SENT_MIN_TICK
     assert not ok(SENT_MIN_TICK - 1), SENT_MIN_TICK - 1
+
+
+# ---- R128 (B8): Wiegand needs a second-pin JMP condition: measured on the reference model only (no RTL change) ----
+#
+# R127 (paper): D1 cannot notice a DATA1 pulse without blocking (JMP tests one pin; WAIT has no timeout), so Wiegand
+# is not chip-handled on the frozen ISA. These tests put a number on the overflow: `Pin2Engine` is the reference
+# model plus a proposed JMP condition 6, "pin JMPCFG + 1 is 1" (cond 6 never jumps on the RTL). Nothing here runs on
+# the RTL and nothing here counts as a held-out pass.
+
+from bench.protocols.wiegand import h10301_bits, h10301_decode
+
+WG_PIN2 = 6  # the proposed JMP condition: pin (in_base + jmp_pin + 1) is 1
+
+
+class Pin2Engine(pa.Engine):
+    """D1's reference model with JMP cond 6 = 'pin JMPCFG + 1 is 1' (a proposal; test only)."""
+
+    def step(self) -> None:
+        w = self.imem[self.pc]
+        if w >> 20 == pa.OP_JMP and (w >> 5) & 7 == WG_PIN2:
+            pc, pin = self.pc, self.jmp_pin
+            self.imem[pc] = (w & ~(7 << 5)) | (pa.PIN << 5)    # executes as cond 5 on the next pin
+            self.jmp_pin = (pin + 1) & 7
+            try:
+                super().step()
+            finally:
+                self.imem[pc], self.jmp_pin = w, pin
+        else:
+            super().step()
+
+
+def wiegand_panel_program(gap_outer: int = 32):
+    """Wiegand panel with the proposed cond 6, DATA0 on input pin 0 (JMP pin 0), DATA1 on pin 1; in_base 0, IN shifts
+    left; CLKDIV 60 (1 tick = 1 us at 60 MHz). One RX word per frame: a sentinel 1, then the bits in wire order, so
+    the bit count is the word's top 1's position. During any pulse DATA0's level is the bit (R127). A frame ends after
+    (gap_outer + 1) x 770 ticks without a pulse (32: 25.4 ms; the longest interval inside a frame is 20 ms).
+    18 instructions."""
+    return [
+        set_(X, 1),                 # 0 FRAME
+        in_(SRC_X, 1),              # 1: sentinel
+        jmp(4, PIN),                # 2 IDLE: DATA0 high
+        jmp(5),                     # 3: DATA0 low: a pulse
+        jmp(2, WG_PIN2),            # 4: DATA1 high: nothing yet
+        in_(SRC_PINS, 1),           # 5 GOT: DATA0's level is the bit
+        wait(1, 0),                 # 6: the pulse ends
+        wait(1, 1),                 # 7
+        set_(Y, gap_outer),         # 8: silence timer, restarted by every pulse
+        set_(X, 255),               # 9 OUTER
+        jmp(12, PIN),               # 10 INNER: DATA0 high
+        jmp(5),                     # 11: a 0
+        jmp(14, WG_PIN2),           # 12: DATA1 high
+        jmp(5),                     # 13: a 1
+        jmp(10, X_DEC),             # 14: 3 ticks per poll
+        jmp(9, Y_DEC),              # 15
+        push(),                     # 16: silence: the frame is done
+        jmp(0),                     # 17
+    ]
+
+
+def wiegand_ticks(frames, pulse=50, interval=1000, gap=30000, lead=100, intervals=None):
+    """Input pins tick by tick (bit 0 DATA0, bit 1 DATA1, idle 3), as the bench WiegandReader drives them at 1 tick
+    per us. `intervals` (optional, per frame) replaces the interval before each bit."""
+    pins, t = [3] * lead, lead
+    for f, bits in enumerate(frames):
+        for k, b in enumerate(bits):
+            low = 2 if b == 0 else 1          # DATA0 low for a 0, DATA1 low for a 1
+            pins += [low] * pulse
+            iv = intervals[f][k] if intervals else interval
+            if k < len(bits) - 1:
+                pins += [3] * (iv - pulse)
+        pins += [3] * gap
+    return pins
+
+
+def wiegand_model_run(frames, engine_cls=Pin2Engine, **kw):
+    pins = wiegand_ticks(frames, **kw)
+    eng = engine_cls(wiegand_panel_program(), in_base=0, jmp_pin=0, in_right=False,
+                     pins_in=lambda t: pins[t] if t < len(pins) else 3)
+    for _ in range(len(pins)):
+        eng.step()
+        if len(eng.rx) > 2:
+            break
+    words = list(eng.rx)
+    out = []
+    for w in words:
+        n = w.bit_length() - 1
+        out.append([(w >> (n - 1 - i)) & 1 for i in range(n)])
+    return out, eng
+
+
+WG_CARDS = [(1, 741), (0, 0), (255, 65535), (0x5A, 0x1234), (200, 40000)]
+
+
+@cocotb.test()
+async def test_wiegand_pin2_model(dut):
+    """R128, model only: with the proposed cond 6, an 18-word panel program reads H10301 frames exactly at the nominal
+    timing (50 us pulses 1 ms apart), at the SIA limits (20 and 100 us pulses, 200 us apart), and with a 20 ms
+    interval inside a frame (not split); a 25-bit frame comes back as 25 bits (the host refuses it); the program never
+    drives a pin. The same program on the frozen ISA (cond 6 never jumps) reads garbage at once."""
+    assert len(wiegand_panel_program()) == 18
+    frames = [h10301_bits(fc, card) for fc, card in WG_CARDS]
+    for kw in (dict(), dict(pulse=20, interval=200), dict(pulse=100, interval=200)):
+        for f in frames:
+            got, eng = wiegand_model_run([f], **kw)
+            assert got == [f], (kw, got)
+            assert eng.pins_oe == 0
+    long_iv = [[1000] * 12 + [20000] + [1000] * 13]
+    got, _ = wiegand_model_run([frames[3]], intervals=long_iv)
+    assert got == [frames[3]] and h10301_decode(got[0]) == WG_CARDS[3], got
+    got, _ = wiegand_model_run([frames[0][:25]])
+    assert len(got) == 1 and len(got[0]) == 25, got
+    got, _ = wiegand_model_run([frames[0]], engine_cls=pa.Engine)
+    assert got != [frames[0]], got
+    dut._log.info(f"Wiegand panel with cond 6: 18 words; frame end after {33 * 770} ticks of silence")

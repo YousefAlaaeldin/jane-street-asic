@@ -135,6 +135,17 @@ the bytes that load SPI mode 3.
 - there is no `.wrap`: a program that runs off address 63 continues at 0 (the CAN receiver uses this);
 - pin bases, counts, shift directions and the clock divider are host registers, not directives in the text.
 
+## A known limit: two lines (R127-R128)
+
+A program can branch on one pin only (the JMP pin), and `WAIT` blocks with no timeout, so it cannot notice a pulse
+on a second line without hanging when that line stays idle. Wiegand (a 0 is a pulse on DATA0, a 1 on DATA1, the frame
+ends on silence) is therefore out of reach on the chip with this ISA (R127, on paper). The smallest fix measured so
+far: a JMP condition 6 = "pin JMPCFG + 1 is 1" (cond 6 never jumps today, so every program keeps its encoding).
+`test_wiegand_pin2_model` (R128) runs an 18-word Wiegand panel on the reference model with that condition added
+(`Pin2Engine`, test only): H10301 frames exact at nominal timing and at the SIA limits, a 20 ms interval inside a
+frame not split, a 25-bit frame reported as 25 bits; on the frozen ISA the same program reads garbage. The RTL does
+not have it: adding it would be a new freeze (GUARDRAILS rule 6), Yousef's decision.
+
 ## Formal checks (V2, R115-)
 
 `bash explore/pio/formal/run.sh` (WSL, about 1 s per file; the suite runs it as `test_formal_proofs`, R118) proves properties of the unchanged RTL by induction with
