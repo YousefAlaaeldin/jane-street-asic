@@ -5066,6 +5066,13 @@ PROGRAM_FILE_CASES = [
     ("manchester_tx_encoded.pio", {"CPB": 8}, lambda: manchester_tx_encoded_program(8)),
     ("manchester_tx_encoded.pio", {"CPB": 36, "HALF_EXTRA": 9},
      lambda: manchester_tx_encoded_program(36, half_extra=9)),
+    # R130: the held-out SWD and JTAG hosts (their hold-bug variants reorder instructions: builder-only)
+    *[("swd_host.pio", {"H": h}, lambda h=h: swd_program(h)) for h in (3, 4, 8)],
+    ("swd_host.pio", {}, lambda: swd_program(4)),
+    ("swd_host.pio", {"NO_RELEASE": 1}, lambda: swd_program(4, no_release=True)),
+    *[("jtag_host.pio", {"H": h}, lambda h=h: jtag_program(h)) for h in (4, 5, 8)],
+    ("jtag_host.pio", {}, lambda: jtag_program(4)),
+    ("jtag_host.pio", {"H": 5, "NO_EXIT": 1}, lambda: jtag_program(5, no_exit_tms=True)),
 ]
 
 

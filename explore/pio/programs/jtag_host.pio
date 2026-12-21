@@ -1,0 +1,46 @@
+; JTAG host (held-out protocol, R050, R053). 26 words. The chip walks the TAP.
+; Pins: 0 TCK and 1 TMS (side-set: side bit 0 = TCK, bit 1 = TMS), 2 TDI (OUT), 3 TDO (IN).
+; Registers: SET window pins 0-2 (base 0, count 3); OUT window pin 2, 1 pin, shift right; in_base 3, IN shifts right;
+; side-set 2 pins at pin 0 (values); CLKDIV 0.
+; Host: TX words:
+;   scan:  bit 0 = 1, bit 1 = 1 for an IR scan (0: DR), [6:2] = n - 2 (2 <= n <= 32); then one word with the n TDI
+;          bits, LSB first. From Run-Test/Idle: Select-DR (and Select-IR), Capture, Shift (n - 1 bits with TMS 0, the
+;          last with TMS 1), Update, Run-Test/Idle; one RX word with the n TDO bits in its top n bits.
+;   reset: bit 0 = 0: 5 TCK cycles with TMS 1 (Test-Logic-Reset from anywhere), then Run-Test/Idle.
+; Between commands TCK stays low with TMS 0, so the TAP waits in Run-Test/Idle. Every TCK phase is H clocks; TDI
+; changes as TCK falls and TDO is read by the instruction that raises TCK (a margin of H - 3 clocks for the target).
+.define H 4                   ; clocks per TCK phase, >= 4
+.define NO_EXIT 0             ; 1 sends the last bit with TMS 0 (a negative test)
+.define LT 0b10 - 0b10 * NO_EXIT  ; side value for the last bit's low phase
+
+    set pindirs, 0b111        ; drive TCK, TMS, TDI
+idle:
+    pull                      ; TCK low, TMS 0 (Run-Test/Idle)
+    out x, 1                  ; X = 1: scan, 0: reset
+    jmp !x, rst
+    out x, 1 side 0b10        ; X = 1: IR scan; TMS 1
+    out y, 5 side 0b10 [H - 2]    ; Y = n - 2
+    jmp !x, dr side 0b11 [H - 1]  ; rise: Run-Test/Idle -> Select-DR
+    nop side 0b10 [H - 1]
+    nop side 0b11 [H - 1]     ; rise: Select-DR -> Select-IR
+dr:
+    pull [H - 1]              ; the TDI word; TMS 0
+    nop side 0b01 [H - 1]     ; rise: -> Capture
+    nop [H - 1]
+    nop side 0b01 [H - 1]     ; rise: -> Shift
+shift:
+    out pins, 1 [H - 1]       ; TDI, as TCK falls
+    in pins, 1 side 0b01 [H - 2]  ; rise; TDO, H clocks after the fall
+    jmp y--, shift side 0b01  ; the target shifts on the rise
+    out pins, 1 side LT [H - 1]   ; last bit, TMS 1
+    in pins, 1 side LT+1 [H - 1]  ; rise: Shift -> Exit1 (shifts the last bit); TDO
+    push side 0b10            ; RX word: TDO bits in the top n
+    set y, 0 side 0b10        ; one more TMS 1 cycle: Exit1 -> Update
+tms1:
+    nop side 0b10 [H - 1]
+    jmp y--, tms1 side 0b11 [H - 1]   ; rise with TMS 1
+    nop [H - 1]
+    jmp idle side 0b01 [H - 1]    ; rise with TMS 0: -> Run-Test/Idle
+rst:
+    set y, 4 side 0b10        ; 5 cycles of TMS 1
+    jmp tms1 side 0b10

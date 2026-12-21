@@ -943,6 +943,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   frozen ISA it reads garbage. No RTL change; still tried, not passed.
 - **Progress:** spare (R129): `manchester_rx.pio`, `manchester_tx.pio`, `manchester_tx_encoded.pio` as text, equal
   to their builders. 10 of 12 held-out programs listed (SWD and JTAG next).
+- **Progress:** spare (R130): `swd_host.pio`, `jtag_host.pio`: every held-out program has a checked listing; full
+  explore/pio 111/111.
 - **Why now, and why this:** held-out protocols are the top score item, and D1 is the Converge design (D2 parked by
   Yousef, so models are tried on D1 only). Rule 5 lets a model be written only in a review, so this direction is
   paced by reviews: R120 and R126 fall before Converge (2027-01-01), so **at most two more models** unless Yousef

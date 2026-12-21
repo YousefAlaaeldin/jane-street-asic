@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R130 · 2026-12-21 05:10 · WORK · B8 held-out round on D1 (spare: SWD and JTAG as text; every held-out listed)
+**Hypothesis:** If the SWD and JTAG hosts (drafted in R129 outside the repo) are added as `.pio` files with their
+numeric variants as `.define`s, each equals its builder at every half-period the tests use, so every held-out
+program has a checked listing; and a full explore/pio run with nothing writing into the folder passes.
+**Did:** INBOX empty (rechecked). New `explore/pio/programs/swd_host.pio` (29 words; `H`, `NO_RELEASE`) and
+`jtag_host.pio` (26; `H`, `NO_EXIT`, `LT` derived). 8 new cases (SWD at h 3, 4, 8 and without release; JTAG at h 4,
+5, 8 and without the exit TMS). The hold-bug variants reorder instructions: builder-only. README ("every held-out
+program has a listing") and the datasheet's examples paragraph. No program, RTL, bench or test-logic change.
+**Measured:** `test_program_files` passes on the first run: 19 files, 29/26 words = the builders, every variant.
+Planted faults (SWD ACK push delay H-2 -> H-1, JTAG reset cycles 5 -> 4) each fail it; restored. Full explore/pio
+run, nothing else writing into it: **111/111** (1081 s). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: all 12 held-out programs (13 files with the Manchester encoded variant) and the 6 designed-protocol
+examples are `.pio` files checked word for word against the builders the tests load.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R131: rehearse the promotion again (`tools/promote.sh`) now that `programs/` has 19 files and the bench has
+a new model; R132 review.
+
+---
+
 ## R129 · 2026-12-21 04:51 · WORK · B8 held-out round on D1 (spare: Manchester programs as text)
 **Hypothesis:** If the Manchester receiver and both transmitters are written as `.pio` files, with the bit time as a
 `.define` and the derived delays as expressions, each equals its builder at every bit time the tests use, with no

@@ -1,0 +1,50 @@
+; SWD host (debug probe, held-out protocol, R047). 29 words.
+; Pins: 0 SWCLK (side-set), 1 SWDIO (OUT for the value, SET pindirs for the direction, IN and JMP PIN to read it).
+; Registers: SET window pins 0-1 (base 0, count 2); OUT window pin 1, 1 pin, shift right; in_base 1 (SWDIO), IN
+; shifts right; side-set 1 pin at pin 0 (values); JMP pin 0 (counted from in_base: SWDIO); CLKDIV 0.
+; Host: two kinds of TX word, told apart by bit 0:
+;   raw (bit 0 = 0): [5:1] = n - 1, then n <= 26 bits driven LSB first from bit 6 (line reset, idle cycles, and the
+;       33 bits of a write's data phase);
+;   transaction (bit 0 = 1): [5:1] = 7, [13:6] the request byte (host-built, parity included), [14] = 1 for a read.
+; One RX word per transaction with the ACK in [31:29] (wire order from bit 29); a read answered OK adds the 32 data
+; bits and a word with the parity in bit 31. The host sends a write's data only after it has seen OK, so a WAIT or
+; FAULT never leaves data queued; SWCLK stays low meanwhile.
+; Every SWCLK cycle is a low phase (SWDIO changes, or the target's bit is sampled at its start) and a high phase (the
+; target samples on the rise), H clocks each.
+.define H 4                   ; clocks per SWCLK phase, >= 3 (6 clocks per cycle: 10 MHz)
+.define NO_RELEASE 0          ; 1 keeps driving SWDIO into the ACK (a negative test)
+
+word:
+    pull                      ; next word, SWCLK low
+    set pindirs, 0b11         ; drive SWCLK and SWDIO
+    out x, 1                  ; X = 1 transaction, 0 raw
+    out y, 5                  ; Y = bits - 1
+send:
+    out pins, 1 [H - 1]       ; host bit while SWCLK is low
+    jmp y--, send side 1 [H - 1]  ; SWCLK high: the target samples on the rise
+    jmp !x, word              ; a raw word is done
+    out x, 1                  ; X = 1: read
+    set pindirs, 0b01 + 0b10 * NO_RELEASE [H - 3]  ; release SWDIO in the turnaround's low phase
+    set y, 1 side 1 [H - 1]   ; turnaround rise; Y = 1: assume ACK OK
+    in pins, 1                ; ACK bit 0
+    jmp pin, ack1 [H - 2]     ; 1: OK (or no reply)
+    set y, 0                  ; WAIT or FAULT
+ack1:
+    nop side 1 [H - 1]
+    in pins, 1 [H - 1]        ; ACK bit 1
+    nop side 1 [H - 1]
+    in pins, 1                ; ACK bit 2
+    push [H - 2]              ; RX word: ACK in [31:29]
+    jmp !y, tail side 1 [H - 1]   ; not OK: turnaround
+    jmp !x, tail              ; write: turnaround, then the host sends the data
+    set y, 31
+read:
+    in pins, 1 [H - 1]        ; data bit
+    jmp y--, read side 1 [H - 1]
+    push                      ; RX word: data
+    in pins, 1                ; parity
+    push [H - 3]              ; RX word: parity in bit 31
+    nop side 1 [H - 1]
+tail:
+    nop [H - 1]               ; turnaround
+    jmp word side 1 [H - 1]
