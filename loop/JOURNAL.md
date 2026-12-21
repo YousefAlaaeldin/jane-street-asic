@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R153 · 2026-12-21 21:54 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 4: margins and the full suite
+**Hypothesis:** If the reader's timing is all in instructions, then ATR delays at both ends of 400-40000, any
+CLKDIV that keeps CLK in 1-5 MHz, and a host slower than every clock all work unchanged, and the only limit is the
+host's latency at the two instructions that can stall (expected about the 3-etu IDLE after a SEND, 17856 clocks).
+**Did:** INBOX empty; CI (curl): 8cb2674 and 32ba2e5 `test` and `docs` green, their gds runs still in progress. In
+`explore/pio/test/test.py` only: `iso_stall_points` (every reachable PULL / PUSH / WAIT), the model runner takes a
+`cfg` override and `host_period` (the host serves the FIFOs only every N clocks). New tests
+`test_iso7816_reader_margins_model`, `test_iso7816_reader_atr_delay_40000` (RTL). Docs: the README row and C40 no
+longer say the static check covers every path; they name the two stall points and the measured host latency.
+Not done, by rule 5: a card that answers late. `SmartCard` has no answer-delay option (`TURN_ETU` is a module
+constant); adding one is a bench change, so it is listed for the R156 review (an answer delay up to WWT, 9600 etu
+by default; reason: the host claims to cover a slow card by chaining 8-etu RECVs, with an unmeasured gap of about
+10 instructions between them). Patching the constant from the test was rejected: it changes what the score measures.
+**Measured:** stall points = exactly the dispatch PULL and the receive PUSH. ATR delay 400 and 40000: ATR, no
+violations (model; 40000 also on the RTL = model word for word). CLKDIV 7 (4.29 MHz) and 30 (1.0001 MHz): ATR, no
+violations; CLKDIV 6 (5.0002 MHz) and 31 (0.968 MHz): ATR read but the card flags the clock (its check is live).
+Host latency, session ATR + READ 1 byte: a host polling every 4000, 12000, 17000 and 18500 clocks is clean; every
+24000 stops CLK at a starved PULL (card: CLK 0.071 and 0.060 MHz, duty). The guaranteed bound is the 3-etu IDLE
+(17856 clocks, 0.30 ms at 60 MHz); 18500 passed only by its phase. **D1's full suite 130/130** (2297 s, 38 min:
+124 + 6 ISO tests); `src/` 3/3 (R152, `src/` unchanged); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: margins as predicted, and the host bound is now a number (about 0.3 ms per answer).
+Tool note: `$t` in a `for` loop inside `wsl.exe -- bash -lc '...'` reached WSL empty (seen twice this session: an
+empty `COCOTB_TEST_FILTER` ran the whole suite under a 15-minute timeout). Use no shell variables in those strings.
+**Lesson:** none new; C39 now has a measured host deadline (3 etu), C40 its correction (stall points listed).
+**Inbox:** none open.
+**Next:** R154 (model 5, step 5): the listing `programs/iso7816_reader.pio`; freeze the 59 passing words as a hex
+list in `test.py` and check the file against that list in `test_program_files` (reading the file in both places
+would check nothing). Then R155 README/datasheet rows, R156 review (bench: a late card; FUNDAMENTALS item 11).
+
+---
+
 ## R152 · 2026-12-21 20:55 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 3: SEND and commands: passed
 **Hypothesis:** If SEND takes 11 pin directions from the host word (the 11th releases the line at 10 etu) and reads
 the line at 11 etu, it fits the 15 free words, and a host that keeps (needed + 1) RECVs issued and waits for each

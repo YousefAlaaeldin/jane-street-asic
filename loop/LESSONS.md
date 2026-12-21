@@ -289,7 +289,8 @@ Confidence: medium.*
 - **C40 (R151). A pin that must never pause can be proven by a static check, not only simulated.** Two-colour the
   program's control-flow graph: every edge (fall-through and jump target) must flip the side-set bit, with no
   delays and no WAIT. One small function covers every path, where a simulation covers only the paths a test takes.
-  R151 also ran C39 for real: the ISO reader holds CLK by side-set with the host keeping the FIFO ahead, no
+  It cannot cover instructions that stall (PULL, PUSH): list those too (R153: exactly two, both host-bound) and
+  measure the host latency they allow. R151 also ran C39 for real: the ISO reader holds CLK by side-set with the host keeping the FIFO ahead, no
   violations on the RTL. *Evidence: R151 (one program). Confidence: low.*
 - **C41 (R152). When a repetition needs data the chip has consumed, the host keeps the data and the chip decides.**
   The ISO reader's SEND pushes taken / refused at 11 etu and the host sends a refused character again, pacing itself

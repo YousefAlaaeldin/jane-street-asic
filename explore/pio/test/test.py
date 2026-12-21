@@ -6163,6 +6163,26 @@ def iso_alternation_errors(prog):
     return errs
 
 
+def iso_stall_points(prog):
+    """Every reachable instruction that can stall (PULL, PUSH, WAIT): the static check above cannot cover these, so
+    CLK keeps running there only while the host keeps the TX FIFO ahead and the RX FIFO read (R153)."""
+    seen, todo = set(), [0]
+    while todo:
+        pc = todo.pop()
+        if pc in seen:
+            continue
+        seen.add(pc)
+        w = prog[pc]
+        op, arg = w >> 20, w & 0x3FF
+        if op == pa.OP_JMP:
+            todo.append(((arg >> 8) & 1) << 5 | (arg & 0x1F))
+            if (arg >> 5) & 7 != pa.ALWAYS:
+                todo.append((pc + 1) % pa.DEPTH)
+        else:
+            todo.append((pc + 1) % pa.DEPTH)
+    return sorted(pc for pc in seen if prog[pc] >> 20 in (pa.OP_PULL, pa.OP_PUSH, pa.OP_WAIT))
+
+
 def iso_card(dut, line, get_out, get_oe, **card_kw):
     """The bench card on the design's pins: CLK = pin 1, RST = pin 2 (0 while not driven), I/O = `line`."""
     clk_hz = 1e12 / CLK_PERIOD_PS
@@ -6197,31 +6217,35 @@ def iso_host(script, n_chars):
     return IsoListHost(script, n_chars) if isinstance(script, list) else script
 
 
-async def iso_model_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_000, **card_kw):
+async def iso_model_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_000, cfg=None, host_period=1,
+                        **card_kw):
     """Model first (L21): the reference engine runs the program clock by clock against the bench card (cocotb
     coroutines on the design clock; the DUT itself is not used). The host (a word list, or an IsoT0Host) fills the
-    TX FIFO whenever it has room and takes every RX word at once. Returns (RX words, card)."""
+    TX FIFO whenever it has room and takes every RX word at once (R153: only every `host_period` clocks, a host
+    that answers late; `cfg` replaces ISO_CFG values, e.g. the clock divider). Returns (RX words, card)."""
     host = iso_host(script, n_chars)
     cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
     hist = []
-    eng = pa.Engine(prog or iso_reader_program(), pins_in=lambda t: hist[t - 2] if t >= 2 else 1, **ISO_CFG)
+    eng = pa.Engine(prog or iso_reader_program(), pins_in=lambda t: hist[t - 2] if t >= 2 else 1,
+                    **{**ISO_CFG, **(cfg or {})})
     line = OpenDrainLine(dut.clk, pullers=[design_puller(lambda: eng.pins_out & 1, lambda: eng.pins_oe & 1)])
     card = iso_card(dut, line, lambda: eng.pins_out, lambda: eng.pins_oe, **card_kw)
     task = cocotb.start_soon(card.run())
     words = []
-    for _ in range(max_clocks):
+    for clock in range(max_clocks):
         await FallingEdge(dut.clk)
         hist.append(line.level())
-        while len(eng.fifo) < pa.FIFO_DEPTH:
-            w = host.word()
-            if w is None:
-                break
-            eng.fifo.append(w)
+        if clock % host_period == 0:
+            for w in eng.rx:
+                words.append(w)
+                host.take(w)
+            eng.rx = []
+            while len(eng.fifo) < pa.FIFO_DEPTH:
+                w = host.word()
+                if w is None:
+                    break
+                eng.fifo.append(w)
         eng.step()
-        for w in eng.rx:
-            words.append(w)
-            host.take(w)
-        eng.rx = []
         if host.done():
             break
     else:
@@ -6515,3 +6539,46 @@ async def test_iso7816_reader_commands(dut):
     assert host.log == iso_expected(ISO_MEM0) and card.violations == [], (host.log, card.violations)
     assert (host.signalled, card.repeats, card.signalled, host.repeats) == (2, 2, 2, 2), \
         (host.signalled, card.repeats, card.signalled, host.repeats)
+
+
+# ---- R153 (B9 model 5, step 4): ISO 7816 reader margins (no RTL change, no bench change) ----
+
+@cocotb.test()
+async def test_iso7816_reader_margins_model(dut):
+    """R153 (model): the two instructions where CLK can stop are exactly the dispatch PULL and the receive PUSH
+    (both host-bound; everything else alternates, statically). ATR delays at both ends of 400-40000 card clocks
+    read the ATR with no violations. The program does not depend on the clock divider: CLKDIV 7 (4.29 MHz) and 30
+    (1.00 MHz) read the ATR with no violations, and the card flags CLKDIV 6 (5.0002 MHz at this harness's 60.0024
+    MHz) and 31 (0.968 MHz), which shows its 1-5 MHz check is live. A host that looks at the FIFOs only every
+    17000 clocks (under the 3-etu IDLE after a SEND, 17856) still runs ATR and a READ cleanly; every 24000 clocks
+    lets the dispatch PULL find the FIFO empty and the card sees CLK stop (the host bounds latency, C39)."""
+    prog, labels = pa.assemble_text(ISO_READER_TEXT)
+    assert iso_stall_points(prog) == [labels["disp"], labels["e8"] + 1], iso_stall_points(prog)
+    for delay in (400, 40000):
+        words, card = await iso_model_run(dut, iso_atr_script(), 4, atr_delay=delay)
+        assert iso_decode(words) == (ISO_ATR, 0, 1) and card.violations == [], (delay, card.violations)
+    for div, flag in ((7, None), (30, None), (6, "CLK 5.000"), (31, "CLK 0.968")):
+        words, card = await iso_model_run(dut, iso_atr_script(), 4, cfg={"clkdiv": div})
+        assert iso_decode(words) == (ISO_ATR, 0, 1), (div, iso_decode(words))
+        if flag is None:
+            assert card.violations == [], (div, card.violations)
+        else:
+            assert any(v.startswith(flag) for v in card.violations), (div, card.violations)
+    cmd = [(bytes([0x00, 0xB0, 0x00, 0x05, 0x01]), b"")]
+    host = IsoT0Host(cmd)
+    words, card = await iso_model_run(dut, host, host_period=17000)
+    assert host.log == [("atr", ISO_ATR), (cmd[0][0], ISO_MEM0[5:6], b"\x90\x00")] and card.violations == [], \
+        (host.log, card.violations)
+    host = IsoT0Host(cmd)
+    words, card = await iso_model_run(dut, host, host_period=24000)
+    assert any(v.startswith("CLK 0.") for v in card.violations), card.violations
+
+
+@cocotb.test()
+async def test_iso7816_reader_atr_delay_40000(dut):
+    """R153 (RTL): the longest ATR delay (40000 card clocks, 10.7 ms at 3.75 MHz) with the ATR-only script: RX
+    words equal the model's, the ATR decodes, no violations."""
+    words, card = await iso_rtl_run(dut, iso_atr_script(), 4, atr_delay=40000)
+    model, _ = await iso_model_run(dut, iso_atr_script(), 4, atr_delay=40000)
+    assert words == model, ([hex(w) for w in words], [hex(w) for w in model])
+    assert iso_decode(words) == (ISO_ATR, 0, 1) and card.violations == [], (iso_decode(words), card.violations)

@@ -1067,6 +1067,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** model 5, step 3 (R152): **passed**, chip-handled, 59 words: SEND (11 levels from the host word,
   the line read at 11 etu) and a T=0 host (`IsoT0Host`): ATR, READ, UPDATE, READ back, unknown INS, and errors both
   ways, RTL = model word for word, no card violations. Held-out D1 14 -> 15 (14 chip-handled + 1 host-assisted).
+- **Progress:** model 5, step 4 (R153): margins: ATR delay 400 / 40000, CLKDIV 7-30 clean (6 and 31 flagged by the
+  card), two stall points (dispatch PULL, receive PUSH), host latency clean to 17000 clocks (bound: the 3-etu IDLE,
+  17856), CLK stops at 24000; full suite 130/130. For the R156 review: a late-answering card needs a bench option
+  (rule 5), not added.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
