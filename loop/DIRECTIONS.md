@@ -1041,6 +1041,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   instruction (no WAIT, no PULL or PUSH that can stall: a stall stops CLK), the host keeps the FIFO ahead with script
   words (activate, idle N, send a character, receive until silence), parity in the program counter, the error signal
   and the 11-etu check on the chip. Risk: the `nop`s the side-set alternation needs.
+- **Progress:** list (d) (R146): explore/pru 64/64, D2 parked and green. Model 5's steps move one on: R147 the
+  program (activation, ATR), R148 commands and both error directions, R149 margins and the listing; R150 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

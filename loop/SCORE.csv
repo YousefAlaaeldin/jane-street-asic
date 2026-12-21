@@ -147,3 +147,4 @@ R140,2026-12-21,c09d6df,B9,explore/pio,119,119,5,14,,,,,,,,"HDLC on NRZI receive
 R141,2026-12-21,c09d6df,B9,explore/pio,121,121,5,14,,,,,,,,"HDLC RX margins: re-timing delay 12 by sweep; senders -7..+6 % on the model, +-3 % on the RTL = model; uio_oe 0 from reset; zero RTL change"
 R142,2026-12-21,c09d6df,B9,explore/pio,124,124,5,14,,,,,,,,HDLC RX: idle mark (7-40 1s) and 256-octet frame (1310 words) = model; hunt delay 13 -> 14 fixes frame loss after idle with one opening flag at 6 % slow (-7..+6 % after idle); hdlc_rx.pio listing; zero RTL change
 R144,2026-12-21,50f1448,B9,bench,87,87,,,,,,,,,,"review: B9 model 4 (HDLC) closed; model 5 iso7816.py (ISO 7816-3 T=0 card, design as reader: concurrency) with 5 self-tests and 6 mutation checks; ETSI TS 102 221 + vendor notes"
+R146,2026-12-21,e9e217e,B9,explore/pru,64,64,,,,,,,,,,B9 list (d): parked D2 still green (10 min); no change

@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R145 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R146 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,22 +8,22 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | **B9** (from R132): one held-out model per review until 12-31. Model 3: **Modbus RTU receiver** (frames end on silence): passed on D1 in R134, chip-handled, 29 words; baud margin -4..+3 % on the model, +-2 % on the RTL (R136); 19200 baud, from reset, 256-byte frame, `modbus_rx.pio` (R137): **model 3 complete**. Model 4 (R138): **HDLC on an NRZI line**: passed on D1 in R140, chip-handled, 39 words; senders -7..+6 % on the model, +-3 % on the RTL (R141); idle mark, a 256-octet frame, `hdlc_rx.pio`, and a fix: hunt delay 13 -> 14 (one opening flag after idle lost frames at 6 % slow) (R142): **closed in R144**. Model 5 (R144): **ISO 7816-3 T=0, the design as the reader** (concurrency: CLK must run while I/O is timed in its units; parity errors answered inside the character). B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
 | Flexibility score | **D1: 14 held-out = 13 chip-handled + 1 host-assisted (SENT)**; Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **124/124** (R142); bench self-tests 87/87 (R144); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
+| Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **124/124** (R142); bench self-tests 87/87 (R144); promotion rehearsal `promote_ok=1` (R131); formal: 3 property groups in the suite |
 | Programs as text | every held-out program and the designed examples: 21 `.pio` files checked word for word against the builders (R123-R142) |
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R146 (work): B9 list (d): parked D2 still passes, explore/pru 64/64 (10 min).
 - R145 (work, paper): ISO 7816 reader on D1 chip-handled in about 60 of 64 words: CLK by side-set every instruction, so no WAIT and no stalling PULL/PUSH; the host keeps the FIFO ahead with script words; parity in the PC.
 - R144 (review): HDLC closed (program changed after the pass, no RTL change, re-passed); model 5 = ISO 7816-3 T=0 reader by a primitive tally (concurrency); `iso7816.py`, 5 self-tests, 6 mutations caught, sources fetched; C38 -> L7; FUNDAMENTALS refreshed.
 - R143 (work): datasheet draft gains "Known limits" (one pin-branch source, no division, no XOR, two counters, host port), each row a measured case; test count fixed (124).
 - R142 (work): HDLC idle mark (7-40 1s) and a 256-octet frame (1310 words) = model; fault found and fixed: after idle, one opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14); `hdlc_rx.pio`; 124/124.
 - R141 (work): HDLC margins: re-timing delay 12 by a sweep: senders -7..+6 % on the model (d 1 planted: fails at +2 %); +-3 % = model on the RTL, `uio_oe` 0 from reset; 121/121.
 - R140 (work): HDLC/NRZI receiver on D1, 39 words, chip-handled: RTL = model (four frames, an abort); held-out 13 -> 14; explore/pio 119/119.
-- R139 (work, paper): HDLC/NRZI receiver on D1 chip-handled in about 34 words: NRZI by PC state, one run counter for stuff/flag/abort, one word per 0 bit with the run length (no octet counter needed).
 
 ## Next up
-1. **B9 model 5 (R146-R148):** R146 activation and ATR on D1 (side-set CLK at CLKDIV 8, model first), R147
-   commands and both error directions, R148 margins and the listing. R150 review. Spare steps: B9 list (b)-(d).
+1. **B9 model 5 (R147-R149):** R147 activation and ATR on D1 (side-set CLK at CLKDIV 8, model first), R148
+   commands and both error directions, R149 margins and the listing. R150 review. Spare steps: B9 list (b), (c).
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

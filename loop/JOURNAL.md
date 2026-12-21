@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R146 · 2026-12-21 14:47 · WORK · B9 list (d): the parked D2 still passes
+**Hypothesis:** If explore/pru's suite is run unchanged, it passes 64/64 as when D2 was parked, because nothing it
+uses (its RTL, its tests, `bench/protocols`) changed in a way that breaks it; R144 added a bench model but changed no
+existing one.
+**Did:** INBOX empty (rechecked). Chosen over model 5's step 2 because the program on D1 plus the full explore/pio
+suite (20 min) could not be finished, tested and committed before this session's 1 h 45 min mark; list (d) is B9's
+spare step that fits. `bash loop/test.sh explore/pru/test`, no code change.
+**Measured:** explore/pru 64/64 in 10 min. No RTL, test or bench change in this step.
+**Result:** worked: D2 parked and green.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R147 (model 5, step 2): the activation and ATR receive part on D1, model first (L21): side-set CLK at
+CLKDIV 8, RST via SET pins, start-bit poll, the two parity copies, against `SmartCard` with `clk_hz` set (no
+violations), then the RTL. Then R148-R149 commands, margins, the listing; R150 review.
+
+---
+
 ## R145 · 2026-12-21 14:52 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 1: paper count
 **Hypothesis:** If CLK is made by side-set on every instruction (one instruction per half period, CLKDIV 8: 3.75
 MHz at 60 MHz) and every other job is timed in those instructions, a T=0 reader fits D1's 64 words chip-handled with
