@@ -317,3 +317,41 @@
   `test_hdlc_rejects_bad_frames` (fcs, abort then a good frame, align, short, idle silent). Mutation checks (not
   committed): no stuffing, NRZI sense swapped, FCS not complemented, octets MSB first, receiver keeping stuffed 0s:
   each fails 2-4 tests. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-21 (R144 review): the sixteenth held-out model, `iso7816.py`: an ISO/IEC 7816-3 asynchronous smart card
+  speaking T=0, the design as the **interface device** (the reader; B9's model 5). Chosen for the one primitive no
+  held-out has needed (FUNDAMENTALS item 11, concurrency): the card counts the CLK the reader supplies, so the reader
+  must keep CLK running while it times the I/O line in units of that clock, and must answer a parity error inside
+  the character. `SmartCard` is clocked by the design's CLK pin (a rising edge seen at a falling design-clock edge
+  is one card clock), reads RST, pulls a shared `OpenDrainLine`; cold and warm reset, ATR (default 3B 02 14 50), READ
+  BINARY (0xB0) and UPDATE BINARY (0xD6) on a 256-byte memory, other INS -> SW 6D 00; options `bad_parity`, `nack`,
+  `atr_delay`, `clk_hz` (enables the clock checks); it records `violations` (RST low too short, characters under
+  12 etu apart in either direction, CLK outside 1-5 MHz or 40-60 % duty) and a `log`. `Reader` (partner and
+  reference) drives CLK, RST and the line, activates, reads the ATR and runs commands. Sources (fetched
+  2026-12-21; ISO/IEC 7816-3 and EMV Book 1 themselves were not reachable: one is sold, the other sits behind a
+  terms page): ETSI TS 102 221 V17.1.0 (https://www.etsi.org/deliver/etsi_ts/102200_102299/102221/17.01.00_60/ts_102221v170100p.pdf),
+  a free standard that adopts 7816-3's timing: 5.1.4 (CLK 1-5 MHz, duty 40-60 %), 5.1.5 (I/O pull-up), 7.2.1
+  (character: start L, 8 data, even parity; sample bit n at (n + 0.5 +- 0.2) etu; 10 +- 0.2 etu plus guard),
+  7.2.2.1 (at least 12 etu start to start; F 372 / D 1 by default), 7.2.2.2 and Table 7.1 (T=0 header and procedure
+  bytes), 7.2.2.4 (error signal: L from 10.5 +- 0.2 etu for 1 to 2 etu; the sender checks at 11 +- 0.2 etu and
+  repeats after at least 2 etu), Annex D (TS 0x3B direct convention); Microchip AN1370 (DS01370A,
+  https://gcbasic.sourceforge.io/library/MICROCHIP/CONTROLLER/AN1370.pdf, a mirror: microchip.com refused) p.4 (RST
+  low at least 400 clock cycles; ATR 400-40000 clock cycles after RST rises; etu = 372 / f during the ATR) and p.3, 8
+  (error signal); ST AN2598 Rev 6 (https://www.st.com/resource/en/application_note/an2598-smartcard-interface-with-the-stm32f101xx-and-stm32f103xx-stmicroelectronics.pdf)
+  5.1-5.2 (the ATR window; TS line patterns; 1-5 MHz); ST RM0090 Rev 23 30.3.4 (open-drain TX, a 1-etu NACK). Where
+  the sources differ: EMV (NXP AN13950 Rev 1.0, https://www.nxp.com/docs/en/application-note/AN13950.pdf, 1.1,
+  citing EMV's Level 1 test specification, not Book 1) holds RST low 40000-45000 clock cycles and tests CLK at
+  4.7-5 MHz; the model checks ISO's 400 and 1-5 MHz, the looser rule a reader must at least meet. **Model choices
+  no fetched document gives (stated, not sourced):** the card answers 16 etu after the start of the reader's last
+  character (a card may answer any time later; the reader is only held to the 12 etu above); a sender gives up
+  after 3 repetitions of one character (no fetched document gives the limit, ISO or EMV); the extra guard time N is
+  0. Self-tests (5): `test_iso7816_chars` (even parity on all 256 bytes against an independent XOR; TS's levels by
+  hand), `test_iso7816_wire_timing` (by hand at 4 clocks per card clock and 31 card clocks per etu, F 372 / D 12:
+  TS starts 400 card clocks after RST; its runs 1, 2, 1, 3, 2 etu and the next start at 12 etu),
+  `test_iso7816_commands` (ATR, read, update, read back, unknown INS at 31 per etu; ATR and a read at 372 per etu
+  with CLK at 3.85 MHz; no violations), `test_iso7816_error_signal` (both directions; the card's error signal on the
+  wire from 10.5 etu for 1 etu), `test_iso7816_violations` (RST low 100, CLK 0.746 MHz, a reader answering 11 etu
+  after the card's last start; 12 etu needed). Mutation checks (not committed): odd parity, MSB first, the error
+  signal at 9.5 etu, no repetition, characters 11 etu apart, the change-of-direction check removed: each fails 1-5
+  tests. The error-signal and no-repetition mutants first hung the simulation (a receiver waiting for a repetition
+  that never comes), so the ISO tests now carry a cocotb timeout and fail in 12 s instead. Review-run addition
+  (GUARDRAILS rule 5).

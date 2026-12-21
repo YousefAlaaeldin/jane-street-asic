@@ -27,6 +27,7 @@ from bench.protocols.hdlc import HdlcReceiver, HdlcSender, FLAG_BITS, GOOD_FCS, 
 from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb_char_bits, crc16 as mb_crc16, rtu_frame
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
+from bench.protocols.iso7816 import Reader as IsoReader, SmartCard, DEFAULT_ATR as ISO_ATR, char_bits as iso_char_bits, parity as iso_parity
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
 
@@ -2542,3 +2543,160 @@ async def test_hdlc_rejects_bad_frames(dut):
     await snd.send([bytes([1, 2, 3]), HD_FRAMES[3]], trail_ones=40)
     await hdlc_done(rcv, task, dut)
     assert rcv.frames == [("short", bytes([1, 2, 3])), ("ok", HD_FRAMES[3])], rcv.frames
+
+
+# ---- ISO 7816-3 T=0 smart card (R144) ----
+
+async def iso_setup(dut, etu=31, half=2, card_kw=None, reader_kw=None, clk_hz=None):
+    """Reader drives CLK on drive[4] and RST on drive[5]; the card reads them back from sense (one clock later, as a
+    design's pins would be seen). The I/O line is an OpenDrainLine mirrored on drive[6] for waveform checks."""
+    await start(dut)
+    line = OpenDrainLine(dut.clk, observers=[in_bit(dut, "drive", 6)])
+    in_bit(dut, "drive", 4)(0)
+    in_bit(dut, "drive", 5)(0)
+    await ClockCycles(dut.clk, 2)
+    card = SmartCard(dut.clk, out_bit(dut, "sense", 4), out_bit(dut, "sense", 5), line, etu=etu, clk_hz=clk_hz,
+                     **(card_kw or {}))
+    rdr = IsoReader(dut.clk, in_bit(dut, "drive", 4), in_bit(dut, "drive", 5), line, half=half, etu=etu,
+                    **(reader_kw or {}))
+    task = cocotb.start_soon(card.run())
+    return card, rdr, task, line
+
+
+async def iso_done(card, task, dut):
+    await ClockCycles(dut.clk, 4)
+    card.stop()
+    await ClockCycles(dut.clk, 2)
+
+
+@cocotb.test()
+async def test_iso7816_chars(dut):
+    """Even parity over the data (data and parity hold an even number of 1s), checked on 256 bytes against an
+    independent XOR; TS = 0x3B as line levels by hand: start 0, then 1 1 0 1 1 1 0 0 (LSB first), parity 1."""
+    for b in range(256):
+        x = 0
+        for i in range(8):
+            x ^= (b >> i) & 1
+        assert iso_parity(b) == x and sum(iso_char_bits(b)[1:]) % 2 == 0, b
+    assert iso_char_bits(0x3B) == [0, 1, 1, 0, 1, 1, 1, 0, 0, 1]
+    assert iso_char_bits(0x3B, bad_parity=True)[-1] == 0
+
+
+@cocotb.test(timeout_time=2, timeout_unit="ms")   # a hang (a lost repetition) fails, not stalls
+async def test_iso7816_wire_timing(dut):
+    """By hand, with 4 design clocks per card clock and 31 card clocks per etu (F 372 / D 12): RST rises after 500
+    card clocks low; the ATR's TS starts 400 card clocks (1600 design clocks) after the card sees RST high; on the
+    line TS is low 1 etu, high 2, low 1, high 3, low 2, then the parity bit high until the next character, whose start
+    is 12 etu after TS's."""
+    card, rdr, task, line = await iso_setup(dut, card_kw={"atr_delay": 400})
+    levels = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            levels.append(((int(dut.sense.value) >> 5) & 1, (int(dut.sense.value) >> 6) & 1))
+    rec = cocotb.start_soon(record())
+    atr = await rdr.activate()
+    rec.cancel()
+    await iso_done(card, task, dut)
+    assert atr == ISO_ATR and card.violations == [], (atr, card.violations)
+    rst_up = next(i for i, (r, _) in enumerate(levels) if r)
+    io = [v for _, v in levels[rst_up:]]
+    start = io.index(0)
+    assert abs(start - 1600) <= 8, start
+    e = 31 * 4
+    runs, k = [], start
+    for _ in range(6):
+        n = 1
+        while io[k + n] == io[k]:
+            n += 1
+        runs.append(n)
+        k += n
+    assert runs[:5] == [e, 2 * e, e, 3 * e, 2 * e], runs
+    assert runs[5] == e + 2 * e, runs          # parity 1, then idle high to 12 etu: T0's start bit next
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")   # a hang (a lost repetition) fails, not stalls
+async def test_iso7816_commands(dut):
+    """ATR, READ BINARY, UPDATE BINARY and READ back, and an unknown INS (SW 6D 00, no procedure byte), at 31 card
+    clocks per etu; then at the default 372 per etu with CLK at 3.85 MHz (13 + 13 clocks of this harness's 100 MHz):
+    ATR and a 4-byte read. No violations, no error signals."""
+    card, rdr, task, _ = await iso_setup(dut)
+    assert await rdr.activate() == ISO_ATR
+    assert await rdr.command(bytes([0x00, 0xB0, 0x00, 0x10, 0x08])) == (bytes(card.memory[16:24]), b"\x90\x00")
+    assert await rdr.command(bytes([0x00, 0xD6, 0x00, 0x20, 0x04]), b"\xde\xad\xbe\xef") == (b"", b"\x90\x00")
+    assert await rdr.command(bytes([0x00, 0xB0, 0x00, 0x1E, 0x06])) == (bytes(card.memory[30:32]) + b"\xde\xad\xbe\xef", b"\x90\x00")
+    assert await rdr.command(bytes([0x00, 0xA4, 0x00, 0x00, 0x02])) == (b"", b"\x6d\x00")
+    await iso_done(card, task, dut)
+    assert card.violations == [] and card.signalled == rdr.signalled == card.repeats == rdr.repeats == 0
+    assert [e[0] for e in card.log] == ["atr", "read", "update", "read", "unknown"], card.log
+    card, rdr, task, _ = await iso_setup(dut, etu=372, half=13, clk_hz=100e6)
+    assert await rdr.activate() == ISO_ATR
+    got = await rdr.command(bytes([0x00, 0xB0, 0x00, 0x00, 0x04]))
+    await iso_done(card, task, dut)
+    assert got == (bytes(card.memory[:4]), b"\x90\x00") and card.violations == [], (got, card.violations)
+
+
+@cocotb.test(timeout_time=5, timeout_unit="ms")   # a hang (a lost repetition) fails, not stalls
+async def test_iso7816_error_signal(dut):
+    """T=0 character repetition, both ways. The card sends T0 (ATR character 1) and the 2nd data byte of a read
+    with a wrong parity bit once: the reader signals each, the card repeats, the reader gets the right bytes. The
+    reader sends P1 of a header with a wrong parity bit and the card is told to refuse the reader's 7th character
+    once: the card signals both, the reader repeats. On the wire the card's error signal starts 10.5 etu after the
+    refused character's start edge and lasts 1 etu."""
+    card, rdr, task, line = await iso_setup(dut, card_kw={"bad_parity": (1, 6)}, reader_kw={"bad_parity": (2,)})
+    assert await rdr.activate() == ISO_ATR
+    assert await rdr.command(bytes([0x00, 0xB0, 0x00, 0x10, 0x04])) == (bytes(card.memory[16:20]), b"\x90\x00")
+    await iso_done(card, task, dut)
+    assert (rdr.signalled, card.repeats, card.signalled, rdr.repeats) == (2, 2, 1, 1), \
+        (rdr.signalled, card.repeats, card.signalled, rdr.repeats)
+    assert card.violations == [] and card.log[1][1][2] == 0x00, card.log
+    card, rdr, task, line = await iso_setup(dut, card_kw={"nack": (6,)})
+    levels = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            levels.append((int(dut.sense.value) >> 6) & 1)
+    assert await rdr.activate() == ISO_ATR
+    rec = cocotb.start_soon(record())
+    got = await rdr.command(bytes([0x00, 0xD6, 0x00, 0x40, 0x02]), b"\x12\x34")
+    rec.cancel()
+    await iso_done(card, task, dut)
+    assert got == (b"", b"\x90\x00") and bytes(card.memory[0x40:0x42]) == b"\x12\x34"
+    assert (card.signalled, rdr.repeats) == (1, 1), (card.signalled, rdr.repeats)
+    # Every level inside a character lasts whole etu; the error signal is the only low pulse that follows a high
+    # run of 1.5 etu (the parity bit, then the half etu after the sender releases the line).
+    e = 31 * 4
+    runs, k = [], 0
+    while k < len(levels):
+        n = 1
+        while k + n < len(levels) and levels[k + n] == levels[k]:
+            n += 1
+        runs.append((levels[k], k, n))
+        k += n
+    sig = [(r1, r2) for r1, r2 in zip(runs, runs[1:]) if r1[0] == 1 and abs(r1[2] - 1.5 * e) <= 8]
+    assert len(sig) == 1, [(a[2] / e, b[2] / e) for a, b in sig]
+    (_, hk, hn), (lv, lk, ln) = sig[0]
+    assert lv == 0 and abs(ln - e) <= 8, ln / e                  # low for 1 etu
+    start = lk - round(10.5 * e)                                 # 10.5 etu after the refused character's start
+    assert any(levels[i - 1] == 1 and levels[i] == 0 for i in range(start - 4, start + 5)), start   # a start edge
+
+
+@cocotb.test(timeout_time=10, timeout_unit="ms")   # a hang (a lost repetition) fails, not stalls
+async def test_iso7816_violations(dut):
+    """The card reports what a reader does wrong: RST low for 100 card clocks (400 needed), a CLK of 0.75 MHz (1 to
+    5 MHz; this harness runs at 100 MHz, so 67 + 67 clocks), and a reader that answers the card 11 etu after its
+    last character's start (12 etu needed)."""
+    card, rdr, task, _ = await iso_setup(dut, half=67, clk_hz=100e6, etu=8)
+    assert await rdr.activate(rst_low=100) == ISO_ATR
+    await iso_done(card, task, dut)
+    assert any(v.startswith("RST low 99") or v.startswith("RST low 100") or v.startswith("RST low 101")
+               for v in card.violations), card.violations
+    assert any(v.startswith("CLK 0.746") for v in card.violations), card.violations
+    card, rdr, task, _ = await iso_setup(dut)
+    assert await rdr.activate() == ISO_ATR
+    rdr.last_start["other"] = -10**9                     # forget the ATR: answer at once
+    await rdr.command(bytes([0x00, 0xB0, 0x00, 0x00, 0x01]))
+    await iso_done(card, task, dut)
+    assert card.violations == ["reader turned the line round under 12 etu"], card.violations

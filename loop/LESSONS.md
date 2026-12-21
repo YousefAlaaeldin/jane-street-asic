@@ -41,9 +41,13 @@ I2C stretch was invisible to a waveform that already waited 10); and when a new 
 each limit in the model a little and check a test fails with the matching message. A random test needs two more
 things: a coverage gate (programs that stall at once on PULL or WAIT pass trivially), and, for each planted fault
 it misses, a look at why: a fault hidden by a guard elsewhere may still show in a timing window the random test's
-settled timing never reaches, which a clock-by-clock sweep across that window does. *Evidence: R001 (CPHA), R002
+settled timing never reaches, which a clock-by-clock sweep across that window does. The same holds for a program
+path that runs once per frame (a hunt after idle): sweep its margin with the least input the standard allows, since
+generous bench defaults (two opening flags) give it a second chance and hide its error. *Evidence: R001 (CPHA), R002
 (stretch 6 -> 20), R005 (3 limit mutations, 3 catches), R100 (random programs: gate and 3 mutants), R101 (random
-host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep). Confidence: high.*
+host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep), R140-R141 (HDLC's
+re-timing delay 1 instead of 10 passed at the exact rate; the rate sweep rejected it), R142 (the hunt's delay 13
+lost frames after idle with one opening flag at 6 % slow; the bench's two flags hid it). Confidence: high.*
 
 **L8. On a shared open-drain line, phrase every check as something visible on the wire** (pulse widths, gaps), never
 as "the master did X": a model cannot tell who is pulling. The 1-Wire "master held the line during presence" check
@@ -260,11 +264,11 @@ Confidence: medium.*
   self-test that measures both cases on a rising-edge sampler; the harness fails without it). Near L24 (bench timing
   hiding sample points) but a different cause. *Evidence: R121 (one case), R126 (measured: 19 and 223 clocks for 20
   and 224). Confidence: low.*
-- **C38 (R142). Sweep the margin of every path a frame runs only once, with the least the standard allows.** D1's
-  HDLC receiver re-synchronises after an idle line through a separate hunt path with its own delay; R141's sweep
-  (no idle) never ran it, and the bench's two opening flags gave it a second chance, so a one-tick error there was
-  invisible until one opening flag (RFC 1662's minimum) and a 6 % slow sender lost frames. *Evidence: R142 (one
-  program, found on the model). Confidence: low.*
+- **C37 (R139). When a receiver is one counter short, push what the counters already hold and let the host expand
+  it.** D1's HDLC receiver needed three counters (bit window, run of 1s, bits per octet) and has two; pushing the run
+  length the destuffer counts anyway (one word per 0 bit) removed the packing counter, at the cost of host words.
+  *Evidence: R139 (paper), R140 (39 words, RTL = model), R142 (the host keeps up at 640 clocks per bit). One
+  program, so one case. Confidence: low.*
 - **C36 (R134). In a receiver that looks for the next start after each character, put the bit loop's delay before
   the sample.** D1's Modbus receiver first had it after: the last sample's delay hid the next start bit, which was
   then seen 5 ticks late, and the error grew by about 2 ticks per back-to-back character until bytes shifted.
@@ -276,7 +280,8 @@ Confidence: medium.*
   DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
   the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
   (paper, one case). Confidence: low.*
-- (R138: C36 kept a candidate: R134-R136 are one program, so one case with two faces. L25 and L26 gained R137's
+- (R144: C38 (R142) merged into L7 with R140-R141's hidden delay: two cases of one shape. C37 (R139) written here
+  and kept a candidate, one program. C35 and C36 unchanged. R138: C36 kept a candidate: R134-R136 are one program, so one case with two faces. L25 and L26 gained R137's
   evidence. None promoted. R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
   yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and

@@ -17,6 +17,43 @@ Template:
 
 ---
 
+## R144 · 2026-12-21 14:12 · REVIEW · B9: model 4 (HDLC) closed; model 5 (ISO 7816-3 T=0 reader) written
+**Hypothesis:** If this review closes HDLC on its measurements and picks model 5 by a full tally of FUNDAMENTALS'
+primitives (passed, known limit, untested), the next work steps test the one primitive no held-out has needed yet
+instead of a combination of passed ones.
+**Why a review now:** 144 is a multiple of 6.
+**Did:** INBOX empty; CI through curl: `test` and `docs` green for 5381195 (R142) and 50f1448 (R143). Read
+R139-R143. Advisor consulted: CI first; DALI must pass the test that rejected DCC (it does not: Manchester plus a
+silence timer); update FUNDAMENTALS' stale lines; check C38 against L7; fix one overclaim in R143's datasheet row;
+say that the HDLC program changed after its pass. Tally: every primitive is passed or a known limit (two lines,
+division, XOR) except concurrency (item 11). **Model 5: ISO 7816-3 T=0, the design as the reader**: the card counts
+the CLK the reader supplies, so CLK must run without a pause while the program times I/O in its units, and parity
+errors are answered inside the character. A research subagent fetched ETSI TS 102 221 V17.1.0, Microchip AN1370, ST
+AN2598 and RM0090, NXP AN13950 and the TDA8024 datasheet (ISO 7816-3 is sold; EMV Book 1 sits behind a terms page).
+New `bench/protocols/iso7816.py` (`SmartCard`, `Reader`, `parity`, `char_bits`), 5 self-tests (with cocotb
+timeouts), CHANGELOG entry with sections and URLs, bench README row. Two numbers I had first written from memory
+were not in any fetched document: a 16-etu minimum at a change of direction and a limit of 3 repetitions. The
+reader is now held to the sourced 12 etu; 16 etu (when the models answer) and 3 repetitions stay as stated model
+choices. FUNDAMENTALS: items 9, 10, 11, the open question on stuffing and the NRZI paragraph updated from belief to
+R140-R142 evidence; model 5 named. LESSONS: C38 merged into L7 (with R140-R141's hidden delay: two cases, one shape);
+C37 written as a candidate. DIRECTIONS: the decision and model 5's steps. Datasheet draft: the host-port row said 32
+bits per word is never port-bound; corrected to L26 (port-bound below 8 clocks per bit, I2S measured 10).
+**HDLC closed:** passed R140 (39 words, chip-handled); R141-R142 changed the program with no RTL change (`d` 10 -> 12,
+`dh` 13 -> 14, the second a fault fix), the full suite re-passed on the shipped program (124/124). 4 work steps
+against a budget of 4.
+**Measured:** bench self-tests 82/82 -> 87/87 (ISO tests 63 s: the 372-etu run is most of it). Mutations (restored
+after): odd parity, MSB first, error signal at 9.5 etu, no repetition, 11-etu characters, the direction check
+removed: each fails 1-5 tests (two first hung the simulation; with the timeouts they fail in 12 s). `src/` 3/3;
+explore/pio 124/124 (R142); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done. HDLC closed; model 5 written, sourced and self-tested.
+**Lesson:** C38 merged into L7; C37 kept a candidate (one program). None promoted.
+**Inbox:** none open.
+**Next:** R145 (model 5, paper count, L18): how D1 makes CLK (side-set on every instruction: then every WAIT and
+every delay stops the card's time, so all timing becomes counted loops), parity in the program counter, the error
+signal and the repetition, words against 64.
+
+---
+
 ## R143 · 2026-12-21 14:10 · WORK · B9 list (a): the datasheet draft's limits section
 **Hypothesis:** If D1's datasheet draft (`explore/pio/docs/info.md`, which becomes `docs/info.md` at promotion) gets
 a "Known limits" section built only from measured cases (one pin-branch source, no division, no XOR, two counters,

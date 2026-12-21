@@ -95,7 +95,9 @@ Consequences **[belief, from the table]**:
    15 instructions). Both reach 10 clocks per bit (6 Mbit/s) with senders 3 % off once the byte boundary's sample is
    compensated; D1's first program stopped at 28 because it was not, a program choice, not an ISA limit
    **[evidence: R037, R038, R039]**. 10BASE-T (6 clocks per bit) is therefore close to, not far beyond, what software does here; D4's case for
-   a Manchester assist is weaker than assumed. Long runs without edges (USB) are untested.
+   a Manchester assist is weaker than assumed. Runs without edges: HDLC on NRZI goes up to 7 bit times without one
+   (six 1s of a flag, seven of an abort) and D1 re-times on every edge: senders -7..+6 % **[evidence: R140-R142]**; USB's
+   own case (SE0 on two lines) stays out (C35).
 9b. **Follow a foreign clock** (SPI slave, PS/2, I2C slave): the input synchroniser (2 clocks) plus the instructions
    between seeing an edge and moving a reply pin set the speed limit: D1's SPI slave needs a half period of 7 clocks
    (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
@@ -114,11 +116,13 @@ Consequences **[belief, from the table]**:
     words streamed in one WRITE_FIFO frame arrive exactly 256 clocks apart; one word per frame 332; a status poll
     before each write 408 **[evidence: R063]**. A stream with no flow control also needs the host to start early
     enough: the first streamed word lands about 320 clocks after the frame begins, so the program must be preloaded
-    with at least 2 words, and a 4-word FIFO absorbs a rate mismatch of only a few words (R063's first attempt). NRZI and bit
-    stuffing (USB) are untested. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
+    with at least 2 words, and a 4-word FIFO absorbs a rate mismatch of only a few words (R063's first attempt). Bit
+    stuffing is done in software on D1 both ways (CAN TX R067, CAN RX R071-R104, HDLC RX R140) and NRZI on receive
+    (HDLC, R140), with the last level held in the program counter, not in a register **[evidence: R067, R140]**. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
     shift.
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several
-    buses). Options: several engines, or one engine interleaving.
+    buses). Options: several engines, or one engine interleaving. D1 has one engine, so only interleaving; untested
+    by any held-out so far (R144 tally: every other item is passed or a known limit), chosen for model 5.
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.
@@ -214,7 +218,14 @@ untested primitive (R138): **NRZI with flag-delimited frames** (bit-synchronous 
 transition and a 1 none, so the data is in the *change* between samples, which D1 cannot XOR; it can keep the last
 level in the program counter (two copies of the bit code, as CAN TX keeps its last bit, R067). Frames start and end
 on a flag (six 1s) and a seventh 1 aborts, so the run counter has three outcomes (stuff, flag, abort) where CAN's has
-two. The FCS-16 needs XOR: host **[belief: R139 paper count]**.
+two. The FCS-16 needs XOR: host. **Measured (R140-R142):** chip-handled in 39 words: NRZI by the program counter
+(a bit window per line level), one run counter for stuff, flag and abort, one RX word per 0 bit holding the run
+length before it (so no third counter packs octets); RTL = model word for word; senders -7..+6 %, also after an idle
+line with one opening flag; a 256-octet frame at one word per 0 bit keeps up at 640 clocks per bit
+**[evidence: R140, R141, R142]**. Next untested primitive (R144): **concurrency** (item 11), which no held-out has
+needed yet: ISO 7816-3 T=0 with the design as the reader supplies the card's clock without a break while it times
+the I/O line in units of that clock (372 clocks per bit), and must answer a parity error on the same line inside
+the character (model 5).
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
 **Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below
@@ -256,8 +267,9 @@ down to 12 **[evidence: R094]**; D2's keeps 3.2 % down to 30 and is host-bound b
 bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/s (60 clocks per bit at 60 MHz).
 - Is several small engines better than one bigger core (D1 vs D2)? Storage now decides part of it (L4): compare
   flip-flops per engine and engine count, as well as flexibility per program and timing at 60 MHz.
-- Which line-coding assists give the most new protocols per cell? Bit stuffing is still untested on any design;
-  B4's first new model (CAN 2.0A transmit, R066) tests whether a program can do it at all within 32 instructions:
+- Which line-coding assists give the most new protocols per cell? (R144: bit stuffing and NRZI are now done in
+  software, so neither needs an assist; what is still missing is XOR for CRCs: D1's datasheet draft, "Known limits", R143.) Before R067 bit
+  stuffing was untested on any design; B4's first new model (CAN 2.0A transmit, R066) tests whether a program can do it at all within 32 instructions:
   on D1 it fits in 30 with no assist (R067: the last bit's value is held in the program counter by two copies of
   the bit code, so one counter suffices for the run) **[evidence: R067]**; on D2 in exactly 32 (R068: the last bit
   is read back from the bus before the next is driven, so no register holds it) **[evidence: R068]**. Both keep the

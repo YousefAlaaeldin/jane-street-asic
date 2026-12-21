@@ -1018,6 +1018,25 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14: -7..+6 % after idle too);
   `hdlc_rx.pio` listing (with `-D DH=13` as the planted fault). Model 4's steps (1)-(4) are done; R143 is (a).
 - **Progress:** list (a) (R143): the datasheet draft's "Known limits" table, five measured limits.
+- **R144 review: continue; model 4 closed, model 5 written.** Model 4 (HDLC on NRZI) passed in R140 (chip-handled,
+  39 words) and met every step: margins (R141), idle and a 256-octet frame, the listing (R142), in 4 work steps
+  against a budget of 4. **The program changed after the pass, with no RTL change:** the re-timing delay `d` 10 -> 12
+  (R141, centring the rate range) and the hunt delay `dh` 13 -> 14 (R142, a fault: frames lost after idle with one
+  opening flag at 6 % slow); the shipped `hdlc_rx.pio` is the R142 program, and every HDLC test re-passed on it in
+  the full suite (124/124). **Model 5: ISO 7816-3 T=0, the design as the reader (interface device).** Chosen by a
+  tally of FUNDAMENTALS' primitives: every item is passed or a known limit except concurrency (item 11), which no
+  held-out has needed. The reader supplies the card's clock, and the card counts it, so the program must keep CLK
+  running without a pause while it sends and samples the I/O line in units of that clock (372 per etu), and answer
+  a parity error with an error signal inside the character (and repeat a character the card refuses). Parity is an
+  XOR, but over a known 8 bits it can be held in the program counter as NRZI was (R140), so it does not reduce to
+  the no-XOR limit on paper; whether it fits beside the clock is the question. Rejected: DALI (Manchester at 1200
+  baud plus a reply window timed by a poll: two primitives already passed, as DCC was rejected in R126), I2C target
+  (START and STOP are SDA moving while SCL is high: a decision on two lines, C35), quadrature encoders (two lines).
+- **Steps for model 5:** R145 paper count (L18): how CLK is made (side-set on every instruction, or another way),
+  what a pause in CLK costs (the card counts clocks, so a stalled WAIT or a long delay stops its time), parity by
+  PC state, the error signal and the repetition, words against 64; R146 the program on D1 (activation and ATR, model
+  first, L21); R147 a READ and an UPDATE command, both error-signal directions; R148 margins (CLK frequency and duty
+  in range, from reset L25) and the listing. R150 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
