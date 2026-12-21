@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R147 · 2026-12-21 15:01 · WORK · B9 list (c): every held-out row in D1's README names its listing
+**Hypothesis:** If each held-out row of D1's README "Programs" table names its `.pio` file, a reader goes from a
+claim to the exact program in one step (clarity), with no score change.
+**Did:** INBOX empty. `explore/pio/README.md`: 15 rows gain "Listing `programs/<file>`" (SENT, Modbus, I2S, MDIO, CAN
+TX, DMX512, JTAG, SWD, WS2812, Manchester TX, TX host-encoded and RX, PS/2, NEC, 1-Wire); the HDLC and CAN receiver
+rows already named theirs. The file for each row is the one `test_program_files` already checks against that row's
+builder; a script refused any row that already named a file or any file that does not exist. Docs only.
+**Measured:** 17 of 17 held-out rows (and the full CAN receiver) point at a listing. `src/` 3/3 (R144, unchanged
+since); no code change.
+**Result:** worked.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R148 (model 5, step 2): the activation and ATR receive part on D1, model first (L21), side-set CLK at
+CLKDIV 8, against `SmartCard` with `clk_hz` set; then the RTL. R149 commands and both error directions; R150 review.
+
+---
+
 ## R146 · 2026-12-21 14:47 · WORK · B9 list (d): the parked D2 still passes
 **Hypothesis:** If explore/pru's suite is run unchanged, it passes 64/64 as when D2 was parked, because nothing it
 uses (its RTL, its tests, `bench/protocols`) changed in a way that breaks it; R144 added a bench model but changed no

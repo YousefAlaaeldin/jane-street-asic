@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R146 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R147 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,17 +13,17 @@
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R147 (work): B9 list (c): every held-out row in D1's README names its `.pio` listing (15 rows added).
 - R146 (work): B9 list (d): parked D2 still passes, explore/pru 64/64 (10 min).
 - R145 (work, paper): ISO 7816 reader on D1 chip-handled in about 60 of 64 words: CLK by side-set every instruction, so no WAIT and no stalling PULL/PUSH; the host keeps the FIFO ahead with script words; parity in the PC.
 - R144 (review): HDLC closed (program changed after the pass, no RTL change, re-passed); model 5 = ISO 7816-3 T=0 reader by a primitive tally (concurrency); `iso7816.py`, 5 self-tests, 6 mutations caught, sources fetched; C38 -> L7; FUNDAMENTALS refreshed.
 - R143 (work): datasheet draft gains "Known limits" (one pin-branch source, no division, no XOR, two counters, host port), each row a measured case; test count fixed (124).
 - R142 (work): HDLC idle mark (7-40 1s) and a 256-octet frame (1310 words) = model; fault found and fixed: after idle, one opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14); `hdlc_rx.pio`; 124/124.
 - R141 (work): HDLC margins: re-timing delay 12 by a sweep: senders -7..+6 % on the model (d 1 planted: fails at +2 %); +-3 % = model on the RTL, `uio_oe` 0 from reset; 121/121.
-- R140 (work): HDLC/NRZI receiver on D1, 39 words, chip-handled: RTL = model (four frames, an abort); held-out 13 -> 14; explore/pio 119/119.
 
 ## Next up
-1. **B9 model 5 (R147-R149):** R147 activation and ATR on D1 (side-set CLK at CLKDIV 8, model first), R148
-   commands and both error directions, R149 margins and the listing. R150 review. Spare steps: B9 list (b), (c).
+1. **B9 model 5 (R148-R149):** R148 activation and ATR on D1 (side-set CLK at CLKDIV 8, model first), R149
+   commands and both error directions. R150 review; then margins and the listing. Spare step: B9 list (b).
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

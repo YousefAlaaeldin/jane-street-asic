@@ -1043,6 +1043,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   and the 11-etu check on the chip. Risk: the `nop`s the side-set alternation needs.
 - **Progress:** list (d) (R146): explore/pru 64/64, D2 parked and green. Model 5's steps move one on: R147 the
   program (activation, ATR), R148 commands and both error directions, R149 margins and the listing; R150 review.
+- **Progress:** list (c) (R147): every held-out row in D1's README names its listing. Model 5's program moves to
+  R148 (activation, ATR) and R149 (commands, both error directions); R150 review; margins and the listing after it.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
