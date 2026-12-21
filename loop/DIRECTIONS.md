@@ -1037,6 +1037,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   PC state, the error signal and the repetition, words against 64; R146 the program on D1 (activation and ATR, model
   first, L21); R147 a READ and an UPDATE command, both error-signal directions; R148 margins (CLK frequency and duty
   in range, from reset L25) and the listing. R150 review.
+- **Progress:** model 5, step 1 (R145, paper): chip-handled in about 60 of 64 words: CLK by side-set on every
+  instruction (no WAIT, no PULL or PUSH that can stall: a stall stops CLK), the host keeps the FIFO ahead with script
+  words (activate, idle N, send a character, receive until silence), parity in the program counter, the error signal
+  and the 11-etu check on the chip. Risk: the `nop`s the side-set alternation needs.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

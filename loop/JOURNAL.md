@@ -17,6 +17,55 @@ Template:
 
 ---
 
+## R145 · 2026-12-21 14:52 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 1: paper count
+**Hypothesis:** If CLK is made by side-set on every instruction (one instruction per half period, CLKDIV 8: 3.75
+MHz at 60 MHz) and every other job is timed in those instructions, a T=0 reader fits D1's 64 words chip-handled with
+zero RTL change; the cost of concurrency shows up as constraints on the program, not as missing hardware.
+**Did:** INBOX empty (rechecked); CI: R143 `test`/`docs` green, R144's queued. Paper only, from D1's README (ISA
+table, side-set and stall rules) and the R144 model. No code, RTL or bench change.
+- *What keeps CLK running:* side-set changes only at instruction boundaries and holds while an instruction waits.
+  So (1) every instruction on the main path alternates `side 1` / `side 0`; loops have an even number of words, and
+  every jump target has the opposite side of the jump (both the taken and the fall-through path), which may cost a
+  `nop` here and there; a delay must be matched in the other half (duty 40-60 %, each period 12-60 clocks at 60
+  MHz). (2) **No `WAIT` at all, and no `PULL` or `PUSH` that can stall**: any stall stops CLK, and the card (no
+  clock-stop indicator in its ATR) counts it as a violation. Start bits are found by a `jmp pin` poll in a 2-word
+  loop (one poll per card clock: 1/372 etu of jitter, inside +-0.2 etu).
+- *Counting an etu:* 372 card clocks = 744 instructions; SET loads only 0-255, so a bit time is two loops of 186
+  card clocks (Y = 185 each, 2 words a loop), and the sample point (bit n at n + 0.5 etu, +-0.2 allowed) falls at
+  the boundary between them.
+- *The host handshake (the real cost of one engine):* D1 cannot test whether the TX FIFO holds a word without
+  `PULL`, which stalls on empty. So the program may `PULL` only where the host is sure to have written: the host
+  keeps the FIFO ahead with script words, each one of: activate (RST low 500 card clocks, then high), idle for N
+  card clocks (from the word, up to 65535: 17 ms at 3.75 MHz), send one character (10 levels as pin-direction bits,
+  parity computed by the host, plus a "more follow" bit), or receive characters until a silence of G etu (a timeout
+  on X, which is free while polling). After a receive the host must queue the next word within the idle it
+  scripted; a late host stops CLK. That is L26's rule with a deadline added: the host port bounds *latency* here,
+  not only throughput.
+- *Parity and the error signal on the chip:* receiving, parity is kept in the program counter (two copies of the
+  bit loop, odd and even, as NRZI's level was in R140); at the parity bit the wrong copy drives I/O low (SET pindirs)
+  at 10.5 etu for 1 etu. Sending, `jmp pin` at 11 etu reads the card's error signal and pushes a NACK word; the host
+  sends the character again (it has it), at least 2 etu later: the decision is on the chip, the data from the host.
+- *Count:* dispatch on the script word 5, activate 5, idle 3, send one character 14 (out pindirs, two half-etu
+  loops, bit counter, release, the 11-etu check, NACK push), receive 28 (start poll with silence timeout 4, two
+  parity copies of the bit loop about 7 each, the parity-bit check 4, error signal 4, push), alignment `nop`s about
+  5: **about 60 words of 64.** Tight: if the alternation costs more `nop`s than estimated, the first thing to move to
+  the host is the silence timeout (receive exactly the k characters the host scripts, since T=0's lengths follow from
+  the header and the procedure byte).
+- *An RTL alternative, not proposed now:* a JMP condition "TX FIFO not empty" (cond 6 or 7 are free, as for
+  Wiegand's second pin) would let the program idle without host idle words. Listed for Converge, beside cond 6.
+**Measured:** nothing on the chip (paper step); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked on paper: chip-handled in about 60 of 64 words, with a host that keeps the FIFO ahead; the open
+risk is the side-set alternation's `nop`s.
+**Lesson:** candidate C39: on a single engine that must keep a pin moving, every instruction that can stall (WAIT,
+PULL on empty, PUSH on full) becomes a forbidden instruction, so host handshakes must be pipelined (the host keeps
+the FIFO ahead) and the host port bounds latency as well as throughput.
+**Inbox:** none open.
+**Next:** R146 (model 5, step 2): the activation and ATR receive part on D1, model first (L21): side-set CLK at
+CLKDIV 8, RST via SET pins, start-bit poll, the two parity copies, against `SmartCard` with `clk_hz` set (no
+violations), then the RTL.
+
+---
+
 ## R144 · 2026-12-21 14:12 · REVIEW · B9: model 4 (HDLC) closed; model 5 (ISO 7816-3 T=0 reader) written
 **Hypothesis:** If this review closes HDLC on its measurements and picks model 5 by a full tally of FUNDAMENTALS'
 primitives (passed, known limit, untested), the next work steps test the one primitive no held-out has needed yet

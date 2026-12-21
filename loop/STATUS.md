@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R144 on 2026-12-21. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R145 on 2026-12-21 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,18 +13,17 @@
 | CI on `main` | every finished `test`, `docs` and `gds` run green (read with curl: `gh` is logged out); gds runs queue up (every push rebuilds the unchanged `src/`) |
 
 ## Last runs
+- R145 (work, paper): ISO 7816 reader on D1 chip-handled in about 60 of 64 words: CLK by side-set every instruction, so no WAIT and no stalling PULL/PUSH; the host keeps the FIFO ahead with script words; parity in the PC.
 - R144 (review): HDLC closed (program changed after the pass, no RTL change, re-passed); model 5 = ISO 7816-3 T=0 reader by a primitive tally (concurrency); `iso7816.py`, 5 self-tests, 6 mutations caught, sources fetched; C38 -> L7; FUNDAMENTALS refreshed.
 - R143 (work): datasheet draft gains "Known limits" (one pin-branch source, no division, no XOR, two counters, host port), each row a measured case; test count fixed (124).
 - R142 (work): HDLC idle mark (7-40 1s) and a 256-octet frame (1310 words) = model; fault found and fixed: after idle, one opening flag from a 6 % slow sender read as an abort (hunt delay 13 -> 14); `hdlc_rx.pio`; 124/124.
 - R141 (work): HDLC margins: re-timing delay 12 by a sweep: senders -7..+6 % on the model (d 1 planted: fails at +2 %); +-3 % = model on the RTL, `uio_oe` 0 from reset; 121/121.
 - R140 (work): HDLC/NRZI receiver on D1, 39 words, chip-handled: RTL = model (four frames, an abort); held-out 13 -> 14; explore/pio 119/119.
 - R139 (work, paper): HDLC/NRZI receiver on D1 chip-handled in about 34 words: NRZI by PC state, one run counter for stuff/flag/abort, one word per 0 bit with the run length (no octet counter needed).
-- R138 (review): B9 model 3 closed (5 steps vs budget 4: R135 lost to the PC stall); boundaries re-swept on the final program: 1.50 / 3.50; model 4 `hdlc.py` (5 self-tests, 5 mutations, RFC 1662 + AX.25 2.2); C36 stays a candidate.
 
 ## Next up
-1. **B9 model 5 (R145-R148):** R145 paper count (how CLK is made while I/O is timed; parity by PC state; error
-   signal and repetition), R146 activation and ATR on D1 (model first), R147 commands and both error directions,
-   R148 margins and the listing. R150 review. Spare steps: B9 list (b)-(d).
+1. **B9 model 5 (R146-R148):** R146 activation and ATR on D1 (side-set CLK at CLKDIV 8, model first), R147
+   commands and both error directions, R148 margins and the listing. R150 review. Spare steps: B9 list (b)-(d).
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
