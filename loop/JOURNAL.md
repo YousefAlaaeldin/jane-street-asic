@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R135 · 2026-12-21 05:23 · WORK · B9 model 3 (Modbus RTU), step 3: margins (partial; no code committed)
+**Hypothesis:** If senders 2 % fast and slow (the spec's receive tolerance) are run against R134's program, it
+passes, since sampling at the middle leaves about +-4.5 % over 10.5 bits.
+**Did:** INBOX empty. Model-only sweeps (scripts outside the repo, reading `test.py`), while a full explore/pio run
+of R134's tree went in the background. Then the PC stalled: at 05:42 the run was at test 89 of 113, and the next
+reading was 07:32, past the session's 2-hour limit. Per GUARDRAILS rule 11 no step was finished: the background run
+was stopped, the uncommitted change below reverted, and these notes committed instead.
+**Measured (model only, 625 clocks per bit, 4 frames incl. a 32-byte one):** R134's program is lopsided: senders
+-2 % to +4 % decode, -3 % fails (a fast sender's next start bit comes before the silence timer polls, the same
+handover as R134's bug, smaller). Moving every sample point earlier (`early` ticks off the delays of instructions
+2, 15 and 21; stage-1 count 209 -> 210): early 2: -3..+3 %; **early 3: -4..+3 %**, the t1.5 and t3.5 boundaries still
+at 1.50 and 3.50 characters; early 4: -4..+2 %. Not run on the RTL. The full run of R134's tree did not finish
+(88 of 113 passed before it was stopped; no failure seen).
+**Result:** partial: the spec's +-2 % passes on the model with R134's program, but with only 1 % to spare on the fast
+side; the fix is measured on the model and not committed.
+**Lesson:** C36 gains a second face: the handover from the last sample to the silence poll sets the fast-sender
+margin too.
+**Inbox:** none open.
+**Next:** redo R135 from the start: in `modbus_rx_program` add `early: int = 3` (delays `10 - early` at instruction 2
+and `7 - early` at 15 and 21), `n1` 210; tests: +-2 % on the RTL (`ModbusMaster` at 1.02 and 0.98 x cpb), 19200 baud
+at CLKDIV 125, `uio_oe` 0 from reset, a 256-byte frame, a model sweep (-4..+3 % pass); then a full explore/pio run.
+
+---
+
 ## R134 · 2026-12-21 05:20 · WORK · B9 model 3 (Modbus RTU), step 2: the program on D1
 **Hypothesis:** If R133's layout is written as a program (UART loop for 10 samples, a two-stage silence timer on
 JMP PIN with its own entries into the character code, end and late marker words), it fits in about 22-29 words and,
