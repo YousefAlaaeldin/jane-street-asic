@@ -184,7 +184,8 @@ by a from-reset check of every program (R059) in UART TX on both designs (D1's d
 tests, because each harness waits for the idle level before its model listens (L13), so the harness hid the bug.
 A harness that waits for a start condition must also check what the pins did before it.
 *Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change), R075 (the 4 B4 programs,
-written with the rule, pass; each case seen to fail under a mutation). Confidence: high.*
+written with the rule, pass; each case seen to fail under a mutation), R122 and R137 (receivers checked from reset: SENT,
+Modbus RTU at 19200 baud: `uio_oe` 0 on every clock). Confidence: high.*
 
 **L26. The host port, not the engine, bounds every sustained stream, transmit or receive: one 32-bit word per 256
 clocks at best, so a stream needs (bit times per word) x (clocks per bit) >= 256; pack words densely and batch them.** Measured on the
@@ -197,7 +198,7 @@ bit clock on D1 (one 32-bit word per stereo frame) and 22 on D2 (two 16-bit PULL
 host-to-engine word sets a stream's rate as much as the port does. Receiving is the same (R095): a CAN receiver
 that stores every wire bit fills D2's RX FIFO from 20 clocks per bit (one 16-bit word per 16 bits against a read of
 about 400 clocks with the bench host), where D1's 32-bit words keep up on the same frames. *Evidence: R043
-(arithmetic), R063 (measured), R077, R079 (I2S on both designs, measured over 40 frames), R095 (receive). Confidence:
+(arithmetic), R063 (measured), R077, R079 (I2S on both designs, measured over 40 frames), R095 (receive), R137 (Modbus RTU's longest frame, 256 bytes: one word per 6875 clocks, whole). Confidence:
 high for the 256; the other numbers depend on the host.*
 
 **L27. Keep out of storage any state the line already shows; when counters run out, a copy of the code can hold a
@@ -262,13 +263,16 @@ Confidence: medium.*
 - **C36 (R134). In a receiver that looks for the next start after each character, put the bit loop's delay before
   the sample.** D1's Modbus receiver first had it after: the last sample's delay hid the next start bit, which was
   then seen 5 ticks late, and the error grew by about 2 ticks per back-to-back character until bytes shifted.
-  *Evidence: R134 (one case, found on the model). Confidence: low.*
+  The same handover sets the fast-sender margin: R134's program decoded senders from 2 % fast only, because a fast
+  sender's next start came before the first silence poll; sampling 3 ticks earlier gave 4 % (R135 model, R136 RTL).
+  *Evidence: R134-R136 (one program, so one case; found and measured on the model). Confidence: low.*
 - **C35 (R127). One pin-branch source cannot watch two lines without blocking.** D1 branches on one pin (JMP PIN) and
   otherwise only blocks (WAIT), so a protocol that signals by *which* wire moves (Wiegand: a 0 on DATA0, a 1 on
   DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
   the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
   (paper, one case). Confidence: low.*
-- (R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
+- (R138: C36 kept a candidate: R134-R136 are one program, so one case with two faces. L25 and L26 gained R137's
+  evidence. None promoted. R120: C32 (R116) and C33 (R117) merged into L30: one tool, one design, the same week, opposite outcomes for the
   same reason. C30 (R115, `-set-init-zero` over undefined-value modelling) and C31 (R116, `keep` before `expose`) are
   yosys usage notes, not decisions for another design: they live in D1's README "Formal checks" and `run.sh`, and
   leave this list. C25, C26 and C29 stay candidates, one case each.

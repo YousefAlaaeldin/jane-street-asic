@@ -987,6 +987,24 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   CRC on the host.
 - **Progress:** model 3, step 2 (R134): **passed**, chip-handled, 29 words: RTL = model word for word; boundaries
   at 1.50 and 3.50 characters on the model. Held-out D1 12 -> 13 (12 chip-handled + 1 host-assisted).
+- **Progress:** model 3, step 3 (R135, partial, lost to a PC stall; R136): sample points 3 ticks early: senders
+  -4..+3 % decode on the model (R134's program: -2..+4), +-2 % gives the model's words on the RTL. Step 4 (R137):
+  19200 baud (CLKDIV 125) = model, `uio_oe` 0 from reset, a 256-byte frame whole, `modbus_rx.pio` listing.
+- **R138 review: continue; model 3 closed, model 4 written.** Model 3 passed (chip-handled, 29 words) and met every
+  step of its list; it took 5 work steps (R133-R137) against a budget of 4, because R135 was lost to the PC stall
+  and redone in R136 (no design cause). The boundaries were re-swept on the final program: still 1.50 and 3.50
+  characters. B9 continues (done when 2026-12-31). **Model 4: HDLC framing on an NRZI line, the design as receiver**
+  (`bench/protocols/hdlc.py`, 5 self-tests, 5 mutation checks, sources in `bench/CHANGELOG.md`). Chosen by its
+  primitive: NRZI puts the data in the change between two samples, which D1 cannot XOR, so the program must hold the
+  last level in the program counter (two copies of the bit code, as CAN TX holds its last bit, R067); frames are
+  delimited by a pattern in the data (flag = six 1s, abort = seven, stuff after five), a three-way run counter where
+  CAN's destuffer had two outcomes. It does not reduce to a known failure: one line, no division, and the FCS-16 may
+  go to the host (R054), as CAN's CRC did. Rejected: DCC (Manchester RX's primitive, R126), USB low speed (EOP is
+  SE0, a decision on both lines: C35's failure), LIN (a UART with a long low; little new).
+- **Steps for model 4:** R139 paper count (L18): words for NRZI by PC state x stuff/flag/abort, the clock re-timed on
+  every edge (the longest level is 7 bits), what goes to the host (one RX word per octet, an end word with the
+  bit count mod 8); R140 the program on D1, RTL equal to the model; R141 margins (sender rate, from reset, a long
+  frame); R142 the `.pio` listing; then (a)-(d) below. R144 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

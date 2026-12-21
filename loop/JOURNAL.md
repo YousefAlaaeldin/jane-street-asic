@@ -17,6 +17,35 @@ Template:
 
 ---
 
+## R138 · 2026-12-21 12:41 · REVIEW · B9: model 3 closed; model 4 (HDLC on NRZI) written
+**Hypothesis:** If this review closes Modbus RTU on its measurements and writes a fourth model for a primitive no
+held-out has tested (data in the change between samples, frames delimited by an in-stream pattern), the next work
+steps can keep raising the top score item without reducing to a known failure.
+**Why a review now:** 138 is a multiple of 6.
+**Did:** INBOX empty (rechecked); CI through curl: `test` and `docs` green for 8e96135 and 8d0b21a, gds runs still
+going. Read R133-R137. Advisor consulted: CI first, research in the background, check the candidate against B9's
+rule (DCC had been rejected in R126 as Manchester RX's primitive), keep C36 a candidate (one program), re-sweep the
+README's boundary claim on the final program, a fallback if the model was not checked in time (not needed). The
+boundaries on the final program (early 3): inside gap flagged from 1.50 characters (1.48 not), frames split from
+3.50 (3.48 merge), as R134's. A research subagent read RFC 1662 and AX.25 v2.2 (1998 and 2017 texts), RFC 1549. New
+`bench/protocols/hdlc.py` (`HdlcSender`, `HdlcReceiver`, `fcs16`, `with_fcs`, `stuff`, `line_bits`, `nrzi`), 5
+self-tests, CHANGELOG entry with sections, URLs and the choices where the sources disagree (FCS order: RFC 1662, not
+AX.25's "bit 15 first"; NRZI's sense is convention, no document read defines it), bench README row. DIRECTIONS: B9
+progress R135-R137, the review decision, model 4's steps. LESSONS: L25 and L26 gain R137; C36's second face
+recorded, still one case. FUNDAMENTALS: the silence primitive is now evidence; NRZI with flags named as next.
+**Measured:** bench self-tests 77/77 -> 82/82 (5 HDLC tests, 1 s). Mutations (restored after): no stuffing, NRZI
+sense swapped, FCS not complemented, octets MSB first, receiver keeping stuffed 0s: each fails 2-4 tests. `src/` 3/3;
+explore/pio 117/117 (R137); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done. Model 3 closed (5 work steps against 4: R135 lost to the PC stall, not a design cause); B9
+continues with model 4.
+**Lesson:** none promoted (C36 one case).
+**Inbox:** none open.
+**Next:** R139 (B9 model 4, paper count, L18): words for NRZI decode by PC state (two copies of the bit code), the
+stuff/flag/abort run counter, edge re-timing with the longest level at 7 bits, and what the host gets (one RX word
+per octet and an end word with the bit count mod 8, the FCS checked on the host).
+
+---
+
 ## R137 · 2026-12-21 12:16 · WORK · B9 model 3 (Modbus RTU), step 4: 19200 baud, from reset, 256 bytes, listing
 **Hypothesis:** If the Modbus program runs at the spec's own rate (19200 baud: 3125 clocks per bit, CLKDIV 125) and
 on its longest frame (256 bytes), it gives the model's words unchanged, because the program counts ticks, not clocks,

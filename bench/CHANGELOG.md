@@ -289,4 +289,31 @@
   over t1.5), so the test was corrected before it was committed. Mutation checks (not committed): CRC init 0, parity
   sense swapped, no t1.5 check, t3.5 at 2.5 characters, data MSB first: each fails a test. Review-run addition
   (GUARDRAILS rule 5).
-
+- 2026-12-21 (R138 review): the fifteenth held-out model, `hdlc.py`: bit-synchronous HDLC framing on an NRZI line
+  (the framing AX.25 uses at baseband), the design as the **receiver** (B9's second model; the first held-out coded
+  NRZI, and the first whose frames are delimited by a bit pattern found in-stream). `HdlcSender` drives an idle-high
+  line: idle 1s, flags (0x7E; one shared flag between frames by default, or more), each frame's octets LSB first with
+  a 0 stuffed after every five 1s, NRZI (a 0 changes the level, a 1 keeps it), every level on a falling clock edge
+  (C34); options: fractional `cpb`, `flags_between`, `abort` (half a frame then fifteen 1s), `bad_fcs`, `extra_zeros`
+  (a frame that is not whole octets). `HdlcReceiver` (partner and reference) re-times its sample on every edge,
+  decodes NRZI, removes stuffed 0s, ends a frame on a flag and aborts on seven 1s, and reports "ok", "fcs", "align",
+  "short" (under 4 octets) or "abort"; idle and back-to-back flags report nothing. `fcs16`, `with_fcs`, `stuff`,
+  `line_bits`, `nrzi`. Sources (fetched 2026-12-21): RFC 1662 (https://www.rfc-editor.org/rfc/rfc1662) sec. 5.1 (flag,
+  no shared-zero flags), 5.2 (stuffing after five 1s, the FCS included), 5.3 (a frame ending in more than six 1s,
+  or under 4 octets with FCS-16, is discarded), 5.4 (flags or at least 15 1s between frames), 5.5 (octets LSB
+  first), 3.1 (FCS low octet first), App. C (polynomial x^16+x^12+x^5+1 as 0x8408, preset 0xFFFF, ones complement
+  sent, good residue 0xF0B8); AX.25 v2.2 (https://www.ax25.net/AX25.2.2-Jul%2098-2.pdf) sec. 3.1 (flag, two frames may
+  share one), 3.6 (stuffing), 3.10 (abort: at least fifteen 1s), 3.9 and 4.4.6 (frames not octet-aligned or too
+  short are discarded). Choices where the sources differ or are silent: the FCS order follows RFC 1662 (AX.25's text
+  says "bit 15 first", which contradicts ISO 3309 and RFC 1662 and is not what is modelled); AX.25's minimum of 15
+  octets between flags is not applied (RFC 1662's 4 is: the model is HDLC framing, not AX.25 addressing); NRZI's
+  sense (0 = change) is the usual HDLC convention: none of the documents read defines it (RFC 1662 5.5 and RFC 1549
+  only recommend NRZI). No document has a worked frame: the FCS check uses CRC-16/X-25's catalogue check value
+  ("123456789" -> 0x906E), not from the documents. Self-tests (5): `test_hdlc_fcs` (that value; 2000 random messages
+  against an independent MSB-first computation; the 0xF0B8 residue), `test_hdlc_stuffing_and_nrzi` (stuffing across
+  octets, the flag's bits, NRZI, only flags have six 1s, the longest level is 7 bits), `test_hdlc_wire_timing`
+  (hand-checked: a flag low 28 clocks at 4 per bit, then 0x01), `test_hdlc_loopback` (four frames of 4-22 octets
+  with 0x7E and 0xFF inside, at 12 and 12.6 clocks per bit, 1 or 3 flags between, sender 3 % fast and slow),
+  `test_hdlc_rejects_bad_frames` (fcs, abort then a good frame, align, short, idle silent). Mutation checks (not
+  committed): no stuffing, NRZI sense swapped, FCS not complemented, octets MSB first, receiver keeping stuffed 0s:
+  each fails 2-4 tests. Review-run addition (GUARDRAILS rule 5).

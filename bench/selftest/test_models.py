@@ -23,6 +23,7 @@ from bench.protocols.dmx import DmxMonitor, DmxSender
 from bench.protocols.jtag import JtagHost, JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.mdio import MdioLine, MdioPhy, MdioStation
 from bench.protocols.i2s import I2sReceiver, I2sSender
+from bench.protocols.hdlc import HdlcReceiver, HdlcSender, FLAG_BITS, GOOD_FCS, fcs16 as hdlc_fcs16, line_bits as hdlc_line_bits, nrzi, stuff as hdlc_stuff, with_fcs
 from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb_char_bits, crc16 as mb_crc16, rtu_frame
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
@@ -2419,3 +2420,125 @@ async def test_modbus_rejects_bad_frames(dut):
         await modbus_done(rcv, task, dut)
         assert len(rcv.frames) == n_frames and rcv.frames[0][0] == status, (gap_chars, rcv.frames)
 
+
+# ---- HDLC on an NRZI line (R138: B9 model 4) ----
+
+HD_FRAMES = [with_fcs(bytes([0x7E, 0xFF, 0xFF, 0x7D, 0x00, 0x3F])),           # flag octet, runs of 1s, a 0x7D
+             with_fcs(bytes(range(0x41, 0x41 + 20))),
+             with_fcs(bytes([0xFF] * 8)),                                      # stuffing after every five 1s
+             with_fcs(bytes([0x96, 0x70]))]                                    # the shortest good frame: 4 octets
+
+
+async def hdlc_setup(dut, cpb=12, rcv_cpb=None):
+    await start(dut)
+    rcv = HdlcReceiver(dut.clk, out_bit(dut, "sense", 3), rcv_cpb or cpb)
+    snd = HdlcSender(dut.clk, in_bit(dut, "drive", 3), cpb)
+    await ClockCycles(dut.clk, 4)
+    task = cocotb.start_soon(rcv.run())
+    return rcv, snd, task
+
+
+async def hdlc_done(rcv, task, dut):
+    await ClockCycles(dut.clk, 40)
+    rcv.stop()
+    await task
+
+
+@cocotb.test()
+async def test_hdlc_fcs(dut):
+    """FCS-16 (RFC 1662 App. C): over "123456789" the complemented register is 0x906E (CRC-16/X-25's catalogue
+    check value); every frame with its FCS leaves the register at 0xF0B8 (PPPGOODFCS16); the model equals an
+    independent MSB-first computation (polynomial 0x1021 on bit-reversed octets) on 2000 random messages."""
+    assert hdlc_fcs16(b"123456789") ^ 0xFFFF == 0x906E
+    rev8 = lambda b: int(f"{b:08b}"[::-1], 2)
+    rev16 = lambda v: int(f"{v:016b}"[::-1], 2)
+    rng = random.Random(138)
+    for _ in range(2000):
+        msg = bytes(rng.randrange(256) for _ in range(rng.randrange(1, 40)))
+        crc = 0xFFFF
+        for b in msg:
+            crc ^= rev8(b) << 8
+            for _ in range(8):
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+        assert hdlc_fcs16(msg) == rev16(crc), msg.hex()
+        assert hdlc_fcs16(with_fcs(msg)) == GOOD_FCS
+
+
+@cocotb.test()
+async def test_hdlc_stuffing_and_nrzi(dut):
+    """Stuffing puts a 0 after every five 1s (also across octets); the flag is 0 111111 0 LSB first; NRZI from idle
+    high: a 0 changes the level, a 1 keeps it. In the bit stream of HD_FRAMES the only six 1s in a row are the flags,
+    and inside a frame a level lasts at most 6 bits (a flag 7), so a receiver always meets an edge in time."""
+    assert hdlc_stuff([1] * 12) == [1] * 5 + [0] + [1] * 5 + [0] + [1, 1]
+    assert hdlc_stuff([1] * 5) == [1] * 5 + [0]
+    assert FLAG_BITS == [0, 1, 1, 1, 1, 1, 1, 0]
+    assert nrzi([0, 1, 1, 0, 0]) == [0, 0, 0, 1, 0]
+    bits = hdlc_line_bits(HD_FRAMES, open_flags=2, flags_between=1, close_flags=1, lead_ones=0, trail_ones=0)
+    six = [i for i in range(len(bits) - 7) if bits[i:i + 8] == FLAG_BITS]
+    assert len(six) == 2 + len(HD_FRAMES), six
+    lv = nrzi(bits)
+    run, longest = 1, 1
+    for a, b in zip(lv, lv[1:]):
+        run = run + 1 if a == b else 1
+        longest = max(longest, run)
+    assert longest == 7, longest
+
+
+@cocotb.test()
+async def test_hdlc_wire_timing(dut):
+    """Hand-checked wire at 4 clocks per bit, recorded every clock independently of both models: from idle high, a
+    flag is low for 7 bits (28 clocks: its leading 0 changes the level, six 1s keep it), then its closing 0 makes it
+    high; the octet 0x01 that follows (1 then seven 0s) is high 4 more (8 in all), then toggles every 4 clocks."""
+    await start(dut)
+    snd = HdlcSender(dut.clk, in_bit(dut, "drive", 3), 4)
+    line = out_bit(dut, "sense", 3)
+    levels, stop = [], [False]
+
+    async def rec():
+        while not stop[0]:
+            await FallingEdge(dut.clk)
+            levels.append(line())
+
+    await ClockCycles(dut.clk, 2)
+    r = cocotb.start_soon(rec())
+    await snd.send_levels(nrzi(FLAG_BITS + [1, 0, 0, 0, 0, 0, 0, 0]))
+    await ClockCycles(dut.clk, 8)
+    stop[0] = True
+    await r
+    runs = []
+    for v in levels[levels.index(0):]:
+        if runs and runs[-1][0] == v:
+            runs[-1] = (v, runs[-1][1] + 1)
+        else:
+            runs.append((v, 1))
+    assert runs[:8] == [(0, 28), (1, 8), (0, 4), (1, 4), (0, 4), (1, 4), (0, 4), (1, 4)], runs
+
+
+@cocotb.test()
+async def test_hdlc_loopback(dut):
+    """Four frames (4 to 22 octets, with flag octets, runs of 1s and 0xFF x 8 inside) decode "ok" at 12 and 12.6
+    clocks per bit, with one shared flag or three flags between frames, and with the sender 3 % fast or slow against
+    the receiver's 12 (every edge re-times it)."""
+    for cpb, rcv_cpb, between in ((12, 12, 1), (12.6, 12.6, 3), (12 * 0.97, 12, 1), (12 * 1.03, 12, 1)):
+        rcv, snd, task = await hdlc_setup(dut, cpb=cpb, rcv_cpb=rcv_cpb)
+        await snd.send(HD_FRAMES, flags_between=between)
+        await hdlc_done(rcv, task, dut)
+        assert rcv.frames == [("ok", f) for f in HD_FRAMES], (cpb, rcv_cpb, between, rcv.frames)
+
+
+@cocotb.test()
+async def test_hdlc_rejects_bad_frames(dut):
+    """A flipped FCS bit -> "fcs"; a frame stopped by fifteen 1s -> "abort" (and the next frame, after its own flag,
+    is "ok"); three extra 0 bits -> "align"; 3 octets -> "short"; idle 1s after the last flag report nothing."""
+    cases = [({"bad_fcs": (1,)}, ["ok", "fcs", "ok", "ok"]),
+             ({"abort": (1,)}, ["ok", "abort", "ok", "ok"]),
+             ({"extra_zeros": {2: 3}}, ["ok", "ok", "align", "ok"])]
+    for kw, want in cases:
+        rcv, snd, task = await hdlc_setup(dut)
+        await snd.send(HD_FRAMES, **kw)
+        await hdlc_done(rcv, task, dut)
+        assert [st for st, _ in rcv.frames] == want, (kw, rcv.frames)
+    rcv, snd, task = await hdlc_setup(dut)
+    await snd.send([bytes([1, 2, 3]), HD_FRAMES[3]], trail_ones=40)
+    await hdlc_done(rcv, task, dut)
+    assert rcv.frames == [("short", bytes([1, 2, 3])), ("ok", HD_FRAMES[3])], rcv.frames

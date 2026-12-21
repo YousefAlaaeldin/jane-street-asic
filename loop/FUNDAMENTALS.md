@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R132 (2026-12-21).*
+*Last reviewed: R138 (2026-12-21).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -205,9 +205,16 @@ Manchester receiver's primitive (R037) **[belief, from R037's structure]**. Unte
 lines* moved. D1 branches on one pin (JMP PIN) and blocks on one pin (WAIT); a protocol that puts 0s and 1s on two
 separate wires (Wiegand) tests whether that is enough. It is not, on paper: with one non-blocking pin test, a
 DATA1 pulse can only be waited for, which hangs on a frame of 0s; a second-pin JMP condition would fix it
-**[evidence: R127, paper]**. Measured on the reference model with that condition added (R128, test only): 18 words. Next
-untested primitive (R132): a frame that ends on *silence* on one line, with a limit on the gap inside it (Modbus
-RTU); D1 should time silence with a JMP PIN poll and a counter **[belief: tried from R133]**.
+**[evidence: R127, paper]**. Measured on the reference model with that condition added (R128, test only): 18 words. A frame that ends on *silence* on one line, with a limit on the gap inside it (Modbus RTU), is chip-handled on D1:
+after each character a two-stage JMP PIN poll with a counter per stage times t1.5 and t3.5 and pushes marker words,
+29 words; the boundaries land at 1.50 and 3.50 characters (0.02-character sweep), senders from 4 % fast to 3 % slow
+decode, and the spec's 19200 baud and 256-byte frames pass on the RTL. Where the bit loop's delay sits decides both
+the drift between back-to-back characters and the fast-sender margin (C36) **[evidence: R134, R136, R137]**. Next
+untested primitive (R138): **NRZI with flag-delimited frames** (bit-synchronous HDLC, as AX.25 uses): a 0 is a
+transition and a 1 none, so the data is in the *change* between samples, which D1 cannot XOR; it can keep the last
+level in the program counter (two copies of the bit code, as CAN TX keeps its last bit, R067). Frames start and end
+on a flag (six 1s) and a seventh 1 aborts, so the run counter has three outcomes (stuff, flag, abort) where CAN's has
+two. The FCS-16 needs XOR: host **[belief: R139 paper count]**.
 
 ## For the Converge choice: D1 or D2 (summary, R081) [evidence: R007-R080]
 **Decided by Yousef, 2026-12-18: D1, with a 64-word program memory (done in R098). D2 is parked.** The summary below
