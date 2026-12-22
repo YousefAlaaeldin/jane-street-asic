@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R167 · 2026-12-22 21:13 · WORK · B9: the older transmitters with their partner's clock 1 % off
+**Hypothesis:** R160 and R163 each met a limit exactly on the same day, so an older program probably does too, unseen
+because its bench ran both sides on one clock (L7).
+**Why this step:** model 7's list was done and the next model needs a review (R168).
+**Did:** INBOX empty. Paper audit of every fixed time in the 1-Wire, DMX512, PS/2, NEC, WS2812, I2C and MDIO programs
+against its limit; the receivers had rate sweeps already. The WS2812, DMX, NEC and 1-Wire harness functions take the
+bench's microsecond as a parameter (defaults unchanged). New tests: `test_partner_clock_off`, `test_onewire_clock_off`,
+`test_mdio_period_margin` (all RTL). `programs/mdio.pio` has a comment on H; no program word changed.
+**Measured:** WS2812, DMX512 and NEC decode with the design's clock 1 % fast and slow; DMX is refused at 8 % fast (break
+under 88 us), so the check is live. 1-Wire passes at 1 % either way and is refused at 2 % fast: its reset low is 486 us
+against 480, 1.25 % of margin. PS/2 on paper: 121 us against 100. **One program sits on its limit:** MDIO at H = 12
+makes MDC's period 24 clocks, 400 ns, clause 22's minimum exactly; the bench checks MDC's high and low times, not its
+period. H = 13 (433 ns) passes the same session. The default stays 12 (the tests and the listing's words are built on
+it, and a crystal's error is tens of ppm); the listing says when to use 13. **Full suite 146/146** in 528 s (`loop/ptest.sh`: 143 +
+3); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: one zero margin found, none that a crystal clock would break in practice.
+**Lesson:** none new (L7, applied backwards).
+**Inbox:** none open.
+**Next:** R168 review.
+
+---
+
 ## R166 · 2026-12-22 21:01 · WORK · C0: the promotion rehearsal repeated with the whole suite
 **Hypothesis:** The suite grew from 124 to 143 tests and the programs folder by two files since R148; the promotion copy
 needs no change for them.

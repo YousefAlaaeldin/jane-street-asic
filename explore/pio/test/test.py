@@ -907,11 +907,11 @@ def ws2812_program(t_first=24, t_second=24, t_low=26):
     ]
 
 
-async def ws2812_run(dut, frames, n, program):
+async def ws2812_run(dut, frames, n, program, mhz=60):
     """Feed `frames` (lists of (r, g, b)) through the FIFO with flow control, waiting past the reset time between
     frames; return what the bench chain latched."""
     host = await reset(dut)
-    chain = Ws2812Chain(dut.clk, out_bit(dut, "uio_out", 0), mhz=60, n=n)
+    chain = Ws2812Chain(dut.clk, out_bit(dut, "uio_out", 0), mhz=mhz, n=n)
     await load(host, program, out_count=1, shift_right=False)
     async def serve():
         try:
@@ -1000,14 +1000,14 @@ def ow_byte(b):
     return (~b & 0xFF) << 1
 
 
-async def onewire_run(dut, words, rom=None, program=None, device=True, slave_kw=None):
+async def onewire_run(dut, words, rom=None, program=None, device=True, slave_kw=None, us=60, clkdiv=60):
     host = await reset(dut)
     line = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
                          observers=[in_bit(dut, "uio_in", 0)])
     lt = cocotb.start_soon(line.run())
-    slave = OneWireSlave(dut.clk, line, us=60, rom=rom, **(slave_kw or {})) if device else None
+    slave = OneWireSlave(dut.clk, line, us=us, rom=rom, **(slave_kw or {})) if device else None
     await load(host, program or onewire_program(), base=0, count=1, out_base=0, out_count=1, shift_right=True,
-               in_base=0, in_right=True, clkdiv=60)
+               in_base=0, in_right=True, clkdiv=clkdiv)
 
     async def serve():
         try:
@@ -1419,7 +1419,7 @@ def nec_model_runs(program, fifo, clocks):
     return runs
 
 
-async def nec_run(dut, words, program=None, events=None):
+async def nec_run(dut, words, program=None, events=None, us=60):
     """Load the NEC program with `words` ((control, data) pairs), decode with the bench NecReceiver at 60 clocks/us.
     Returns (receiver log, RTL pin 0 run lengths in clocks from the start)."""
     program = program or nec_program()
@@ -1427,7 +1427,7 @@ async def nec_run(dut, words, program=None, events=None):
     fifo = []
     for ctrl, data in words:
         fifo += [ctrl] if ctrl & NEC_REPEAT else [ctrl, data]
-    rcv = NecReceiver(dut.clk, out_bit(dut, "uio_out", 0), us=60, active=1)
+    rcv = NecReceiver(dut.clk, out_bit(dut, "uio_out", 0), us=us, active=1)
     levels = []
 
     async def record():
@@ -2608,11 +2608,12 @@ def dmx_words(packets):
     return [(int(k == 0)) | (v << 1) for p in packets for k, v in enumerate(p)]
 
 
-async def dmx_run(dut, packets, program=None):
+async def dmx_run(dut, packets, program=None, us=60):
     """Send `packets` (start code first) through the program, one TX word at a time while the FIFO has room; decode the
     line (high when undriven: the RS-485 idle bias) with the bench monitor. Returns (monitor, samples)."""
     host = await reset(dut)
-    mon = DmxMonitor(dut.clk, lambda: (int(dut.uio_out.value) & 1) if int(dut.uio_oe.value) & 1 else 1)
+    mon = DmxMonitor(dut.clk, lambda: (int(dut.uio_out.value) & 1) if int(dut.uio_oe.value) & 1 else 1, us=us,
+                     cpb=4 * us)
     task = cocotb.start_soon(mon.run())
     await load(host, program or dmx_program(), **DMX_CFG)
     await start(host)
@@ -7144,3 +7145,63 @@ async def test_lcd_from_reset(dut):
     await ClockCycles(dut.clk, 20_000)
     w.cancel()
     assert seen == {(0, 0), (0, 0x70)}, seen
+
+
+# ---- R167: the older transmitters with their partner's clock 1 % off (L7: R160 and R163 each met a limit exactly) ----
+
+@cocotb.test()
+async def test_partner_clock_off(dut):
+    """R167 (RTL): a design clock 1 % fast and 1 % slow against the bench's microsecond, for the programs whose tests
+    ran both sides on one clock: WS2812, DMX512 and NEC infrared decode with no complaint. DMX is flagged at 8 % fast
+    (its break, 93.9 us, falls under 88), so the check is live."""
+    leds = [[(1, 2, 3), (255, 0, 128)]]
+    packet = [0x00, 0x0F, 0xA5]
+    for off in (1.01, 0.99):
+        assert await ws2812_run(dut, leds, 2, ws2812_program(), mhz=60 * off) == leds, off
+        mon = await dmx_run(dut, [packet], us=60 * off)
+        assert mon.packets() == [packet], (off, mon.packets())
+        log, _, _ = await nec_run(dut, [(NEC_REPEAT, 0)], us=60 * off)
+        assert log == [("repeat",)], (off, log)
+    try:
+        ok = (await dmx_run(dut, [packet], us=60 * 1.08)).packets() == [packet]
+    except AssertionError:
+        ok = False
+    assert not ok, "a break of 87 us was accepted"
+
+
+@cocotb.test()
+async def test_onewire_clock_off(dut):
+    """R167 (RTL): the 1-Wire master 1 % fast and slow (CLKDIV 99 and 101 for a 100-clock microsecond): reset, presence
+    and a byte pass; 2 % fast is refused, because the reset low (486 us, limit 480) has 1.25 % of margin."""
+    words, got = [OW_RESET, ow_byte(0xCC), ow_byte(0xBE)], []
+    for div in (99, 101, 98):
+        try:
+            log, rx = await onewire_run(dut, words, us=100, clkdiv=div)
+            got.append(ow_presence(rx[0]) and [x[0] for x in log[:3]] == ["reset", "rom", "func"])
+        except (AssertionError, TimeoutError) as e:
+            got.append(str(e))
+    assert got[:2] == [True, True] and got[2] is not True, got
+
+
+@cocotb.test()
+async def test_mdio_period_margin(dut):
+    """R167 (RTL): MDC's shortest period at H = 12 is 24 clocks, 400 ns at 60 MHz: clause 22's minimum exactly, so with
+    a clock that may run fast the listing's H 13 (26 clocks, 433 ns, 8 % of margin) is the safe value; the same
+    session passes with it."""
+    frames = [("write", 1, 4, 0x01E1), ("read", 1, 4, 0)]
+    for h in (12, 13):
+        rises, prev, clock = [], [0], [0]
+
+        async def watch():
+            while True:
+                await FallingEdge(dut.clk)
+                clock[0] += 1
+                v = int(dut.uio_out.value) & int(dut.uio_oe.value) & 1 if dut.uio_out.value.is_resolvable else 0
+                if v and not prev[0]:
+                    rises.append(clock[0])
+                prev[0] = v
+        w = cocotb.start_soon(watch())
+        _, words = await mdio_session(dut, frames, program=mdio_program(h))
+        w.cancel()
+        assert words == [0, 0x01E1], (h, [hex(x) for x in words])
+        assert min(b - a for a, b in zip(rises, rises[1:])) == 2 * h, h
