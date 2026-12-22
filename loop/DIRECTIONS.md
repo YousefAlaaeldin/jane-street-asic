@@ -1097,6 +1097,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** model 6, steps 1-2 (R159): **passed**, chip-handled, 43 words (paper: about 44): read back at 1.05 ms on
   every 1, ACK check with stop, free-time wait, leftover host words dropped by the program; seven cases, RTL = model.
   Held-out D1 15 -> 16 (15 chip-handled + 1 host-assisted).
+- **Progress:** model 6, step 3 (R160): margins: clock +-4 % (+-1 % when decided in the 4th address bit), rivals from
+  300 us before to 150 us after, ACK 0-350 us, host word within 0.34 ms, 16 blocks. **Program changed after the pass,
+  no RTL change:** the wait after another's frame 5 -> 5.33 bit periods (a clock 1 % fast started early).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

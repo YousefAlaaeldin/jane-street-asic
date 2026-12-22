@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R160 · 2026-12-22 20:24 · WORK · B9 model 6 (HDMI CEC initiator), step 3: margins, and one fault fixed
+**Hypothesis:** If every time in the program is a whole number of 10 us ticks at the middle of its band, the program
+tolerates a clock several per cent off, a late host and a rival that starts first, unchanged.
+**Did:** INBOX empty; CI: `test`, `docs` green on the last pushes, gds running. Four tests in
+`explore/pio/test/test.py`: `test_cec_races_model`, `test_cec_margins_model`, `test_cec_clock_skew_model`,
+`test_cec_long_and_idle` (RTL). **One program change, no RTL change:** the wait after another sender's frame was 240
+polls, 5 bit periods exactly, so a design clock 1 % fast started too early (the bus model: 4.96 bits, needs 5). R159's
+cases run both sides on one clock and could not show it. Now 256 polls (`set x, 255`): 5.33 periods. Still 43 words.
+**Measured (model unless said):** a rival that starts 300 us before to 150 us after the design's start bit, winning and
+losing: every frame arrives whole, nothing flagged. ACK 0 and 350 us after the edge: clean. Design clock 4 % fast or
+slow: a frame is clean; 5 %: flagged (the start bit's total). Arbitration lost in the 1st address bit, then sent
+again: clean at 4 % either way (R159's value fails at 1 %). Decided in the 4th bit with both starting together: clean
+at 1 %, flagged at 2 %, won or lost, because two senders that do not follow each other's edges drift apart by about
+0.2 ms over the start bit and three bits. Host: one block word every 10 bits + 34 ticks is clean, + 37 is flagged, so
+the host owes a word within about 0.34 ms of the end of a block (or keeps the FIFO ahead). RTL: a 16-block frame
+acknowledged, no violations; `uio_oe` 0 for 20000 clocks with no host data. All 6 CEC tests pass on the final
+program, the RTL cases of R159 included; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** the hypothesis was wrong in one place, and the skew test found it. The held-out pass stands on the changed
+program (rule 6 allows a program change). Not run: the rest of D1's suite.
+**Lesson:** candidate C42: a minimum time programmed at exactly its limit passes every test that runs both ends on one
+clock; run each program once with the partner's clock 1 % off either way. (R142's hunt delay is near it: a margin
+found only off the nominal rate.)
+**Inbox:** none open.
+**Next:** R161, step 4: the listing `programs/cec_initiator.pio`, checked against frozen words, and the datasheet rows.
+
+---
+
 ## R159 · 2026-12-22 20:21 · WORK · B9 model 6 (HDMI CEC initiator), steps 1 and 2: paper count and the program: passed
 **Hypothesis:** If the chip reads the line back at 1.05 ms on every 1 it sends and jumps out when it is 0, arbitration
 costs a branch and not a counter, so an initiator with arbitration, ACK check and free-time wait fits well under 64

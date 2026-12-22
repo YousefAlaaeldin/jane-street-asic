@@ -6636,7 +6636,7 @@ CEC_TEXT = """
 frame:  pull
         out x, 16
 free:   jmp pin, high           ; 5 ticks per poll of a free line
-        set x, 239              ; somebody uses the line: 5 bit periods from its end
+        set x, 255              ; somebody uses the line: 5.33 bit periods from its end (5, and 6 % of margin)
         jmp free
 high:   jmp x--, free [3]
         set pindirs, 1 [255]    ; start bit: low 370
@@ -6818,7 +6818,7 @@ async def test_cec_heldout_model(dut):
         bad, _ = await cec_case(dut, case, rtl=False)
         assert not bad, (case[0], bad)
     for old, new, k in (("jmp pin, one ", "jmp one ", 5), ("bad:    set y, 0 [130]", "bad:    jmp good", 1),
-                        ("        set x, 239", "        nop", 5)):
+                        ("        set x, 255 ", "        nop ", 5)):
         assert CEC_TEXT.count(old) == 1, old
         try:
             bad, _ = await cec_case(dut, CEC_CASES[k], rtl=False, prog=pa.assemble_text(CEC_TEXT.replace(old, new))[0])
@@ -6839,3 +6839,91 @@ async def test_cec_heldout(dut):
     await cec_case(dut, CEC_CASES[0], rtl=True, runs=rtl_runs)
     await cec_case(dut, CEC_CASES[0], rtl=False, runs=model_runs)
     assert len(model_runs) == 2 * 31 + 1 and rtl_runs[1:-1] == model_runs[1:-1], (rtl_runs, model_runs)
+
+
+# ---- R160 (B9 model 6, step 3): HDMI CEC initiator margins (no RTL change, no bench change) ----
+
+@cocotb.test()
+async def test_cec_races_model(dut):
+    """R160 (model): the rival counts its own free time and starts first, or starts after the design's edge: from 300
+    us before the design's start bit to 150 us after it, with the design's address winning and losing: both frames
+    always arrive whole and nothing is flagged. (From 200 us after, the two start bits together are low longer than
+    3.9 ms; a rival that looks at the line before it starts cannot be that late.) The design polls the free line every 50 us, so a
+    rival that starts earlier than that is left alone (the design waits 5.33 bit periods from its end), and one that
+    starts inside the last poll or later is settled by arbitration."""
+    seen = set()
+    for mine, theirs in ((0x40, 0x80), (0x80, 0x40)):
+        for early in (300, 200, 100, 75, 50, 25, 0, -50, -100, -150):
+            async def rival(ini):
+                if early > 0:                      # its free time ends `early` us before the design's
+                    r = await ini.send([theirs, 0x5A], free_bits=(5 * 2400 - early) / 2400)
+                else:
+                    r = await ini.send([theirs, 0x5A], contend=True, offset_us=-early)
+                return r if r == "ok" else (r, await ini.send([theirs, 0x5A], free_bits=5))
+            frames = [(bytes([mine, 0xC3]), 5), (bytes([mine, 0xC3]), 7)]
+            words, bus, other = await cec_run(dut, frames, False, rival=rival)
+            where = (hex(mine), early, [hex(w) for w in words], bus.log, bus.violations, other)
+            own = [x for x in bus.log if x == ("ok", bytes([mine, 0xC3]))]
+            assert other == "ok" or other == ("lost", "ok"), where
+            assert set(words) <= {CEC_OK, CEC_LOST} and len(own) == words.count(CEC_OK), where
+            assert bus.log.count(("ok", bytes([theirs, 0x5A]))) == 1 and len(bus.log) == len(own) + 1, where
+            assert bus.violations == [], where
+            seen.add((mine, words[0] == CEC_LOST, other == "ok"))
+    # the design wins, yields to an earlier start, and loses the arbitration: each happened
+    assert seen >= {(0x40, False, False), (0x40, False, True), (0x80, True, True), (0x80, False, True)}, seen
+
+
+@cocotb.test()
+async def test_cec_margins_model(dut):
+    """R160 (model): the follower's ACK 0 and 350 us after the edge; the design's clock 4 % fast and slow is clean and
+    5 % is flagged (the start bit's total, 4.5 +-0.2 ms, is the narrowest band); a host that delivers one block word
+    every 10 bits + 34 ticks stretches the last bit of each block to 2.74 ms, clean, and at + 37 ticks (2.77 ms) the
+    bus flags it: the host's deadline is a word per 24.3 ms."""
+    for ack in (0, 350):
+        bad, _ = await cec_case(dut, CEC_CASES[1], rtl=False, ack_us=ack)
+        assert not bad, (ack, bad)
+    for scale, clean in ((0.96, True), (1.04, True), (0.95, False), (1.05, False)):
+        bad, _ = await cec_case(dut, CEC_CASES[0], rtl=False, scale=scale)
+        assert (not bad) == clean, (scale, bad)
+    for extra, clean in ((34, True), (37, False)):
+        bad, _ = await cec_case(dut, CEC_CASES[0], rtl=False, word_every=2400 + extra)
+        assert (not bad) == clean, (extra, bad)
+
+
+@cocotb.test()
+async def test_cec_long_and_idle(dut):
+    """R160 (RTL): the longest frame (16 blocks) is acknowledged with no violations; with no host data the program
+    never drives the line (L25)."""
+    data = bytes([0x40]) + bytes((i * 37 + 11) & 0xFF for i in range(15))
+    bad, _ = await cec_case(dut, ("16 blocks", [(data, 5)], {}, None, [CEC_OK], [("ok", data)]), rtl=True)
+    assert not bad, bad
+    host = await reset(dut)
+    await load(host, pa.assemble_text(CEC_TEXT)[0], clkdiv=CEC_DIV, **CEC_CFG)
+    await start(host)
+    for _ in range(20_000):
+        await FallingEdge(dut.clk)
+        assert int(dut.uio_oe.value) == 0, "driven with no host data"
+
+
+@cocotb.test()
+async def test_cec_clock_skew_model(dut):
+    """R160 (model): the design's clock against the rival's and the bus model's. Lost in the 1st address bit and sent
+    again: clean from 4 % slow to 4 % fast; R159's program, whose wait after another's frame was 5 bit periods exactly
+    (239 for 255), starts early with a clock only 1 % fast. Decided in the 4th bit, won and lost: clean at 1 % either
+    way. (Two senders that do not follow each other's edges drift apart over the start bit and the bits before, about
+    12 ms, so 2 % is about 0.2 ms, the whole tolerance of a low; no program of this kind can do better.)"""
+    exact = pa.assemble_text(CEC_TEXT.replace("set x, 255 ", "set x, 239 "))[0]
+    assert exact != pa.assemble_text(CEC_TEXT)[0]
+    for scale in (0.96, 0.99, 1.01, 1.04):
+        bad, _ = await cec_case(dut, CEC_CASES[5], rtl=False, scale=scale)
+        assert not bad, (scale, bad)
+    bad, _ = await cec_case(dut, CEC_CASES[5], rtl=False, scale=1.01, prog=exact)
+    assert [b[0] for b in bad] == ["violations"] and bad[0][1][0].startswith("free time 4.9"), bad
+    won = ("won in bit 4", [(b"\x40\xc3", 5)], {}, cec_rival([0x50, 0x5A], contend=True), [CEC_OK],
+           [("ok", b"\x40\xc3")])
+    lost = ("lost in bit 4", [(b"\x50\xc3\x11", 5), (b"\x50\xc3\x11", 5)], {}, cec_rival([0x40, 0x5A], contend=True),
+            [CEC_LOST, CEC_OK], [("ok", b"\x40\x5a"), ("ok", b"\x50\xc3\x11")])
+    for case in (won, lost):
+        for scale in (0.99, 1.01):
+            bad, _ = await cec_case(dut, case, rtl=False, scale=scale)
+            assert not bad, (case[0], scale, bad)
