@@ -1,0 +1,54 @@
+; HD44780 character display controller on a 4-bit parallel bus (held-out protocol, R163, R164). 41 words.
+; Chip-handled: the chip makes every E pulse with its setup and hold, splits and joins the nibbles, turns the bus
+; round for reads, polls the busy flag before each access and times the power-on waits. The host gives bytes with RS
+; and RW, and the power-on script.
+; Pins: 0-3 D4-D7 (both ways), 4 RS, 5 RW, 6 E. SETCFG base 0 count 7, OUTCFG base 0 count 4, OUT and IN shift left,
+; INCFG 0, JMPCFG 3 (D7, the busy flag), SIDECFG base 5 count 2 (values): side bit 0 RW, bit 1 E.
+; CLKDIV 1: delays are clocks at 60 MHz, for the datasheet's 2.7-4.5 V limits (E high 29 clocks, at least 27; E cycle
+; 63, at least 60). A slower clock is always safe.
+; Host words. Power-on pulse: [31] 1, [30:15] wait before it (n + 1 times 64 clocks), [14:11] the nibble. The
+; datasheet's start: 3 after 40 ms, 3 after 4.1 ms, 3 after 100 us, 2 after 37 us; then accesses 0x28, 0x0C, 0x01, 0x06.
+; Access: [31] 0, [30:15] busy polls allowed - 1 (a poll is 126 clocks, 2.1 us: 3000 polls are 6.3 ms, clear takes
+; 1.52), [14] RS, [13] 1 = read, [12:5] the byte to write.
+; RX words: a byte read is [7:0]; 0xFFFF = the display stayed busy (that access was not made). A write gives no word.
+        set pins, 0             side 0
+        set pindirs, 0x70       side 0          ; RS, RW, E driven; D4-D7 released
+disp:   pull                    side 0
+        out x, 1                side 0
+        out y, 16               side 0
+        jmp !x, access          side 0
+        set pindirs, 0x7F       side 0          ; power-on: a single pulse after a wait
+pwait:  jmp y--, pwait          side 0 [63]
+        out pins, 4             side 0 [7]
+        nop                     side 2 [29]
+        jmp disp                side 0 [29]
+access: set pindirs, 0x70       side 0          ; release the bus, then RW 1, RS 0
+        set pins, 0             side 1 [7]
+poll:   nop                     side 3 [27]
+        jmp pin, busy           side 3          ; BF, 26 clocks after E rose
+        nop                     side 1 [33]     ; ready: the second nibble's pulse
+        nop                     side 3 [29]
+        out x, 1                side 1 [31]     ; RS
+        jmp !x, rsok            side 1
+        set pins, 0x10          side 1
+rsok:   out x, 1                side 1 [3]      ; read?
+        jmp !x, write           side 1
+        nop                     side 3 [27]
+        in pins, 4              side 3
+        nop                     side 1 [33]
+        nop                     side 3 [27]
+        in pins, 4              side 3
+        jmp give                side 1 [31]
+busy:   nop                     side 1 [33]
+        nop                     side 3 [29]
+        jmp y--, poll           side 1 [32]
+        in y, 32                side 1          ; never ready
+give:   push                    side 1
+        jmp disp                side 0
+write:  set pindirs, 0x7F       side 0          ; RW 0, drive the bus
+        out pins, 4             side 0 [11]
+        nop                     side 2 [29]
+        nop                     side 0 [20]     ; the nibble holds after E falls; E cycle 63 (at least 60)
+        out pins, 4             side 0 [11]
+        nop                     side 2 [29]
+        jmp disp                side 0 [29]

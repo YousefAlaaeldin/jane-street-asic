@@ -1122,6 +1122,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (16 chip-handled + 1 host-assisted).
 - **Progress:** model 7, step 3 (R164): bus times asserted on the pins (E cycle 63 clocks against 60, E high 29 against
   27), read delay to 24 clocks, a display 3 times slower, one that stays busy (0xFFFF, nothing written), from reset.
+- **Progress:** model 7, step 4 (R165): `programs/hd44780.pio`, checked against its 41 frozen words; datasheet rows;
+  full suite 143/143. Model 7's list is done.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R165 · 2026-12-22 20:56 · WORK · B9 model 7 (HD44780 controller), step 4: the listing and the datasheet
+**Hypothesis:** as R154 and R161: words frozen before the text moves, so the listing cannot drift from what passed.
+**Did:** INBOX empty; CI: `test` and `docs` green on the session's finished runs; its gds runs are still in progress,
+none red. The 41 words went into `LCD_WORDS`, then the text into `explore/pio/programs/hd44780.pio`, with a header for
+the registers, the two kinds of host word, the power-on script, the busy result and the bus times. The LCD tests load
+the file; `test_program_files` checks it against the frozen words; the list joins the round trip in `test_asm_text`.
+Datasheet draft: seventeen protocols, the display's row, 143 tests, and under External hardware the CEC pull-up and
+the warning that a 5 V display needs a level shifter. README names the listing.
+**Measured:** 41 words, equal to the frozen list. A planted delay (20 -> 17, the zero-margin E cycle of R163's first
+try) in the file fails `test_program_files` at word 37. **D1's full suite 143/143** in 599 s (`loop/ptest.sh`, 14 workers); `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. Model 7's steps are done in 3 work steps against a budget of 4.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R166: repeat the promotion rehearsal with the whole suite (R148's predates the CEC and display programs).
+
+---
+
 ## R164 · 2026-12-22 20:45 · WORK · B9 model 7 (HD44780 controller), step 3: margins
 **Hypothesis:** If every bus time is a delay, the pins show the numbers written in the program, each clear of its
 limit, and a slow or dead display only changes how often the program polls.

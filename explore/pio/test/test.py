@@ -4975,6 +4975,17 @@ CEC_WORDS = [
 ]
 
 
+# R165: the 41 words of the HD44780 controller that passed in R163-R164, as CEC_WORDS.
+LCD_WORDS = [
+    0x100000, 0x100170, 0x200000, 0x300041, 0x300070, 0x00002B, 0x10017F, 0x03F087,
+    0x307004, 0xF1D800, 0x01D002, 0x100170, 0x107400, 0xF1BC00, 0x000CBC, 0xF21400,
+    0xF1DC00, 0x31F441, 0x000434, 0x100410, 0x303441, 0x000522, 0xF1BC00, 0x400C04,
+    0xF21400, 0xF1BC00, 0x400C04, 0x01F500, 0xF21400, 0xF1DC00, 0x02048D, 0x400440,
+    0x500400, 0x000002, 0x10017F, 0x30B004, 0xF1D800, 0xF14000, 0x30B004, 0xF1D800,
+    0x01D002,
+]
+
+
 def iso_reader_words(yb: int = 184):
     """The frozen words with another YB: the operand of the four `set y, YB` (addresses 11, 37, 49, 57)."""
     words = list(ISO_READER_WORDS)
@@ -5007,7 +5018,7 @@ def asm_builder_programs():
         "modbus_rx": modbus_rx_program(), "modbus_rx_r134": modbus_rx_program(209, early=0),
         "hdlc_rx": hdlc_rx_program(),
         "iso7816_reader": iso_reader_words(),
-        "cec_initiator": list(CEC_WORDS),
+        "cec_initiator": list(CEC_WORDS), "hd44780": list(LCD_WORDS),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5128,6 +5139,8 @@ PROGRAM_FILE_CASES = [
     ("iso7816_reader.pio", {"YB": 153}, lambda: iso_reader_words(yb=153)),
     # R161: the held-out HDMI CEC initiator, against its frozen words
     ("cec_initiator.pio", {}, lambda: list(CEC_WORDS)),
+    # R165: the held-out HD44780 controller, against its frozen words
+    ("hd44780.pio", {}, lambda: list(LCD_WORDS)),
 ]
 
 
@@ -6897,55 +6910,7 @@ async def test_cec_clock_skew_model(dut):
 
 # ---- R163 (B9 model 7, steps 1-2): HD44780 character display on a 4-bit parallel bus (no RTL change) ----
 
-LCD_TEXT = """
-; HD44780 display controller, 4-bit bus (held-out protocol, R163). CLKDIV 1: delays are 60 MHz clocks.
-; Pins: 0-3 D4-D7 (both ways), 4 RS, 5 RW, 6 E. Side-set: bit 0 RW, bit 1 E. SET window pins 0-6, OUT window pins 0-3.
-; OUT shifts left, IN shifts left, JMP pin 3 (D7: the busy flag).
-; Host words. Power-on pulse: [31] 1, [30:15] wait before it (n + 1 times 64 clocks), [14:11] the nibble.
-; Access: [31] 0, [30:15] busy polls allowed - 1, [14] RS, [13] 1 = read, [12:5] the byte to write.
-; RX words: a byte read is [7:0]; 0xFFFF = the display stayed busy (the access was not made).
-        set pins, 0             side 0
-        set pindirs, 0x70       side 0          ; RS, RW, E driven; D4-D7 released
-disp:   pull                    side 0
-        out x, 1                side 0
-        out y, 16               side 0
-        jmp !x, access          side 0
-        set pindirs, 0x7F       side 0          ; power-on: a single pulse after a wait
-pwait:  jmp y--, pwait          side 0 [63]
-        out pins, 4             side 0 [7]
-        nop                     side 2 [29]
-        jmp disp                side 0 [29]
-access: set pindirs, 0x70       side 0          ; release the bus, then RW 1, RS 0
-        set pins, 0             side 1 [7]
-poll:   nop                     side 3 [27]
-        jmp pin, busy           side 3          ; BF, 26 clocks after E rose
-        nop                     side 1 [33]     ; ready: the second nibble's pulse
-        nop                     side 3 [29]
-        out x, 1                side 1 [31]     ; RS
-        jmp !x, rsok            side 1
-        set pins, 0x10          side 1
-rsok:   out x, 1                side 1 [3]      ; read?
-        jmp !x, write           side 1
-        nop                     side 3 [27]
-        in pins, 4              side 3
-        nop                     side 1 [33]
-        nop                     side 3 [27]
-        in pins, 4              side 3
-        jmp give                side 1 [31]
-busy:   nop                     side 1 [33]
-        nop                     side 3 [29]
-        jmp y--, poll           side 1 [32]
-        in y, 32                side 1          ; never ready
-give:   push                    side 1
-        jmp disp                side 0
-write:  set pindirs, 0x7F       side 0          ; RW 0, drive the bus
-        out pins, 4             side 0 [11]
-        nop                     side 2 [29]
-        nop                     side 0 [20]     ; the nibble holds after E falls; E cycle 63 (at least 60)
-        out pins, 4             side 0 [11]
-        nop                     side 2 [29]
-        jmp disp                side 0 [29]
-"""
+LCD_TEXT = program_text("hd44780.pio")   # R165 moved the text there; its words: LCD_WORDS
 LCD_CFG = dict(base=0, count=7, out_base=0, out_count=4, shift_right=False, in_base=0, in_right=False, jmp_pin=3,
                side_base=5, side_count=2)
 LCD_US = 6                      # the display's microsecond in clocks: 10 times faster inside, bus times unscaled

@@ -14,12 +14,13 @@ docs/info.md describes src/.)
 
 A protocol emulator: one small programmable engine that speaks a digital protocol by running a program, in the
 style of the RP2040's PIO. The chip is not built for any one protocol. UART, SPI and I2C are programs, and so are
-sixteen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
+seventeen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
 infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX512, CAN 2.0A transmit, MDIO, I2S,
 Modbus RTU receive (frames delimited by silence on the chip), HDLC receive on an NRZI line (flags, bit stuffing
 and aborts on the chip), an ISO 7816-3 T=0 smart card reader (it makes the card's clock while it times the data
 line in units of that clock), an HDMI CEC initiator (it shares the bus with other senders and withdraws inside the
-bit when one of them wins), and SENT receive (there the chip timestamps the edges and the host decodes them).
+bit when one of them wins), an HD44780 character display on its 4-bit parallel bus, and SENT receive (there the chip
+timestamps the edges and the host decodes them).
 
 A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
 64 instructions, sets a few registers (which pins the program uses, shift directions, a clock divider), starts the
@@ -123,7 +124,7 @@ transmitter (17), a Manchester receiver that recovers the clock from the data (1
 host that branches on the target's ACK (29), a JTAG host that walks the TAP itself (26),
 a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
 that ends frames on silence (29), an HDLC receiver on an NRZI line (39), a smart card reader (ISO 7816-3 T=0, 59),
-an HDMI CEC initiator with bus arbitration (43) and
+an HDMI CEC initiator with bus arbitration (43), an HD44780 display controller (41) and
 a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
@@ -131,7 +132,8 @@ the register settings and the host's word format.
 
 Every program is checked in simulation against a cycle-exact reference model of the engine and against
 independent protocol models (a UART receiver, SPI and I2C slaves, a 1-Wire device, a keyboard, a JTAG and an SWD
-target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver, a smart card, an HDMI CEC bus with a second sender, and others).
+target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver, a smart card, an HDMI CEC bus with a second sender, a
+character display, and others).
 
 | Protocol | Instructions |
 |---|---|
@@ -155,6 +157,7 @@ target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver, a smart card, an HD
 | HDLC receiver on an NRZI line: clock recovered from edges, stuffed 0s removed, flags and aborts found; FCS on the host | 39 |
 | ISO 7816-3 T=0 smart card reader: card clock, reset, characters both ways, parity errors signalled and seen; the commands run on the host | 59 |
 | HDMI CEC initiator: waits for a free bus, sends, withdraws when it loses arbitration, checks each block's ACK; the host decides on retries | 43 |
+| HD44780 character display, 4-bit bus: nibbles, strobe, bus turnaround, busy flag and power-on waits on the chip | 41 |
 
 ### Known limits
 
@@ -177,7 +180,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 138 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
+| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 143 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |
@@ -209,4 +212,5 @@ the status byte's bit 5 (RX FIFO not empty) first.
 None to load and run programs: the host port is driven by the demo board. What the engine pins need depends on the
 protocol: a 3.3 V USB-serial adapter on `uio[0]` for the UART example; pull-up resistors (for example 4.7 kOhm) on
 open-drain buses such as I2C, 1-Wire and PS/2; a CAN transceiver for CAN; a WS2812 LED strip (with a level shifter
-if it runs at 5 V) for WS2812.
+if it runs at 5 V) for WS2812; a pull-up to 3.3 V on an HDMI CEC line; an HD44780 character display powered at 3.3 V (a
+5 V display drives its data pins at 5 V when it is read, so it needs a two-way level shifter).
