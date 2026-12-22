@@ -178,13 +178,15 @@ Measured, not guessed: each limit below was met by a real protocol and is record
 
 ### How it is verified
 
+[verification.md](verification.md) has the full account: the rules, what each check found, and what is not covered.
+
 Four kinds of checking. The random tests and the formal proofs were each seen to fail on faults planted in a copy
 of the design (17 planted faults: 16 caught; the other one behaves exactly like the original). The gate-level run
 reuses directed tests that pass only when the netlist matches the model clock for clock.
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 159 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 159 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

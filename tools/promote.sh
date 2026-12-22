@@ -3,7 +3,7 @@
 # Run inside WSL from the repo root:   bash tools/promote.sh [out_dir] [--full]
 #   out_dir  default /tmp/jsasic-promoted; it is deleted and rebuilt. Never the repo itself: the real promotion
 #            (Converge, 2027-01-01) is a commit made from Windows, copying what this script shows.
-#   --full   run D1's whole suite in the promoted test/ (R166: with loop/ptest.sh, about 9 minutes); default: the GL
+#   --full   run D1's whole suite in the promoted test/ (R166: with loop/ptest.sh, about 6 minutes); default: the GL
 #            subset (seconds).
 # What promotion changes (loop/PROMOTION.md lists the same, with the reasons):
 #   src/       D1's RTL (explore/pio/src/*.v) replaces D0's project.v and uart_tx.v; config.json stays.
@@ -11,6 +11,7 @@
 #   programs/  D1's example programs as text (R112: explore/pio/programs/*.pio), which test/ reads as ../programs.
 #   formal/    D1's formal proofs (R115-R117), run by test_formal_proofs; test/requirements.txt gains yowasp-yosys.
 #   docs/programming.md  how to write a program (R176), checked by test_programming_md_examples.
+#   docs/verification.md  how it was verified (R177).
 #   docs/info.md  the datasheet, from explore/pio/docs/info.md (R113) without its draft note.
 #   README.md  from explore/pio/docs/README.promoted.md (R172); step 4 checks every relative link and source file.
 #   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
@@ -54,7 +55,7 @@ assert n == 1, "draft note not found"
 open("docs/info.md", "w", encoding="utf-8").write(s)
 PY
 cp explore/pio/docs/README.promoted.md README.md
-cp explore/pio/docs/programming.md docs/
+cp explore/pio/docs/programming.md explore/pio/docs/verification.md docs/
 sed -e 's#^export PYTHONPATH := $(PWD)/../../..:$(PWD):$(PYTHONPATH)#export PYTHONPATH := $(PWD)/..:$(PWD):$(PYTHONPATH)#' \
     -e 's#^\# D1 pio prototype tests.*#\# D1 (the PIO-style engine) tests. Run in WSL from the repo root:  bash loop/test.sh test#' \
     explore/pio/test/Makefile > test/Makefile

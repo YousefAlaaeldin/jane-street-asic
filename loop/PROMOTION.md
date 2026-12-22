@@ -8,7 +8,7 @@ D1's RTL: held-out credit needs `explore/pio/src` (and, after promotion, `src/`)
 
 ```
 wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh'          # GL subset, ~15 s
-wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh /tmp/jsasic-full --full'   # whole suite, ~9 min (R166: ptest.sh)
+wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh /tmp/jsasic-full --full'   # whole suite, ~6 min (ptest.sh, R175)
 ```
 
 It ends with `promote_ok=1` when D1's tests pass in the promoted `test/`, D0's 3 pass in `explore/d0/test`, and the
@@ -28,6 +28,7 @@ promoted `src/` synthesises.
 | `info.yaml` | `source_files` = the three D1 files; pinout: `ui[0..2]` HOST_SCK, HOST_MOSI, HOST_CS_N, `uo[0]` HOST_MISO, `uio[0..7]` ENGINE_PIN0-7, the rest blank | the datasheet and the flow read these |
 | `docs/info.md` | replaced by `explore/pio/docs/info.md` (R113 draft) without its draft note; `test_info_md_examples` checks its UART listing and frames | judged heavily; describes D0 today |
 | `docs/programming.md` | copied from `explore/pio/docs/` (R176) | how to write a program, for a reader new to the chip; `test_programming_md_examples` runs what it shows |
+| `docs/verification.md` | copied from `explore/pio/docs/` (R177) | the verification write-up the competition asks for |
 | `README.md` | replaced by `explore/pio/docs/README.promoted.md` (R172); `tools/check_docs.py` then checks every link, the source list, the documented load frame and the test count | first thing a judge reads; the old one describes D0 and how to create the repo |
 
 Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite
@@ -41,7 +42,8 @@ then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
    then copy D1's files), edit `info.yaml` and the two Makefiles as the script does.
 3. Check before committing (WSL): `bash loop/test.sh test` (D1, all pass), `bash loop/test.sh explore/d0/test` (3/3),
    `bash loop/synth.sh src tt_um_yousefalaaeldin_protoemu`, and from Git Bash
-   `git diff c09d6df:explore/pio/src HEAD:src` after the commit (must be empty: the held-out rule's RTL directory
+   `git diff c09d6df:explore/pio/src HEAD:src -- '*.v'` after the commit (must be empty; without `'*.v'` it always lists
+   `src/config.json`, R177: the held-out rule's RTL directory
    becomes `src/`).
 4. Commit, push, and record the first gds of the promoted `src/` (cells, utilisation, slack, precheck, GL) with
    `loop/record.py --dir src`. The `gds_explore` build of the same RTL (R099: 15765 cells, 23.2 %, +3.63 ns, GL

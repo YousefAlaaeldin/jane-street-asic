@@ -1,0 +1,91 @@
+# How the chip was verified
+
+The [datasheet](info.md) has the summary table. This page says what each kind of check covers, what it found, and what
+is not covered. Step ids such as R059 point into the [journal](../loop/JOURNAL.md), where each result was written down
+on the day.
+
+## Three rules
+
+1. **A test is never weakened to make something pass.** It may only be replaced by a stronger one.
+2. **A check counts only after it has been seen to fail.** Every protocol model has tests with a deliberately wrong
+   sender or receiver, and new checks are run once against planted faults.
+3. **A held-out protocol counts only if the hardware did not change for it.** The instruction set was frozen before
+   those protocols were attempted. The program memory then grew once from 32 to 64 words (R098); every program
+   written before that was run again, unchanged, and passed, and that commit is the freeze everything since is held to.
+
+The third rule can be checked with one command, which prints nothing while it holds:
+
+```
+git diff c09d6df:explore/pio/src HEAD:src -- '*.v'
+```
+
+## The parts
+
+**A model of each partner.** Each protocol has a model of the device at the other end of the wire
+([bench/](../bench/README.md)), written from the standard or a vendor's datasheet; the sources are listed in
+[bench/CHANGELOG.md](../bench/CHANGELOG.md). A model touches the chip only through its pins, and complains about
+timing as well as data: a 1-Wire pulse between a slot and a reset, a chip select that glitches at start-up, a pin driven
+high on an open-drain bus. The models have 99 tests of their own.
+
+**A model of the engine.** `Engine` in [test/pioasm.py](../test/pioasm.py) gives the pins after every clock. Programs
+are tried on it first; most tests then require the RTL to match it on every clock, and some compare the words or bytes
+that come back.
+
+## What each kind of check adds
+
+| Kind | Question it answers | Where |
+|---|---|---|
+| Directed | Does this program speak this protocol, at the edges of its timing as well as in the middle? | `test/test.py` |
+| Random programs | Does the RTL equal the model for programs nobody would write? 2000 random 64-word programs, no mismatch; 40 in every run (R100) | `test_random_programs_differential` |
+| Random host traffic | Does the host port survive full and empty FIFOs, frames cut mid-word, restarts? 3000 frames, no mismatch; 300 in every run (R101) | `test_random_host_frames` |
+| Race sweep | A word pushed while the host reads an empty FIFO comes out exactly once, whichever clock it lands on (R101) | `test_read_empty_push_race` |
+| Formal | Is it true for every input sequence, not only the ones tried? | [formal/](../formal/) |
+| Gate level | Does the placed and routed netlist still behave like the RTL? 14 of 14 (R099) | `GL_TESTS` in `test/Makefile` |
+
+A random test can pass by doing nothing: many random programs stop at once on an empty FIFO. So the random tests also
+fail if the run did not cover every opcode, every jump taken and not taken, every way to stall, and the upper half of
+the memory.
+
+The formal proofs run with the suite and take a few seconds. They are proven by induction, so they hold for any length
+of run:
+
+- the FIFOs never overflow or underflow, and the status byte tells the truth about them (R115);
+- every word leaves its FIFO unchanged and in order (R116);
+- a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and
+  `PULL` and `PUSH` touch a FIFO only when they may (R117).
+
+The random tests and the proofs were tried against 17 faults planted in copies of the design. Sixteen were caught, and
+the seventeenth turned out to behave exactly like the original.
+
+## What the checks found
+
+Neither the random tests nor the proofs found a fault in the hardware; the proofs did correct one sentence of its
+documentation (R117). The faults were in programs, and nearly all in programs that already passed a test:
+
+| Found | By | Step |
+|---|---|---|
+| Programs that read an input with no time to spare: a partner one clock slower broke JTAG | making the partner answer late | R053, R057 |
+| A one-clock low on an idle-high line at start-up, in UART transmit and on SPI's chip select | watching the pins from reset, before the partner listens | R059 |
+| A CAN receiver that never recovered from a late host, and pulled the bus outside its slot | a host that is late on purpose | R105-R107 |
+| An HDLC receiver that lost frames after an idle line | sweeping the sender's rate with the least idle the standard allows | R142 |
+| A CEC initiator that started too early when its clock ran 1 % fast | running the two ends on different clocks | R160 |
+| An open-drain check in the bench that could not fire in the case it was written for | reading the check, then testing that case | R078 |
+
+These led to habits now applied to every program: check from reset, with a late partner, with a late host, and with the
+clocks 1 % apart.
+
+## What is not covered
+
+- **No silicon and no FPGA.** Everything here is simulation, proof, and the flow's own timing analysis and precheck.
+- **The gate-level run is a subset**: 14 tests, one per kind of program, without wire delays. Timing at 60 MHz rests on
+  the flow's static analysis (3.63 ns of setup slack). It has no program with a two-way parallel bus yet.
+- **Models and programs come from the same author.** The models are separate code written from the standards, but a
+  standard misread the same way twice would pass. None has been checked against a real device.
+- **Metastability** is handled by a two-flip-flop synchroniser on every input, which simulation cannot exercise.
+- **Tests are short in real time**, mostly well under a second of chip time, and HDMI CEC's hardware tests run in
+  scaled time (4 clocks per 10 us tick instead of 600).
+
+## Run it
+
+`cd test && make` runs everything one test after another. `bash loop/ptest.sh test 14` runs the same tests 14 at a
+time, and counts a test with no result as a failure.

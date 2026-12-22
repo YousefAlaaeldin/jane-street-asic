@@ -47,6 +47,6 @@
   Allowing a work run to add a model (logged in `bench/CHANGELOG.md` with self-tests and mutations) would remove the
   wait. Extend the exception for held-out models, or keep review-only?
 - **After promotion (`loop/PROMOTION.md`):** rule 6's `<rtl dir>` becomes `src/` (checked with
-  `git diff c09d6df:explore/pio/src HEAD:src`), and D0 moves to `explore/d0/` with its 3 tests. Fine as planned?
+  `git diff c09d6df:explore/pio/src HEAD:src -- '*.v'`), and D0 moves to `explore/d0/` with its 3 tests. Fine as planned?
 - A path filter on `gds.yaml` (`src/**`, `info.yaml`, `test/**`) would stop every push rebuilding the unchanged
   `src/`. Yours.

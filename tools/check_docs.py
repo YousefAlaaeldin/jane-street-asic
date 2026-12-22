@@ -6,7 +6,7 @@ the promoted tree. Prints each problem, then docs_ok=1 or 0.
 - every `path/file.ext` named in backticks in those files exists;
 - every source file info.yaml lists exists in src/, and every src/*.v is listed;
 - the UART frame the documented assembler command prints is the one shown in docs/info.md;
-- the number of tests docs/info.md states is the number in test/test.py;
+- the numbers of tests docs/info.md and docs/verification.md state are those in test/test.py and bench/selftest/;
 - no wording left over from D0 or from the drafts.
 """
 import os
@@ -29,7 +29,8 @@ for doc in DOCS:
     for t in re.findall(r"`(?:python )?((?:[\w.-]+/)+[\w.-]*)`", text):
         if not os.path.exists(t):
             bad.append(f"{doc}: no such path {t}")
-    bad += [f"{doc}: stale wording '{w}'" for w in STALE if w.lower() in text.lower()]
+    now = text.replace("c09d6df:explore/pio/src", "").lower()   # the frozen RTL's path in history, not in this tree
+    bad += [f"{doc}: stale wording '{w}'" for w in STALE if w.lower() in now]
 
 listed = set(re.findall(r'^    - "([^"]+)"', read("info.yaml"), flags=re.M))
 have = {f for f in os.listdir("src") if f.endswith(".v")}
@@ -44,6 +45,11 @@ m = re.search(r"suite's (\d+) tests", info)
 n = len(re.findall(r"^@cocotb\.test\(", read("test/test.py"), flags=re.M))
 if not m or int(m.group(1)) != n:
     bad.append(f"docs/info.md states {m and m.group(1)} tests, test/test.py has {n}")
+
+m = re.search(r"models have (\d+) tests", read("docs/verification.md"))
+n = sum(len(re.findall(r"^@cocotb\.test\(", read(f"bench/selftest/{f}"), flags=re.M)) for f in os.listdir("bench/selftest") if f.endswith(".py"))
+if not m or int(m.group(1)) != n:
+    bad.append(f"docs/verification.md states {m and m.group(1)} model tests, bench/selftest has {n}")
 
 for b in bad:
     print("   " + b)

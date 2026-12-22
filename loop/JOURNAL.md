@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R177 · 2026-12-22 21:49 · WORK · W1 step 2: the verification write-up
+**Hypothesis:** If the account of the checking is written from the journal, with what each check found and what is not
+covered, a judge can weigh the results; and writing it down will show any claim that does not hold.
+**Did:** INBOX empty. `explore/pio/docs/verification.md`: three rules (no weakened test, a check counts once seen to fail,
+held-out only with frozen hardware), the partner models and the engine model, what each kind of check adds, a table of
+faults found with the check that found each (R053-R160), and the gaps: no silicon or FPGA, a gate-level subset without
+wire delays, models and programs by the same author, metastability, scaled time. Linked from README and datasheet,
+installed by `promote.sh`; `check_docs.py` also checks the bench's test count.
+**A claim that did not hold:** the promotion check `git diff c09d6df:explore/pio/src HEAD:src` "must be empty"
+(PROMOTION.md, STATUS) can never be: the promoted `src/` also holds `config.json`. Shown on a tree object built as
+promotion would build it: 75 lines as written, none with `-- '*.v'`. Corrected in all three places. On promotion day it
+would have looked like a broken freeze.
+**Measured:** `promote.sh`: `docs_ok=1`, GL 14/14, text and formal 5/5, D0 3/3, `promote_ok=1`; a wrong count and a
+stale path planted in the page: both caught. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the whole
+suite (no test, program or RTL changed).
+**Result:** worked.
+**Lesson:** none new (L7, for a command in a checklist: run it once in the state it is meant for).
+**Inbox:** none open.
+**Next:** R178, W1 step 3: the architecture page.
+
+---
+
 ## R176 · 2026-12-22 21:48 · WORK · W1 step 1: a guide to writing a program
 **Hypothesis:** If one held-out program is worked from its timing table to a run the reader can repeat without a
 simulator, someone new to the chip can judge how reprogrammable it is, and a test can keep every listing honest.
