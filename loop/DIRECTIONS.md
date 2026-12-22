@@ -1178,6 +1178,18 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
+## V3 mutation sweep: how many small faults in the RTL would the tests notice?
+- **Status:** active from R190 (opened by a work step: H1's list ended before the R192 review, which judges it).
+- **Hypothesis:** the general tests (directed basics, random programs and host traffic, ignored bits, the race sweep, the formal
+  proofs) catch every one-token fault in D1's RTL that changes what the chip does.
+- **Why:** the verification page rests on 17 faults chosen by hand, by the author of the tests. A sweep chooses without mercy.
+- **Steps (budget 2):** (1) `tools/mutate.py`: every place a simple operator applies, all of them; (2) each survivor explained:
+  equivalent, or a test added that catches it; the page says the number.
+- **Progress:** both steps (R190): 326 of 361 caught after two new tests (318 before); 35 explained. **V3's list is done**; the R192
+  review closes it.
+- **Exit / park rule:** no RTL change, whatever a survivor shows; a real design fault goes to STATUS.
+- **Inherits:** L7, `loop/ptest.py`'s way of running copies.
+
 ## H1 the host's side: a driver, and every program ready to run
 - **Status:** active from the R186 review.
 - **Hypothesis:** if the repository holds a small tested host library and each program file carries its register settings as

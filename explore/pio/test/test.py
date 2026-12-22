@@ -8319,3 +8319,48 @@ async def test_programming_md_host_example(dut):
             _os.chdir(here)
     await run()
     assert [await first, await sink.receive(timeout_cycles=60_000)] == list(b"Hi")
+
+
+# ---- V3 (R190): what the mutation sweep (tools/mutate.py) showed no test was looking at ----
+
+@cocotb.test()
+async def test_reset_values_and_kept_program(dut):
+    """R190: the reset values the datasheet gives for registers 1-8, seen through a program: every register is filled with
+    something else, the chip is reset, and the program loaded before the reset is started with no register written. It runs
+    as on the model with its default arguments, so it also shows that a reset leaves the program memory alone."""
+    prog = [set_(PINDIRS, 0xFE, side=3), set_(PINS, 0xA5, side=3), pull(side=3), out(PINS, 8, side=3), out(PINS, 4, side=3),
+            in_(SRC_PINS, 3, side=3), in_(SRC_PINS, 8, side=3), push(side=3), jmp(10, PIN, side=3), set_(PINS, 0x00, side=3),
+            set_(PINS, 0x5A, side=3), jmp(11, side=3)]
+    host = await reset(dut)
+    await host.transfer(pa.write_imem(prog))
+    await host.transfer(pa.write_reg(1, 0x35, 0x26, 0x00, 5, 0xA6, 6, 0x34, 0x12))
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+    dut.rst_n.value = 1
+    dut.uio_in.value = 0x01
+    await ClockCycles(dut.clk, 5)
+    assert pins(dut) == (0, 0) and await status(host) == 0x02
+    await host.transfer(pa.write_fifo(0x12345678))
+    before = pins(dut)
+    cap = cocotb.start_soon(capture(dut, 300))
+    await start(host)
+    rtl = await cap
+    eng = pa.Engine(prog, fifo=[0x12345678], pins_in=lambda t: 0x01)
+    ref = [before] + eng.trace(60)
+    r0 = first_change(rtl)
+    assert rtl[r0:r0 + 50] == ref[1:51], (rtl[r0:r0 + 20], ref[1:21])
+    assert await read_words(host, 1) == eng.rx == [0x01200000], [hex(w) for w in eng.rx]
+
+
+@cocotb.test()
+async def test_miso_between_frames(dut):
+    """R190: after a whole frame MISO stays 0 while CS_N is high, although the next status byte begins with a 1 (engine
+    running): the status byte is taken when CS_N falls, not before."""
+    host = await reset(dut)
+    await load(host, [jmp(0)])
+    await start(host)
+    assert await status(host) == 0x82
+    for _ in range(50):
+        await FallingEdge(dut.clk)
+        assert int(dut.uo_out.value) == 0
+    assert await status(host) == 0x82

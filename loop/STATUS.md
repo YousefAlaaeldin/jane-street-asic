@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R189 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R190 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,21 +8,21 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | **H1, the host's side** (from the R186 review): a tested host library and register settings that tools can read, so any program runs in a few lines of Python. F1 (full-duplex UART) and W1 (the write-up) are done; B9 (held-out models) is paused: the primitives left are known limits of the frozen ISA |
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **175/175** (R189, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R189); formal: 3 property groups in the suite |
+| Tests | `src/` (D0) 3/3; explore/pio **177/177** (R190, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R190); formal: 3 property groups in the suite; mutation sweep 326 of 361 caught, 35 explained (R190) |
 | Programs as text | 28 `.pio` files, each checked word for word against its builder or a frozen word list, with its register settings as a `.config` line |
 | CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest: 95ed3a5, R184), none red |
 
 ## Last runs
+- R190 (work): mutation sweep of the RTL: 326 of 361 one-token faults caught, the other 35 make no difference on the pins; two tests added for 8 gaps; no design fault found. The suite run as CI will run it: 164/164 in 58 min.
 - R189 (work): one chip switched SPI, UART, I2C, WS2812, UART after a single reset with only the library and the program files; pins must be released in between; 175/175.
 - R188 (work): register settings as a `.config` line in all 28 program files, enforced in every test that loads one; 173/173.
 - R187 (work): host library `tools/protoemu.py`, tested on the RTL; three careless hosts seen to fail.
 - R186 (review): F1 closed, H1 opened; L31, L32.
 - R185 (work): second cold read: operand encodings, host-port timing and a FIFO flush added to the datasheet; a second model fault fixed.
 - R184 (work): D2's suite repeated, 64/64; session ended.
-- R183 (work): the documents say what F1 measured, in place of "unlikely to fit"; whole suite 164/164 in the promoted tree.
 
 ## Next up
-1. R190: V3, a systematic mutation sweep of the RTL (`tools/mutate.py`).
+1. R191: C44, what each program takes from the state it starts in.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

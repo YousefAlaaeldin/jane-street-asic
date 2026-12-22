@@ -59,7 +59,8 @@ then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
 
 - The gate-level subset has no program with a two-way parallel bus. `test_lcd_bus_times` (1.4 s at RTL) is a candidate for
   `GL_TESTS`; try it in a `gds_explore` GL run first (needs `gh`), so promotion day brings no surprise.
-- CI's `test` job runs the suite one test after another: about 45 minutes at local speed, where R110 counted 17.
+- CI's `test` job runs the suite one test after another, in one simulation. Tried as CI does it (R190, the tree of R184): 164/164 in 58 minutes on a busy PC, so no test leaks into the next; `tb.fst`, which CI uploads, is 6.4 MB. The
+  job has GitHub's default limit of 6 hours.
 
 ## Measured in the rehearsal (R110)
 

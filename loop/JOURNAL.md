@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R190 · 2026-12-23 01:12 · WORK · V3: a mutation sweep of the RTL
+**Hypothesis:** The general tests catch every one-token fault in D1's RTL that changes what the chip does.
+**Did:** INBOX empty; CI: nothing red. H1's list ended before the review, so this step opened V3 in DIRECTIONS. New
+`tools/mutate.py`: every place in `src/*.v` where a simple operator applies, one change per mutant, in copies under /tmp; each runs
+three stages of general tests (directed basics; random programs and host frames; ignored bits, race sweep, proofs, library).
+**Measured:** 363 mutants, 361 compile. First sweep: **318 caught, 43 not** (357 s, 20 workers). Read one by one: 35 make no
+difference on the pins (24 reset values cleared or overwritten before use, or meaning the same; 4 redundant assignments in the
+host port, among them an instruction byte counter that runs 0, 3, 2; 7 in the engine, such as shifts by 32). **8 were gaps in the
+tests:** reset values of registers 1-8 (six; every test writes them first), program memory across a reset (one), MISO between
+frames (one). `test_reset_values_and_kept_program` and `test_miso_between_frames` close them: the surviving lines run again leave
+exactly the 35. So **326 of 361 caught**. The 35 are argued, not proven. `promote.sh --full`: **177/177** in the promoted tree, D0
+3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Also finished here, started in R185's step:** R184's suite in the promoted tree the way CI's `test` job will run it, all tests in
+one simulation: **164/164** in 58 minutes beside this session's other runs; `tb.fst` 6.4 MB. No state leaks between tests.
+**Result:** the hypothesis was wrong by 8; no fault in the design was found.
+**Lesson:** candidate C45: hand-picked faults (17, one missed) said nothing about the 8 gaps, all in behaviour every test sets up
+the same way. Sweep mechanically, and ask what every test does before it starts.
+**Inbox:** none open.
+**Next:** R191, C44: what each program takes from the state it starts in.
+
+---
+
 ## R189 · 2026-12-23 00:51 · WORK · H1 steps 3 and 4: one chip, one reset, five protocols; the documents
 **Hypothesis:** The library and the program files alone are enough to switch one chip between protocols without a reset.
 **Did:** INBOX empty; CI: nothing red. `test_switching_protocols`: SPI, UART, I2C (11 bytes, repeated START), WS2812 and UART again

@@ -39,6 +39,7 @@ that come back.
 | Random programs | Does the RTL equal the model for programs nobody would write? 2000 random 64-word programs, no mismatch; 40 in every run (R100) | `test_random_programs_differential` |
 | Random host traffic | Does the host port survive full and empty FIFOs, frames cut mid-word, restarts? 3000 frames, no mismatch; 300 in every run (R101) | `test_random_host_frames` |
 | Raw words | Do operand bits the datasheet calls ignored really do nothing? 20 random programs with those bits set at random (R185) | `test_random_ignored_bits` |
+| Mutation sweep | Which small faults would the tests above miss? 326 of 361 caught, the rest explained (R190) | `tools/mutate.py` |
 | Host-port timing | Does the port work at the shortest times the datasheet gives? (R185) | `test_host_port_shortest_timing` |
 | Race sweep | A word pushed while the host reads an empty FIFO comes out exactly once, whichever clock it lands on (R101) | `test_read_empty_push_race` |
 | Formal | Is it true for every input sequence, not only the ones tried? | [formal/](../formal/) |
@@ -58,6 +59,20 @@ of run:
 
 The random tests and the proofs were tried against 17 faults planted in copies of the design. Sixteen were caught, and
 the seventeenth turned out to behave exactly like the original.
+
+Those faults were chosen by hand. `tools/mutate.py` chooses without judgement (R190): it makes every one-token change its
+operators allow in the three source files (a comparison, an AND or OR, an inversion, a shift direction, a step, the arms of a
+choice, a constant), one at a time, and runs the general tests on each. Of 361 faulty designs that compile, **326 are caught**.
+The other 35 were read one by one, and none can be seen from the pins of a chip that is reset with the host port idle:
+
+| Changes not caught | Why nothing changes |
+|---|---|
+| 24 reset values | the register is cleared or overwritten before it is used; or the value means the same (a divider of 1 is a divider of 0) |
+| 4 in the host port | a value that every frame's first byte sets again; a byte counter that counts 0, 3, 2 in place of 0, 1, 2 |
+| 7 in the engine | shifts by 32 and a window of 8 give the same result by the general formula; bits that a mask removes; a restart condition stated twice |
+
+That is an argument, not a proof. The first sweep caught 318: eight more showed that no test looked at the reset values of
+registers 1-8, at the program memory after a reset, or at MISO between frames. Two tests were added for them.
 
 ## What the checks found
 

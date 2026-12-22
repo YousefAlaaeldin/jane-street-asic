@@ -64,7 +64,7 @@ cd test && make
 python -m cocotb_tools.check_results results.xml
 ```
 
-`make` ends without an error even when a test fails; the last line is the one that tells. This runs the directed, random and formal tests one after another, which takes about 45 minutes.
+`make` ends without an error even when a test fails; the last line is the one that tells. This runs the directed, random and formal tests one after another, which takes 45 to 60 minutes.
 `make GL_SUBSET=yes` runs the 14 tests that also run on the gate-level netlist, in seconds. GitHub Actions runs the
 tests, and the chip build with precheck and gate-level simulation, on every push.
 

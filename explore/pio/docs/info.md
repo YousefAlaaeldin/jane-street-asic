@@ -84,7 +84,8 @@ level (0-4), bit 5 RX FIFO not empty, bit 6 RX FIFO full, bit 7 engine running.
 | 7 CLKDIV_LO, 8 CLKDIV_HI | 16-bit clock divider: 0 or 1 = the engine acts every clock; N = every Nth clock, so each instruction takes (1 + delay) x N clocks. Pins are tested and FIFOs used only on those clocks, `WAIT` included |
 
 After reset the registers without a value above are 0, and all eight engine pins are inputs with the value 0. Reset is
-Tiny Tapeout's `rst_n` (low), the clock its `clk`. Every pin window and pin index wraps past pin 7 to pin 0. Changing a
+Tiny Tapeout's `rst_n` (low), the clock its `clk`. A reset does not clear the program memory (switching the power on
+leaves it undefined). Every pin window and pin index wraps past pin 7 to pin 0. Changing a
 window register moves no pin until an instruction uses it.
 
 **Emptying the FIFOs without a reset.** Before a different program, stop the engine, turn side-set off (`02 05 00`), load
@@ -260,7 +261,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 175 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 177 tests (all kinds together take 45 to 60 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |
