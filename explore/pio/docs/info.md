@@ -19,7 +19,8 @@ infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX
 Modbus RTU receive (frames delimited by silence on the chip), HDLC receive on an NRZI line (flags, bit stuffing
 and aborts on the chip), an ISO 7816-3 T=0 smart card reader (it makes the card's clock while it times the data
 line in units of that clock), an HDMI CEC initiator (it shares the bus with other senders and withdraws inside the
-bit when one of them wins), an HD44780 character display on its 4-bit parallel bus, and SENT receive (there the chip
+bit when one of them wins), an HD44780 character display on its 4-bit parallel bus, the device side of 1-Wire
+(the chip emulates a thermometer that a bus master addresses), and SENT receive (there the chip
 timestamps the edges and the host decodes them).
 
 A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
@@ -124,7 +125,7 @@ transmitter (17), a Manchester receiver that recovers the clock from the data (1
 host that branches on the target's ACK (29), a JTAG host that walks the TAP itself (26),
 a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
 that ends frames on silence (29), an HDLC receiver on an NRZI line (39), a smart card reader (ISO 7816-3 T=0, 59),
-an HDMI CEC initiator with bus arbitration (43), an HD44780 display controller (41) and
+an HDMI CEC initiator with bus arbitration (43), an HD44780 display controller (41), a 1-Wire device (24) and
 a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
@@ -133,7 +134,7 @@ the register settings and the host's word format.
 Every program is checked in simulation against a cycle-exact reference model of the engine and against
 independent protocol models (a UART receiver, SPI and I2C slaves, a 1-Wire device, a keyboard, a JTAG and an SWD
 target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver, a smart card, an HDMI CEC bus with a second sender, a
-character display, and others).
+character display, a 1-Wire bus master, and others).
 
 | Protocol | Instructions |
 |---|---|
@@ -158,6 +159,7 @@ character display, and others).
 | ISO 7816-3 T=0 smart card reader: card clock, reset, characters both ways, parity errors signalled and seen; the commands run on the host | 59 |
 | HDMI CEC initiator: waits for a free bus, sends, withdraws when it loses arbitration, checks each block's ACK; the host decides on retries | 43 |
 | HD44780 character display, 4-bit bus: nibbles, strobe, bus turnaround, busy flag and power-on waits on the chip | 41 |
+| 1-Wire device (emulates a DS18B20-like thermometer): resets, presence and bytes both ways on the chip; the host interprets the commands | 24 |
 
 ### Known limits
 
@@ -180,7 +182,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 146 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 151 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

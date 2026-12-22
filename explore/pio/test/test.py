@@ -4988,6 +4988,14 @@ LCD_WORDS = [
 ]
 
 
+# R171: the 24 words of the 1-Wire device that passed in R169-R170, as CEC_WORDS.
+OWD_WORDS = [
+    0x100000, 0x100100, 0x200000, 0x100307, 0x600000, 0x377021, 0x400001, 0x100100,
+    0x000073, 0x1002FF, 0x0000B7, 0x00004A, 0x400020, 0x500000, 0x677080, 0x1FF101,
+    0xFDF000, 0x100100, 0x000002, 0x500000, 0x200000, 0x100308, 0x000009, 0x000084,
+]
+
+
 def iso_reader_words(yb: int = 184):
     """The frozen words with another YB: the operand of the four `set y, YB` (addresses 11, 37, 49, 57)."""
     words = list(ISO_READER_WORDS)
@@ -5021,6 +5029,7 @@ def asm_builder_programs():
         "hdlc_rx": hdlc_rx_program(),
         "iso7816_reader": iso_reader_words(),
         "cec_initiator": list(CEC_WORDS), "hd44780": list(LCD_WORDS),
+        "onewire_device": list(OWD_WORDS),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5143,6 +5152,8 @@ PROGRAM_FILE_CASES = [
     ("cec_initiator.pio", {}, lambda: list(CEC_WORDS)),
     # R165: the held-out HD44780 controller, against its frozen words
     ("hd44780.pio", {}, lambda: list(LCD_WORDS)),
+    # R171: the held-out 1-Wire device, against its frozen words
+    ("onewire_device.pio", {}, lambda: list(OWD_WORDS)),
 ]
 
 
@@ -7210,39 +7221,7 @@ async def test_mdio_period_margin(dut):
 
 # ---- R169 (B9 model 8, steps 1-2): 1-Wire with the design as the device (no RTL change) ----
 
-OWD_TEXT = """
-; 1-Wire device (held-out protocol, R169). One tick = 0.25 us (CLKDIV 15 at 60 MHz).
-; Pin 0: the line, open drain (value 0, direction switched). OUT shifts right, IN shifts right, JMP pin 0.
-; One loop serves both directions: each slot sends one bit and samples the line, and receiving is sending 1s.
-; Host: one word up front (0), then exactly one word for every RX word. A word is the next byte inverted, LSB first
-; (0 = send nothing: receive).
-; RX words: a byte is [31:24], pushed 30 us into its last slot, so the host has until the next slot to answer;
-; 0x0000FFFF = the master sent a reset (presence is answered by the program).
-        set pins, 0
-        set pindirs, 0
-byte:   pull                    ; the first byte after the start or a reset
-        set y, 7
-bit:    wait 0 pin 0            ; the master opens a slot
-        out pindirs, 1 [119]    ; a 0 is pulled at once
-        in pins, 1              ; 30 us: the master's bit
-        set pindirs, 0
-        jmp !y, last
-rise:   set x, 255
-low:    jmp pin, high           ; until the line is high, 128 us at most
-        jmp x--, low
-        in x, 32                ; longer: a reset, at any moment
-        push
-        wait 1 pin 0 [119]      ; 30 us after the line rose:
-        set pindirs, 1 [255]    ; presence, 120 us
-        nop [223]
-        set pindirs, 0
-        jmp byte                ; a byte fetched in a last slot is dropped here: the reset has its own answer
-last:   push                    ; the next byte is fetched inside the last slot, so that the path from this slot's
-        pull                    ; end to the next slot is the same 3 ticks as inside a byte (1 us at the fastest)
-        set y, 8
-        jmp rise
-high:   jmp y--, bit            ; always taken
-"""
+OWD_TEXT = program_text("onewire_device.pio")   # R171 moved the text there; its words: OWD_WORDS
 OWD_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=True, in_base=0, in_right=True, jmp_pin=0)
 OWD_RESET = 0xFFFF
 OWD_ROM = make_rom(0x28, 0x0000_00AB_CDEF)
@@ -7394,20 +7373,15 @@ async def test_owd_heldout_model(dut):
 
 @cocotb.test()
 async def test_owd_heldout(dut):
-    """Held-out protocol 1-Wire with the design as the device (R169), on the RTL at the real rate (60 clocks per us,
-    CLKDIV 15) with the host answering over SPI: the ROM read, then the scratchpad read, at the fastest master."""
-    async def session(m):
-        out = [await m.reset()]
-        await m.write(0x33)
-        out.append(await m.read(8))
-        out.append(await m.reset())
-        await m.write(0xCC, 0xBE)
-        out.append(await m.read(9))
-        return out
-    got, m, sh = await owd_run(dut, session, True, us=60, timing=OWH_FAST)
-    want = [True, bytes(OWD_ROM), True, bytes(sh.scratch + [crc8(sh.scratch)])]
-    assert got == want and m.violations == [], (got, m.violations)
-    assert sh.log == ["reset", 0x33, "reset", 0xCC, 0xBE], sh.log
+    """Held-out protocol 1-Wire with the design as the device (R169; R171: the whole session, not only two reads), on
+    the RTL at the real rate (60 clocks per us, CLKDIV 15) with the host answering over SPI, at the fastest master:
+    `owd_session` gives the right bytes with no violation, and the host sees the same commands and resets as on the
+    reference engine."""
+    got, m, sh = await owd_run(dut, owd_session, True, us=60, timing=OWH_FAST)
+    assert got == OWD_WANT and m.violations == [], (got, m.violations)
+    got, m, mh = await owd_run(dut, owd_session, False, timing=OWH_FAST)
+    assert got == OWD_WANT and m.violations == [], (got, m.violations)
+    assert sh.log == mh.log and sh.scratch == mh.scratch and sh.log.count("reset") == OWD_WANT.count(True), (sh.log, mh.log)
 
 
 # ---- R170 (B9 model 8, step 3): 1-Wire device margins (no RTL change, no bench change) ----

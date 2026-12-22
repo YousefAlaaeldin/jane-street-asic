@@ -1,0 +1,36 @@
+; 1-Wire device (held-out protocol, R169, R170). 24 words. The design is the addressed device, not the bus master.
+; Chip-handled: the chip recognises a reset at any moment and answers it with a presence pulse, and receives and sends
+; whole bytes in the slots the master opens. The host interprets the commands and supplies the bytes.
+; Pin 0: the line, open drain (value 0, direction switched; needs the bus's pull-up). SETCFG base 0 count 1, OUTCFG base
+; 0 count 1, OUT and IN shift right, INCFG 0, JMPCFG 0, no side-set. One tick = 0.25 us: CLKDIV 15 at 60 MHz.
+; One loop serves both directions: each slot sends one bit and samples the line, and receiving is sending 1s.
+; Host: one word up front (0), then exactly one word for every RX word. A word is the next byte inverted, LSB first
+; (0 = send nothing: receive).
+; RX words: a byte is [31:24], pushed 30 us into its last slot; the answer is due before the next slot opens, about 30 us
+; (1800 clocks at 60 MHz) with the fastest master. 0x0000FFFF = the master sent a reset: start over with the ROM command.
+; Times: sample 30 us after the edge (allowed 15-60), a sent 0 lasts 30 us (15-60), presence 30 us after the reset for
+; 120 us (15-60, 60-240). Clock tolerance (R170): 5 %.
+        set pins, 0
+        set pindirs, 0
+byte:   pull                    ; the first byte after the start or a reset
+        set y, 7
+bit:    wait 0 pin 0            ; the master opens a slot
+        out pindirs, 1 [119]    ; a 0 is pulled at once
+        in pins, 1              ; 30 us: the master's bit
+        set pindirs, 0
+        jmp !y, last
+rise:   set x, 255
+low:    jmp pin, high           ; until the line is high, 128 us at most
+        jmp x--, low
+        in x, 32                ; longer: a reset, at any moment
+        push
+        wait 1 pin 0 [119]      ; 30 us after the line rose:
+        set pindirs, 1 [255]    ; presence, 120 us
+        nop [223]
+        set pindirs, 0
+        jmp byte                ; a byte fetched in a last slot is dropped here: the reset has its own answer
+last:   push                    ; the next byte is fetched inside the last slot, so that the path from this slot's
+        pull                    ; end to the next slot is the same 3 ticks as inside a byte (1 us at the fastest)
+        set y, 8
+        jmp rise
+high:   jmp y--, bit            ; always taken

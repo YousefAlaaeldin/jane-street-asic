@@ -17,6 +17,40 @@ Template:
 
 ---
 
+## R171 · 2026-12-22 21:31 · WORK · B9 model 8 (1-Wire device), step 4: the listing and the datasheet
+**Hypothesis:** as R154, R161 and R165: words frozen before the text moves, so the listing cannot drift.
+**Did:** INBOX empty; CI: every `test` and finished `docs` run of this session green; `gds` green on f6437ac and 00a3d1a,
+the later ones still running, none red (metrics not recorded: `gh` is logged out; `src/` unchanged). The 24 words went
+into `OWD_WORDS`, then the text into `explore/pio/programs/onewire_device.pio` with a header for the registers, the
+one-word-per-word rule, the host's deadline and the times against their limits. `test_program_files` checks the file;
+the list joins the round trip in `test_asm_text`. Datasheet draft: the device's row, 151 tests.
+**A correction to R169, the count:** R169 took the held-out count from 17 to 18. DIRECTIONS has a rule for this
+(R072 review): one protocol counts once, also with both roles. The 1-Wire master was already counted,
+so **D1 stays at 17 held-out protocols (16 chip-handled + 1 host-assisted)**, and R169's and R170's SCORE rows (18) are too
+high by one. R168's review was wrong to call the device role a separate protocol. The program and its tests stand.
+STATUS, DIRECTIONS, README and the datasheet are corrected; whether a second role should count is a question for Yousef.
+**A gap in R169, closed:** its RTL test ran only two reads, while the step asked for writes and a reset in the middle of a
+read on the RTL too. `test_owd_heldout` now runs the whole `owd_session` on the RTL (ROM read, scratchpad written and
+read back, Match ROM right and wrong, two resets inside bytes) and compares the host's log with the engine's: a strictly
+stronger test, which contains the old one's reads. It passes: right bytes, same log, no violation.
+The datasheet's row on directed tests no longer says that every program is compared clock for clock: some (the smart
+card reader, the 1-Wire device) are compared by the words or bytes they return.
+**Measured:** 24 words, equal to the frozen list. A planted `set x, 40` in the file fails `test_program_files` at word 9.
+**D1's full suite 151/151** in 534 s (`loop/ptest.sh`, 14 workers), run with
+`test_owd_heldout`'s earlier body; the new body was run alone (93 s), then `test_program_files` and
+`test_info_md_examples` again after the edits; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. Model 8's steps are done in 3 work steps against a budget of 4.
+**Lesson:** none new; check the counting rule before moving the score, not after.
+**Inbox:** none open.
+**Session end (R156-R171, 19:45 to 21:31):** held-out 15 -> 17 (HDMI CEC, HD44780) plus 1-Wire's device
+role, D1's suite 130 -> 151 tests and 38 -> about 9 minutes, no
+RTL change. B9's list is empty until the R174 review, so the next steps are spares: see Next.
+**Next:** R172: a promotion-day check of what a judge reads (README, datasheet draft, `info.yaml`) against the promoted
+tree; R173: spare (1-Wire's reset margin, 486 us against 480, can go to 512 at no cost in words); R174 review (the next
+held-out model, or stop adding models and use the last days of Explore for the write-up).
+
+---
+
 ## R170 · 2026-12-22 21:21 · WORK · B9 model 8 (1-Wire device), step 3: margins
 **Hypothesis:** The device's own times (sample at 30 us, a sent 0 of 30 us, presence 30 + 120 us) sit in the middle of
 their bands, so only the host's answer and the path between bytes are tight.
