@@ -6169,11 +6169,12 @@ def iso_host(script, n_chars):
 
 
 async def iso_model_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_000, cfg=None, host_period=1,
-                        **card_kw):
+                        probe=None, **card_kw):
     """Model first (L21): the reference engine runs the program clock by clock against the bench card (cocotb
     coroutines on the design clock; the DUT itself is not used). The host (a word list, or an IsoT0Host) fills the
     TX FIFO whenever it has room and takes every RX word at once (R153: only every `host_period` clocks, a host
-    that answers late; `cfg` replaces ISO_CFG values, e.g. the clock divider). Returns (RX words, card)."""
+    that answers late; `cfg` replaces ISO_CFG values, e.g. the clock divider). `probe(engine, line history)` is
+    called before each clock's step (R158). Returns (RX words, card)."""
     host = iso_host(script, n_chars)
     cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
     hist = []
@@ -6196,6 +6197,8 @@ async def iso_model_run(dut, script, n_chars=None, prog=None, max_clocks=3_000_0
                 if w is None:
                     break
                 eng.fifo.append(w)
+        if probe:
+            probe(eng, hist)
         eng.step()
         if host.done():
             break
@@ -6317,21 +6320,21 @@ def iso_send_word(b, bad_parity=False):
     return iso_word(ISO_SEND, sum((1 - v) << k for k, v in enumerate(levels)))
 
 
-def iso_t0_session(cmds, log, rst_low=500):
+def iso_t0_session(cmds, log, rst_low=500, gap=ISO_T0_GAP):
     """The host's T=0 logic as a generator of operations: ("act", n), ("recv", count, first timeout) -> bytes,
     ("send", byte). Activation, the ATR (TS, T0, then T0's count of historical bytes), then each command: the
     header, the procedure byte, then the data either way and SW1 SW2 (an unknown INS: SW without a procedure byte).
     `log` gets ("atr", bytes) and (header, data, sw)."""
     yield ("act", rst_low)
     ts_t0 = yield ("recv", 2, 45000)
-    hist = yield ("recv", ts_t0[1] & 0x0F, ISO_T0_GAP)
+    hist = yield ("recv", ts_t0[1] & 0x0F, gap)
     log.append(("atr", ts_t0 + hist))
     for header, data in cmds:
         for b in header:
             yield ("send", b)
-        proc = (yield ("recv", 1, ISO_T0_GAP))[0]
+        proc = (yield ("recv", 1, gap))[0]
         if proc != header[1]:
-            sw2 = yield ("recv", 1, ISO_T0_GAP)
+            sw2 = yield ("recv", 1, gap)
             log.append((header, b"", bytes([proc]) + sw2))
             continue
         got = b""
@@ -6339,8 +6342,8 @@ def iso_t0_session(cmds, log, rst_low=500):
             for b in data:
                 yield ("send", b)
         else:
-            got = yield ("recv", header[4] or 256, ISO_T0_GAP)
-        log.append((header, got, (yield ("recv", 2, ISO_T0_GAP))))
+            got = yield ("recv", header[4] or 256, gap)
+        log.append((header, got, (yield ("recv", 2, gap))))
 
 
 class IsoT0Host:
@@ -6351,11 +6354,13 @@ class IsoT0Host:
     turnaround). A word with a parity
     error is dropped (the program has given the error signal; the card repeats). SEND: one SEND and an IDLE of 3
     etu, then the next only after the SEND's result; a NACK sends the same character again. When the session ends:
-    IDLE words. `bad_send`: indices of the host's characters sent once with a wrong parity bit."""
+    IDLE words. `bad_send`: indices of the host's characters sent once with a wrong parity bit. `etu` and `gap`
+    (R158): the bit time and the RECV timeout inside a command, in card clocks."""
 
-    def __init__(self, cmds, bad_send=()):
+    def __init__(self, cmds, bad_send=(), etu=ISO_ETU, gap=None):
         self.log, self.bad_send = [], set(bad_send)
-        self.gen = iso_t0_session(cmds, self.log)
+        self.gap, self.send_idle = 8 * etu if gap is None else gap, 3 * etu
+        self.gen = iso_t0_session(cmds, self.log, gap=self.gap)
         self.inflight = []            # "cur" (a RECV of this phase), "old" (a spare RECV), "send", in FIFO order
         self.words, self.strays = [], []
         self.signalled = self.repeats = self.timeouts = self.n_sent = 0
@@ -6383,7 +6388,7 @@ class IsoT0Host:
         if op[0] == "recv":
             if self.inflight.count("cur") < op[1] - len(self.chars) + 1:
                 self.inflight.append("cur")
-                t, self.first = (op[2] if self.first else ISO_T0_GAP), False
+                t, self.first = (op[2] if self.first else self.gap), False
                 return iso_word(ISO_RECV, t)
             return None
         if self.state == "issue":
@@ -6394,7 +6399,7 @@ class IsoT0Host:
             return iso_send_word(op[1], bad)
         if self.state == "idle":
             self.state = "wait"
-            return iso_word(ISO_IDLE, ISO_SEND_IDLE)
+            return iso_word(ISO_IDLE, self.send_idle)
         return None
 
     def take(self, w):
@@ -6533,3 +6538,85 @@ async def test_iso7816_reader_atr_delay_40000(dut):
     model, _ = await iso_model_run(dut, iso_atr_script(), 4, atr_delay=40000)
     assert words == model, ([hex(w) for w in words], [hex(w) for w in model])
     assert iso_decode(words) == (ISO_ATR, 0, 1) and card.violations == [], (iso_decode(words), card.violations)
+
+
+# ---- R158 (B9 model 5): a card that answers late (bench `SmartCard(answer_etu)`, R156; no RTL change) ----
+
+def iso_lag_probe(lags):
+    """Records, for every start edge the program takes, the design clocks from the line's fall to the instruction that
+    starts the character's timing (rpoll + 1)."""
+    _, labels = pa.assemble_text(ISO_READER_TEXT)
+
+    def probe(eng, hist):
+        if eng.t % eng.div == 0 and eng.pc == labels["rpoll"] + 1 and not eng.delay:
+            n = len(hist) - 1
+            k = n
+            while k > 0 and hist[k - 1] == 0:
+                k -= 1
+            lags.append(n - k)
+    return probe
+
+
+ISO_FAST = dict(YB=22, YS=10)        # one etu = 96 instructions = 48 card clocks, about 8 times faster to simulate
+
+
+ISO_LATE_CMD = [(bytes([0x00, 0xB0, 0x00, 0x05, 0x01]), b"")]
+
+
+class IsoGapHost(IsoT0Host):
+    """A wrong host: it puts an IDLE of 1 etu between two RECVs, so nobody listens for 1 etu."""
+
+    def word(self):
+        if getattr(self, "owed", False):
+            self.owed = False
+            return iso_word(ISO_IDLE, self.send_idle // 3)
+        w = super().word()
+        self.owed = w is not None and self.op is not None and self.op[0] == "recv" and w & 3 == ISO_RECV
+        return w
+
+
+@cocotb.test()
+async def test_iso7816_reader_late_card_model(dut):
+    """R158 (model): a card that answers a header late. The host listens in RECVs of `gap` card clocks, one after the
+    other; between two the program does not look at the line. The gap is swept in steps of one card clock so that the
+    answer's start edge (40 etu after the last header character's) crosses that hole: the edge is then taken at most
+    127 clocks after it fell (15 when the program is polling), 0.02 of a 372-clock etu, and the command works at every
+    step. Run at 48 card clocks per etu (the lag is in instructions, so it does not depend on the etu, and is 8 times
+    larger against the bit). An answer after 1000 etu, across more than 100 RECVs, works too. A host that leaves 1 etu
+    between RECVs loses the answer when its start edge falls in that hole (gaps 1210 and 1230; at 1100 it does not)."""
+    prog, want = iso_reader_program(ISO_FAST), [("atr", ISO_ATR), (ISO_LATE_CMD[0][0], ISO_MEM0[5:6], b"\x90\x00")]
+
+    async def session(host, answer, lags=None):
+        _, card = await iso_model_run(dut, host, prog=prog, etu=48, atr_delay=400, answer_etu=answer,
+                                      probe=iso_lag_probe([] if lags is None else lags), max_clocks=1_500_000)
+        return host.log == want and card.violations == [] and host.signalled == 0
+    worst = []
+    for gap in range(1229, 1240):
+        lags = []
+        assert await session(IsoT0Host(ISO_LATE_CMD, etu=48, gap=gap), 40, lags), gap
+        worst.append(max(lags))
+    assert worst == [15, 15, 31, 47, 63, 79, 95, 111, 127, 15, 15], worst
+    host = IsoT0Host(ISO_LATE_CMD, etu=48)
+    assert await session(host, 1000) and host.timeouts > 100, (host.log, host.timeouts)
+    ok = []
+    for gap in (1100, 1210, 1230):
+        try:
+            ok.append(await session(IsoGapHost(ISO_LATE_CMD, etu=48, gap=gap), 40))
+        except AssertionError:
+            ok.append(False)
+    assert ok == [True, False, False], f"a host that stops listening for 1 etu: {ok}"
+
+
+@cocotb.test()
+async def test_iso7816_reader_late_card(dut):
+    """R158 (RTL): the same at the real etu (372 card clocks): the card answers 40 etu after the last header character,
+    its start edge where the model takes it 127 clocks late (the worst place between two RECVs), and the
+    session's RX words equal the model's, with no violations."""
+    gap, lags = 26 * ISO_ETU - 11, []
+    host, mhost = IsoT0Host(ISO_LATE_CMD, gap=gap), IsoT0Host(ISO_LATE_CMD, gap=gap)
+    model, _ = await iso_model_run(dut, mhost, answer_etu=40, probe=iso_lag_probe(lags), max_clocks=4_000_000)
+    assert max(lags) == 127, lags
+    words, card = await iso_rtl_run(dut, host, answer_etu=40, max_clocks=4_000_000)
+    assert words == model, ([hex(w) for w in words], [hex(w) for w in model])
+    assert host.log == [("atr", ISO_ATR), (ISO_LATE_CMD[0][0], ISO_MEM0[5:6], b"\x90\x00")], host.log
+    assert card.violations == [], card.violations

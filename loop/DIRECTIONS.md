@@ -1081,6 +1081,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   answers late (the bench option is new in R156). The program listens in 8-etu pieces chained by the host, so a late
   card could fall between two of them, as R142's idle case did; it runs before model 6 starts, and a fault there is
   reported as one. **Model 6: HDMI CEC, the design as an initiator that shares the bus** (`bench/protocols/cec.py`).
+- **Progress:** model 5's open check (R158): a card that answers late is read correctly (start edge at most 127 clocks
+  late, 0.021 etu; RTL = model); no program change. Model 5 is finished.
 - **Model 6, what counts (L22, fixed before any count):** *chip-handled* means the chip itself withdraws inside the
   bit when it loses arbitration, reads every block's ACK and stops at a refused block, and times the free line before
   its start bit. The host builds the frame, chooses 3, 5 or 7 bit periods and decides on a retry. If any of the

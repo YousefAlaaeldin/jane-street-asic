@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R158 · 2026-12-22 20:18 · WORK · B9 model 5 (ISO 7816-3 T=0 reader): a card that answers late
+**Hypothesis:** If the card's answer starts while the program is between two RECVs (about 10 instructions in which it
+does not look at the line), the start edge is taken late by at most those instructions, far inside the 0.2 etu a
+sample may be off, so a late card is read correctly with no program change. (R142's idle fault was the warning.)
+**Did:** INBOX empty; CI on f6437ac and 00a3d1a running. In `explore/pio/test/test.py` only: the model runner takes a
+`probe`, `IsoT0Host` takes `etu` and `gap` (defaults unchanged), and `iso_lag_probe` measures the clocks from the
+line's fall to the instruction that starts the character's timing. Tests `test_iso7816_reader_late_card_model` (at 48
+card clocks per etu, `YB` 22 and `YS` 10, about 8 times faster) and `test_iso7816_reader_late_card` (RTL, real etu).
+Docs: the README row and the datasheet's test count (132).
+**Measured:** RECV timeout swept in steps of one card clock across the answer's start edge: the edge is taken after 15
+clocks when the program is polling, and after 31, 47 ... 127 clocks inside the hole, never more; every step reads the
+answer with no violations. 127 clocks is 0.021 etu at 372 clocks per etu (limit 0.2). An answer after 1000 etu, over
+more than 100 chained RECVs, works. RTL at the real etu with the edge where the model takes it 127 clocks late: RX
+words = model, READ answered, no violations. Negative: a host that leaves 1 etu between RECVs loses the answer when the
+edge falls in that hole (2 of 2 cases) and works when it does not. Not tested: the full 9600 etu waiting time (1000
+is the longest run). Full suite with `loop/ptest.sh`: **132/132** (517 s, 14 workers); `src/` 3/3 (R156, unchanged);
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: no fault, no program change. The open check from the R156 review is closed; model 5 is finished.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R159, model 6 (HDMI CEC) step 1: the paper count.
+
+---
+
 ## R157 · 2026-12-22 20:01 · WORK · B9: the parallel suite runner proven on D1
 **Hypothesis:** If every test runs in its own simulation, 14 at a time, D1's suite gives the same result as
 `loop/test.sh` in about the time of its slowest test (R155's hypothesis, which had no result).
