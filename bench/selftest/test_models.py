@@ -27,6 +27,7 @@ from bench.protocols.hdlc import HdlcReceiver, HdlcSender, FLAG_BITS, GOOD_FCS, 
 from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb_char_bits, crc16 as mb_crc16, rtu_frame
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
+from bench.protocols.cec import CecBus, CecInitiator, header as cec_header, block_bits as cec_block_bits
 from bench.protocols.iso7816 import Reader as IsoReader, SmartCard, DEFAULT_ATR as ISO_ATR, char_bits as iso_char_bits, parity as iso_parity
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
@@ -2700,3 +2701,146 @@ async def test_iso7816_violations(dut):
     await rdr.command(bytes([0x00, 0xB0, 0x00, 0x00, 0x01]))
     await iso_done(card, task, dut)
     assert card.violations == ["reader turned the line round under 12 etu"], card.violations
+
+
+@cocotb.test(timeout_time=20, timeout_unit="ms")
+async def test_iso7816_late_card(dut):
+    """R156: a card that answers `answer_etu` after the reader's last start edge (16 and 100 etu): the longest high
+    level inside the command, from the last header character's parity bit (P3 = 1: parity 1, line high from 9 etu) to
+    the procedure byte's start, is answer - 9 etu; the command still works."""
+    for answer in (16, 100):
+        card, rdr, task, _ = await iso_setup(dut, card_kw={"answer_etu": answer})
+        assert await rdr.activate() == ISO_ATR
+        levels = []
+
+        async def record():
+            while True:
+                await FallingEdge(dut.clk)
+                levels.append((int(dut.sense.value) >> 6) & 1)
+        rec = cocotb.start_soon(record())
+        got = await rdr.command(bytes([0x00, 0xB0, 0x00, 0x00, 0x01]))
+        rec.cancel()
+        await iso_done(card, task, dut)
+        assert got == (bytes(card.memory[:1]), b"\x90\x00") and card.violations == [], (got, card.violations)
+        run = max(len(x) for x in "".join(map(str, levels[levels.index(0):])).split("0"))
+        assert abs(run - (answer - 9) * 31 * 4) <= 12, (answer, run / 124)
+
+
+# ---- HDMI CEC (R156) ----
+
+CEC_US = 0.2      # clocks per microsecond: 5 us steps, bands are 40 clocks wide or more
+
+
+async def cec_setup(dut, bus_kw=None, **ini_kw):
+    """The design's stand-in is a CecInitiator ("a"); "b" is the rival. The line is mirrored on drive[6]."""
+    await start(dut)
+    line = OpenDrainLine(dut.clk, observers=[in_bit(dut, "drive", 6)])
+    line.pull("a", 0)
+    bus = CecBus(dut.clk, line, CEC_US, **(bus_kw or {}))
+    task = cocotb.start_soon(bus.run())
+    return bus, CecInitiator(dut.clk, line, CEC_US, "a", **ini_kw), CecInitiator(dut.clk, line, CEC_US, "b"), line
+
+
+async def cec_done(dut, bus):
+    await ClockCycles(dut.clk, 1000)      # past the longest bit: an unfinished frame is logged
+    bus.stop()
+    await ClockCycles(dut.clk, 3)
+
+
+@cocotb.test(timeout_time=20, timeout_unit="ms")
+async def test_cec_wire_timing(dut):
+    """By hand, at 5 us per clock: header 0x40 (initiator 4, destination 0) as a poll. Low widths 3.7 ms (740
+    clocks), then 0 1 0 0 0 0 0 0, EOM 1, ACK pulled to a 0 by the follower; edges 4.5 ms then 2.4 ms apart."""
+    assert cec_header(4, 0) == 0x40 and cec_block_bits(0x41, False) == [0, 1, 0, 0, 0, 0, 0, 1, 0, 1]
+    bus, a, _, _ = await cec_setup(dut)
+    levels = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            levels.append((int(dut.sense.value) >> 6) & 1)
+    rec = cocotb.start_soon(record())
+    assert await a.send([0x40]) == "ok"
+    await cec_done(dut, bus)
+    rec.cancel()
+    falls = [i for i in range(1, len(levels)) if levels[i - 1] and not levels[i]]
+    lows = [levels.index(1, f) - f for f in falls]
+    want = [740] + [300, 120] + [300] * 6 + [120, 300]
+    assert len(lows) == 11 and all(abs(x - y) <= 2 for x, y in zip(lows, want)), lows
+    gaps = [y - x for x, y in zip(falls, falls[1:])]
+    assert all(abs(x - y) <= 2 for x, y in zip(gaps, [900] + [480] * 9)), gaps
+    assert bus.log == [("ok", b"\x40")] and bus.violations == [], (bus.log, bus.violations)
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")
+async def test_cec_frames(dut):
+    """Directed and broadcast frames, a refused block (the frame stops there; retried after 3 free bits), a poll of
+    an absent address, and an ACK at both ends of 0-350 us."""
+    for ack_us in (0, 350):
+        bus, a, _, _ = await cec_setup(dut, bus_kw={"ack_us": ack_us, "refuse": (4,)})
+        assert await a.send([0x40, 0x44, 0xA5]) == "ok"
+        assert await a.send([0x40, 0x82], free_bits=7) == "nack"
+        assert await a.send([0x40, 0x82], free_bits=3) == "ok"
+        assert await a.send([0x4F, 0x36], free_bits=7) == "ok"
+        assert await a.send([0x45], free_bits=7) == "nack"
+        await cec_done(dut, bus)
+        assert bus.log == [("ok", b"\x40\x44\xa5"), ("nack", b"\x40\x82"), ("ok", b"\x40\x82"),
+                           ("ok", b"\x4f\x36"), ("nack", b"\x45")], bus.log
+        assert bus.violations == [], bus.violations
+    bus, a, _, _ = await cec_setup(dut, bus_kw={"refuse": (0,)})
+    assert await a.send([0x4F, 0x36]) == "nack"      # a refused broadcast block, not the last: the sender stops
+    await cec_done(dut, bus)
+    assert bus.log == [("nack", b"\x4f")] and bus.violations == [], (bus.log, bus.violations)
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")
+async def test_cec_arbitration(dut):
+    """Two initiators start together (the rival 0 or 100 us later): the smaller address wins, its frame arrives
+    whole, the loser stops inside the bit and sends later. Both directions; equal first bits (4 against 5: decided
+    in the 4th bit). A sender that ignores arbitration damages the winner's frame."""
+    for offset in (0, 100):
+        for mine, theirs in ((0x40, 0x80), (0x80, 0x40), (0x50, 0x40), (0x40, 0x50)):
+            bus, a, b, _ = await cec_setup(dut)
+            rival = cocotb.start_soon(b.send([theirs, 0x5A], contend=True, offset_us=offset))
+            got = await a.send([mine, 0xC3])
+            other = await rival
+            assert (got, other) == (("ok", "lost") if mine < theirs else ("lost", "ok")), (mine, theirs, got, other)
+            first = bytes([mine, 0xC3]) if mine < theirs else bytes([theirs, 0x5A])
+            loser = (b, [theirs, 0x5A]) if mine < theirs else (a, [mine, 0xC3])
+            assert await loser[0].send(loser[1], free_bits=5) == "ok"
+            await cec_done(dut, bus)
+            assert bus.log == [("ok", first), ("ok", bytes(loser[1]))] and bus.violations == [], \
+                (bus.log, bus.violations)
+    bus, a, b, _ = await cec_setup(dut, arbitrate=False)
+    rival = cocotb.start_soon(b.send([0x40, 0x5A], contend=True))
+    await a.send([0x80, 0xC3])
+    await rival
+    await cec_done(dut, bus)
+    assert ("ok", b"\x40\x5a") not in bus.log, bus.log
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")
+async def test_cec_violations(dut):
+    """Each broken timing is reported as itself; values just inside every band are not."""
+    for kw in ({"start": (3520, 4320), "one": 420, "zero": 1320, "total": 2070},
+               {"start": (3880, 4680), "one": 780, "zero": 1680, "total": 2730}):
+        bus, a, _, _ = await cec_setup(dut, **kw)
+        await a.send([0x40, 0x9B])
+        await cec_done(dut, bus)
+        assert bus.log == [("ok", b"\x40\x9b")] and bus.violations == [], (kw, bus.violations)
+    for kw, what in (({"start": (3400, 4500)}, "start bit low 3400"), ({"start": (4000, 4500)}, "start bit low 4000"),
+                     ({"start": (3700, 4200)}, "start bit 4200"), ({"one": 350}, "data bit low 350"),
+                     ({"one": 900}, "data bit low 900"), ({"zero": 1200}, "data bit low 1200"),
+                     ({"zero": 1800}, "data bit low 1800"), ({"total": 1950}, "bit period 1950")):
+        bus, a, _, _ = await cec_setup(dut, **kw)
+        await a.send([0x40, 0x9B])
+        await cec_done(dut, bus)
+        assert any(v.startswith(what) for v in bus.violations), (what, bus.violations)
+    # free_bits counts from the end of the last bit; the line rose 0.375 bit (ACK 0) or 0.75 bit (ACK 1) before that
+    for data, free, want in (([0x40, 0x82], 6.5, "needs 7"), ([0x80, 0x82], 4.5, "needs 5"),
+                             ([0x45], 2, "needs 3")):
+        bus, a, _, _ = await cec_setup(dut)
+        await a.send([0x45] if want == "needs 3" else [0x40, 0x82])
+        await a.send(data, free_bits=free)
+        await cec_done(dut, bus)
+        assert len(bus.violations) == 1 and bus.violations[0].endswith(want), (want, bus.violations)

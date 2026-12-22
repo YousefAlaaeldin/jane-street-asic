@@ -30,7 +30,7 @@ bytes from offset P1 << 8 | P2 (P3 = 0 means 256), UPDATE BINARY (INS 0xD6) writ
 SW 0x6D 0x00 without a procedure byte. Options: `bad_parity` (indices of the card's characters, counted from the
 first ATR character, sent once with a wrong parity bit), `nack` (indices of the reader's characters the card
 answers with an error signal once even though their parity is right), `atr_delay` (card clocks from RST high to the
-ATR's start edge).
+ATR's start edge), `answer_etu` (R156: etu from the reader's last start edge to the card's answer, 16 by default).
 
 Reader is its partner, used by the self-tests and by a design's harness as an independent reference: it drives CLK
 (`half` design clocks per half period), RST and the line, activates the card, reads the ATR and runs commands, with
@@ -69,6 +69,7 @@ class _Port:
     def __init__(self, clk, line, name, etu):
         self.clk, self.line, self.name, self.etu = clk, line, name, etu
         self.t = 0                    # card clocks counted
+        self.turn = TURN_ETU          # etu from the other side's last start to an answer
         self.last_start = {"me": -10**9, "other": -10**9}
         self.repeats = 0              # characters sent again after an error signal
         self.signalled = 0            # error signals given
@@ -84,7 +85,7 @@ class _Port:
         """Send one character (again after each error signal, up to MAX_REPEATS times); True if it was taken."""
         for attempt in range(MAX_REPEATS + 1):
             await self._until(max(self.last_start["me"] + CHAR_ETU * self.etu,
-                                  self.last_start["other"] + TURN_ETU * self.etu))
+                                  self.last_start["other"] + self.turn * self.etu))
             t0 = self.t
             self.last_start["me"] = t0
             for k, v in enumerate(char_bits(b, bad_parity and attempt == 0)):
@@ -129,8 +130,11 @@ class _Port:
 
 class SmartCard(_Port):
     def __init__(self, clk, get_cclk, get_rst, line, atr: bytes = DEFAULT_ATR, atr_delay: int = 1000,
-                 etu: int = ETU, bad_parity=(), nack=(), clk_hz: float | None = None, name: str = "card"):
+                 etu: int = ETU, bad_parity=(), nack=(), clk_hz: float | None = None, name: str = "card",
+                 answer_etu: int = TURN_ETU):
         super().__init__(clk, line, name, etu)
+        assert CHAR_ETU <= answer_etu <= 9600, "a card answers within the work waiting time (9600 etu by default)"
+        self.turn = answer_etu
         self.get_cclk, self.get_rst = get_cclk, get_rst
         self.atr, self.atr_delay, self.clk_hz = bytes(atr), atr_delay, clk_hz
         self.bad_parity, self.nack = set(bad_parity), set(nack)

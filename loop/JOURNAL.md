@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R156 · 2026-12-22 19:56 · REVIEW · B9: model 5 closed, model 6 (HDMI CEC arbitration) written
+**Hypothesis:** If the next model is chosen by an untested primitive (a sender that checks its own output and withdraws
+inside the bit), the coming work steps can add information and not only another row.
+**Why a review now:** 156 is a multiple of 6.
+**Did:** INBOX empty. CI (curl): `test`, `docs`, `gds` green on e79ed2d; its gds metrics are not recorded (`gh` is
+logged out; `src/` is unchanged). Read R150-R155. Applied `loop/drafts/R156-bench.patch` unchanged and removed the
+drafts folder: `bench/protocols/cec.py` with 4 self-tests, and `SmartCard(answer_etu=)` with 1. The draft's sources were
+a Linux driver and Wikipedia; two ST reference manuals (RM0041, RM0390, on a mirror) now confirm the bit timings, the
+1.05 ms sample point, the arbitration window and the 3 / 5 / 7 bit free time. They disagree on where the free time
+starts (start of the last bit, or its end), and the draft's note that the model takes "the looser reading" was wrong:
+it lies between the two. Logged in `bench/CHANGELOG.md`; the model is unchanged. LESSONS: C40 merged into C39 (one
+program, one cause), C41 moved into L22 as evidence; none promoted. FUNDAMENTALS: item 11 has the measured result, new
+item 11b (arbitrate). DIRECTIONS: model 6's split, steps, budget and exit are fixed before its paper count.
+**Decision: continue.** Model 5 is closed as passed, with one check open: a card that answers late, now possible to
+test. It runs before model 6 starts.
+**Time against phases:** 9 days of Explore left; one or two more models fit before Converge on 2027-01-01.
+**Measured:** `bench/selftest` 92/92 with `loop/test.sh` (87 + 5; R155's note said 91 because the draft had 4 new tests
+when it was counted). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. The mutation checks of `cec.py` were run
+in R155's session and not repeated (same file). The held-out count stays 15: a model scores nothing.
+**Result:** done. D1's full suite is running through `loop/ptest.sh` on the e79ed2d tree; its result is R157's.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R157 the parallel runner's result against R153's 130/130; R158 the late card on D1; then model 6, step 1.
+
+---
+
 ## R155 · 2026-12-22 13:30 · WORK · B9 model 5: datasheet; a parallel suite runner (not yet proven)
 **Hypothesis:** If every test runs in its own simulation, 14 at a time, then D1's 38-minute suite takes about as long
 as its slowest test (R152: 448 s) with the same results.

@@ -162,9 +162,10 @@ which decisions wait for the host move program size more than the ISA does.** Ma
 instructions when the chip encodes and 8 when the host sends half bits (R040, R043), against D2's 22; PS/2 and 1-Wire
 fit because parity and CRC stay on the host (R016, R034); D1's SWD host fits in 29 of 32 because only the
 time-critical decision (a read answered OK must be clocked in at once) is the engine's, while a write's data is sent
-by the host after it has read the ACK, so nothing queued must be discarded after WAIT or FAULT (R047). Compare D1 and
-D2 under the same split, and record the split with every program size. *Evidence: R016, R034, R040, R041, R043, R047.
-Confidence: medium.*
+by the host after it has read the ACK, so nothing queued must be discarded after WAIT or FAULT (R047). The ISO 7816 reader's SEND is 10 words because the host keeps the data and
+repeats a refused character while the chip only reports taken or refused; the cost is one host answer within 3 etu
+(R152). Compare D1 and D2 under the same split, and record the split with every program size. *Evidence: R016, R034,
+R040, R041, R043, R047, R152. Confidence: medium.*
 
 **L23. A red gds on `main` is not always the design: classify the failed log before touching `src/`**
 (`python loop/ci_failure.py <run-id>`). All four gds failures so far were infrastructure (two IHP PDK download
@@ -282,20 +283,15 @@ Confidence: medium.*
   DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
   the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
   (paper, one case). Confidence: low.*
-- **C39 (R145). On a single engine that must keep a pin moving, every instruction that can stall is forbidden.**
-  WAIT, PULL on empty and PUSH on full each hold the side-set pins, so they stop the moving pin (the smart card's
-  CLK); edges must be found by polling and host handshakes pipelined (the host keeps the FIFO ahead), and the host
-  port then bounds latency, not only throughput. *Evidence: R145 (paper, one protocol). Confidence: low.*
-- **C40 (R151). A pin that must never pause can be proven by a static check, not only simulated.** Two-colour the
-  program's control-flow graph: every edge (fall-through and jump target) must flip the side-set bit, with no
-  delays and no WAIT. One small function covers every path, where a simulation covers only the paths a test takes.
-  It cannot cover instructions that stall (PULL, PUSH): list those too (R153: exactly two, both host-bound) and
-  measure the host latency they allow. R151 also ran C39 for real: the ISO reader holds CLK by side-set with the host keeping the FIFO ahead, no
-  violations on the RTL. *Evidence: R151 (one program). Confidence: low.*
-- **C41 (R152). When a repetition needs data the chip has consumed, the host keeps the data and the chip decides.**
-  The ISO reader's SEND pushes taken / refused at 11 etu and the host sends a refused character again, pacing itself
-  one character ahead (SEND then IDLE 3 etu); the program stays 10 words, the cost is one host answer inside 3 etu.
-  C39 gained its first run here (the reader on the RTL, no stalls). *Evidence: R152 (one protocol). Confidence: low.*
+- **C39 (R145, R151-R153; C40 merged in R156). On a single engine that must keep a pin moving, forbid every
+  instruction that can stall, prove it statically, and list the ones left.** WAIT, PULL on empty and PUSH on full hold
+  the side-set pins, so they stop the moving pin (the smart card's CLK): find edges by polling and keep the FIFO ahead
+  from the host. A 2-colouring of the control-flow graph (every edge flips the side bit, no delays, no WAIT) covers
+  every path, where a simulation covers only the paths it takes; it cannot cover PULL and PUSH, so measure the host
+  latency those allow (3 etu, 17856 clocks). *Evidence: R145 (paper), R151-R153 (RTL, no violations). One program, so
+  one case. Confidence: low.*
+- (R156: C40 merged into C39: the same program and cause. C41 (R152, the host keeps the data of a repetition, the chip
+  decides) moved into L22 as evidence. None promoted: model 5 is one protocol. C25-C37 unchanged.)
 - (R150: C39 (R145) written here from R145's journal and kept a candidate: paper only, one protocol. L23 gained
   R149's case (unconfirmed without the log). No other new candidates in R145-R149 (R146-R148 were B9's spare list,
   R149 a CI rebuild). None promoted; C25-C37 unchanged.

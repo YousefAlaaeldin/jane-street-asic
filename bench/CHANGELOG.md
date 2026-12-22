@@ -355,3 +355,34 @@
   tests. The error-signal and no-repetition mutants first hung the simulation (a receiver waiting for a repetition
   that never comes), so the ISO tests now carry a cocotb timeout and fail in 12 s instead. Review-run addition
   (GUARDRAILS rule 5).
+- 2026-12-22 (R156 review): the seventeenth held-out model, `cec.py`: HDMI CEC, the design as an **initiator that
+  shares the bus** (B9's model 6). Chosen for a primitive no held-out has needed: a sender that checks its own output
+  and withdraws inside the bit when another sender wins (arbitration; the CAN models do not have it). One open-drain
+  line, so not C35's two-line failure; no division, no XOR. `CecBus` is the follower at one address and the judge
+  (every edge against its band, free time, a log of frames; options `refuse`, `ack_us`); `CecInitiator` is the
+  reference and the rival. Sources (read 2026-12-22 through a fetch agent; the HDMI specification itself was not read:
+  the copy found refuses automated fetches): ST RM0041 section 24 and RM0390 section 32, read on a mirror
+  (https://docs.dirba.io/rm0041-stm32f100/24-high-definition-multimedia-interface-consumer-electronics-co/ and
+  https://docs.dirba.io/rm0390-stm32f446/32-hdmi-cec-controller-cec/): start bit low 3.7 +-0.2 ms, total 4.5 +-0.2;
+  0 low 1.5 +-0.2; 1 low 0.6 +-0.2; bit total 2.4 +-0.35; nominal sample 1.05 ms; a follower pulls within 0.35 ms;
+  broadcast ACK inverted; arbitration covers the start bit and the initiator address only, the loser becomes a
+  follower; free time 7 / 5 / 3 bit periods; header, opcode and up to 14 operands (16 blocks). The same numbers in
+  Linux `drivers/media/cec/core/cec-pin.c`
+  (https://github.com/torvalds/linux/blob/master/drivers/media/cec/core/cec-pin.c, lines 1-1000 of 1405),
+  https://en.wikipedia.org/wiki/Consumer_Electronics_Control (sample 1.05 +-0.2 ms) and
+  https://docs.kernel.org/userspace-api/media/cec/cec-pin-error-inj.html. **Where the sources differ: the start of the
+  free time.** RM0041's definition counts from the start of the previous frame's final bit, but its hardware waits 4 /
+  6 / 8 bit times; RM0390's automatic mode waits 2.5 / 4 / 6 and in one mode counts from the end of the final bit.
+  **Model choices, not sourced:** the free time is counted from the line's last rising edge, between those two
+  readings, so the model is stricter than RM0041's definition by the last bit's low time (0.25-0.6 bit); a lost
+  arbitration waits 5 bit periods; a frame may stop at a refused block. Not modelled: the 3.6 ms error bit.
+  Self-tests (4): `test_cec_wire_timing` (by hand), `test_cec_frames` (directed, broadcast, refused and retried, an
+  absent address, ACK at 0 and 350 us), `test_cec_arbitration` (both directions, decided as late as the 4th bit; a
+  sender that ignores arbitration damages the frame), `test_cec_violations` (values just inside every band pass, just
+  outside are reported). Mutation checks (not committed; run when the model was drafted in R155's session, the file
+  is unchanged since): LSB first (fails 4 tests), destination from the wrong nibble (4), free time always 5 bits (2),
+  a refusal ignored (2), the loser not withdrawing (1). Review-run addition (GUARDRAILS rule 5).
+- 2026-12-22 (R156 review): `iso7816.SmartCard(answer_etu=)`, 12 to 9600 etu from the reader's last start edge to the
+  card's answer; the default 16 is the old constant, so existing tests are unchanged. Reason: R153 could not measure a
+  card that answers late, which a real card may do. Self-test `test_iso7816_late_card` (16 and 100 etu, measured on
+  the wire); ignoring the option fails it. Review-run addition (GUARDRAILS rule 5).

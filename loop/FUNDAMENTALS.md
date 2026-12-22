@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R138 (2026-12-21).*
+*Last reviewed: R156 (2026-12-22).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -121,13 +121,17 @@ Consequences **[belief, from the table]**:
     (HDLC, R140), with the last level held in the program counter, not in a register **[evidence: R067, R140]**. CRC-8 for 1-Wire is slow enough for software if the instruction set has XOR and
     shift.
 11. **Concurrency**: some protocols need two things at once (full-duplex UART, SPI master while listening, several
-    buses). Options: several engines, or one engine interleaving. D1 has one engine, so only interleaving; untested
-    by any held-out so far (R144 tally: every other item is passed or a known limit), chosen for model 5.
-    **On paper (R145):** on one engine, interleaving means the side-set field moves the free-running pin (the
+    buses). Options: several engines, or one engine interleaving. D1 has one engine, so only interleaving, and it is
+    enough for a free-running clock beside one timed line (the ISO 7816-3 T=0 reader, model 5). On one engine, interleaving means the side-set field moves the free-running pin (the
     smart card's CLK) on every instruction, so every instruction that can stall (WAIT, PULL on an empty FIFO, PUSH on
     a full one) stops that pin and is forbidden on the main path; edges are found by a `jmp pin` poll instead, and
-    the host must keep the FIFO ahead, so the host port bounds latency as well as throughput. Count: about 60 of 64
-    words for a T=0 reader. Not yet run on the model or the RTL **[evidence: R145, paper only]**.
+    the host must keep the FIFO ahead, so the host port bounds latency as well as throughput. Measured: 59 of 64
+    words, RTL = model, no card violations, CLKDIV 7-30, each host answer due within 3 etu (17856 clocks)
+    **[evidence: R151-R153]**. Two *independent* timed jobs (full-duplex UART) stay untested and unlikely on one engine
+    **[belief]**.
+11b. **Arbitrate**: send, read back what was sent, and withdraw inside the bit when another sender wins (HDMI CEC,
+    I2C multi-master, a full CAN node). The parts are proven (read back, L27; branch on a pin, item 6); the combination
+    is untested: model 6 (R156).
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.

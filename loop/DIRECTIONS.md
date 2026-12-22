@@ -1075,6 +1075,23 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   against the 59 words frozen before the move (a planted wrong operand fails it). R155 is the datasheet.
 - **Progress:** model 5, step 6 (R155): the datasheet draft has the reader and a "One thread" limit. Model 5's list is
   done. Model 6's candidate (HDMI CEC arbitration) is a draft in `loop/drafts/` for the R156 review.
+- **R156 review: continue; model 5 closed as passed, model 6 written.** Model 5 (ISO 7816-3 T=0 reader) passed in
+  R152 (chip-handled, 59 words) with margins (R153) and the listing (R154); 5 work steps against a budget of 4 (the
+  paper count, two program steps, margins, listing), plus the datasheet step R155. **One check is open:** a card that
+  answers late (the bench option is new in R156). The program listens in 8-etu pieces chained by the host, so a late
+  card could fall between two of them, as R142's idle case did; it runs before model 6 starts, and a fault there is
+  reported as one. **Model 6: HDMI CEC, the design as an initiator that shares the bus** (`bench/protocols/cec.py`).
+- **Model 6, what counts (L22, fixed before any count):** *chip-handled* means the chip itself withdraws inside the
+  bit when it loses arbitration, reads every block's ACK and stops at a refused block, and times the free line before
+  its start bit. The host builds the frame, chooses 3, 5 or 7 bit periods and decides on a retry. If any of the
+  chip's three moves to the host, the pass is host-assisted.
+- **Steps for model 6 (budget 4 work steps):** (1) paper count (L18); (2) the program on D1, model first (L21), then
+  RTL = model: a frame, a refused block and its retry, a broadcast, a poll, arbitration won and lost; (3) margins:
+  ACK at 0 and 350 us, a rival that starts first from its own free-time count and not only after the design's edge
+  (`contend=True` always starts second; plain `send` needs no bench change), the design's own bit timing against the
+  bands, from reset (L25); (4) the `.pio` listing. RTL tests run in scaled time (a bit is 144000 clocks at 60 MHz): the
+  scale is stated and the real-rate CLKDIV checked on paper. Exit as B8: not passed in 2 program steps means tried.
+  R162 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
