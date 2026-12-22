@@ -17,6 +17,27 @@ Template:
 
 ---
 
+## R182 · 2026-12-22 22:04 · WORK · F1 step 2: margins of the full-duplex UART
+**Hypothesis:** The received rate is lopsided (3 % fast fails, 3.5 % slow passes) because the samples sit late, so taking
+them a few ticks earlier widens it at no cost in words.
+**Did:** INBOX empty. Swept the shift from 0 to 4 ticks at 26 phases and six rates: 2 ticks is the middle. Only delays in
+`programs/uart_duplex.pio` changed, and with them `DUPLEX_WORDS`. New: `test_uart_duplex_margins_model`,
+`test_uart_duplex_rate` (RTL, and from reset). 164 tests.
+**Measured:** received rate -2.5..+3.5 % -> **+-3.5 %** at every phase on the model, both corners on the RTL; some phases fail at
+5 % and at 4 %. R181's sample points fail the new test (11 of 26 phases). From reset with no host data TX is never low.
+A host that stops sending holds TX at 1 and loses nothing it sent. **A limit found by writing the test:** after a stop bit
+of 0 the line is still low, which starts a false character; the error is always reported, but the next real character is
+lost if it follows within 2 bits, and right after an idle of one character. A glitch of a quarter bit arrives as 0xFF. The
+half-duplex receiver has a glitch check; here there are 4 words left and four copies that would each need one. Both are
+in the program's header. The affected tests 7/7; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the
+rest of the suite (R183 runs it).
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R183, F1 step 3: the documents.
+
+---
+
 ## R181 · 2026-12-22 22:03 · WORK · F1 step 1: full-duplex UART on the RTL
 **Hypothesis:** The 60-word program that works on the model works on the RTL with an independent sender and receiver
 running at once, because the RTL equals the model and the host has 15600 clocks per word.

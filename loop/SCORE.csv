@@ -174,3 +174,4 @@ R173,2026-12-22,d3abdec,B9,explore/pio,9,9,,17,,,,,,,,"1-Wire master reset low a
 R175,2026-12-22,7bf3eef,W1,explore/pio,158,158,,17,,,,,,,,"full suite 331 s (534 s in R171): smart card tests split per session, no assertion removed; no RTL change"
 R179,2026-12-22,6e90a3f,W1,explore/pio,160,160,,17,12524,2207,,,,,,"whole suite in the promoted tree (promote.sh --full), promote_ok=1, docs_ok=1; model's pin-count codes fixed; cells are the promoted src/"
 R181,2026-12-22,78fb7cf,F1,explore/pio,5,5,,17,,,,,,,,"full-duplex UART on one engine, 60 words, RTL; received rate -2.5..+3.5 %; affected tests only, of 162"
+R182,2026-12-22,a40113f,F1,explore/pio,7,7,,17,,,,,,,,"full-duplex UART: received rate +-3.5 % at 26 phases (was -2.5..+3.5); affected tests only, of 164"

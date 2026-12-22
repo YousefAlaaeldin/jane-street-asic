@@ -8,7 +8,9 @@
 ; How: every pass of a bit loop sends one bit. There are five copies: `idle` also looks for a start edge four times a bit,
 ; and l0-l3 receive, one for each quarter of a bit in which the edge was seen, so the program counter holds the phase.
 ; X counts the sent word's bits, Y the received character's. PULL falls after a word's last bit, a stop bit, which it makes
-; 3 ticks longer; every other bit is exactly 40 ticks.
+; 3 ticks longer; every other bit is exactly 40 ticks. Received rate: 3.5 % fast to 3.5 % slow at any phase. A low shorter
+; than a bit is not filtered: if a look falls in it, it arrives as 0xFF. After a stop bit of 0 the line, still low, starts
+; a false character: reception is right again once the line has been idle for one character.
 .define LAST 29               ; 30 bits per TX word: three characters
     set pins, 1               ; idle high before driving
     set pindirs, 1
@@ -29,47 +31,47 @@ fill:
     pull
     set x, LAST
     jmp idle
-; start seen at tick 2: samples at tick 17
-l0: out pins, 1 [16]
+; start seen at tick 2: samples at tick 15
+l0: out pins, 1 [14]
     in pins, 1
     jmp y--, m0
-    push [1]
+    push [3]
     jmp p2
-r0: set y, 8 [5]
-m0: jmp x--, l0 [20]
+r0: set y, 8 [3]
+m0: jmp x--, l0 [22]
     pull
     set x, LAST
     jmp l0
-; seen at 12: samples at 27
-l1: out pins, 1 [26]
+; seen at 12: samples at 25
+l1: out pins, 1 [24]
     in pins, 1
     jmp y--, m1
-    push [1]
+    push [3]
     jmp p3
-r1: set y, 8 [5]
-m1: jmp x--, l1 [10]
+r1: set y, 8 [3]
+m1: jmp x--, l1 [12]
     pull
     set x, LAST
     jmp l1
-; seen at 22: samples at 36
-l2: out pins, 1 [35]
+; seen at 22: samples at 34
+l2: out pins, 1 [33]
     in pins, 1
     jmp y--, m2
-    push
+    push [2]
     jmp x--, idle
     jmp fill
-r2: set y, 8 [4]
-m2: jmp x--, l2 [1]
+r2: set y, 8 [2]
+m2: jmp x--, l2 [3]
     pull
     set x, LAST
     jmp l2
-; seen at 32: samples at 7, the start bit's middle first
-l3: out pins, 1 [6]
+; seen at 32: samples at 5, the start bit's middle first
+l3: out pins, 1 [4]
     in pins, 1
     jmp y--, m3
-    push [1]
+    push [3]
     jmp p1
-m3: jmp x--, l3 [30]
+m3: jmp x--, l3 [32]
 f3: pull
     set x, LAST
     jmp l3

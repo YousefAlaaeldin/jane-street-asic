@@ -7325,11 +7325,11 @@ async def test_mdio_period_margin(dut):
 # ---- R181 (F1): full-duplex UART on the one engine (no RTL change) ----
 
 DUPLEX_WORDS = [0x100001, 0x100101, 0x200000, 0x10021d, 0x301001, 0x0090a7, 0x000016, 0x0090a9, 0x000100, 0x0090ab,
-               0x00010b, 0x0020ad, 0x000119, 0x004044, 0x200000, 0x10021d, 0x000004, 0x310001, 0x400001, 0x000097,
-               0x501000, 0x000009, 0x105308, 0x014051, 0x200000, 0x10021d, 0x000011, 0x31a001, 0x400001, 0x000181,
-               0x501000, 0x00000b, 0x105308, 0x00a05b, 0x200000, 0x10021d, 0x00001b, 0x323001, 0x400001, 0x00018c,
-               0x500000, 0x000044, 0x00000e, 0x104308, 0x001145, 0x200000, 0x10021d, 0x000105, 0x306001, 0x400001,
-               0x000195, 0x501000, 0x000007, 0x01e150, 0x200000, 0x10021d, 0x000110, 0x100309, 0x002150, 0x000116]
+               0x00010b, 0x0020ad, 0x000119, 0x004044, 0x200000, 0x10021d, 0x000004, 0x30e001, 0x400001, 0x000097,
+               0x503000, 0x000009, 0x103308, 0x016051, 0x200000, 0x10021d, 0x000011, 0x318001, 0x400001, 0x000181,
+               0x503000, 0x00000b, 0x103308, 0x00c05b, 0x200000, 0x10021d, 0x00001b, 0x321001, 0x400001, 0x00018c,
+               0x502000, 0x000044, 0x00000e, 0x102308, 0x003145, 0x200000, 0x10021d, 0x000105, 0x304001, 0x400001,
+               0x000195, 0x503000, 0x000007, 0x020150, 0x200000, 0x10021d, 0x000110, 0x100309, 0x002150, 0x000116]
 DUPLEX_CPB = 520
 DUPLEX_CFG = dict(base=1, count=1, out_base=1, out_count=1, clkdiv=13)
 
@@ -7395,7 +7395,7 @@ async def test_uart_duplex_model(dut):
         assert got == [(b, 1) for b in rx], (offset, got, rx)
         assert duplex_tx_check(levels, tx) == (DUPLEX_CPB, DUPLEX_CPB + 39), offset
     text = program_text("uart_duplex.pio")
-    for old, new in (("l1: out pins, 1 [26]", "l1: out pins, 1 [39]"), (".define LAST 29", ".define LAST 28")):
+    for old, new in (("l1: out pins, 1 [24]", "l1: out pins, 1 [37]"), (".define LAST 29", ".define LAST 28")):
         assert text.count(old) == 1, old
         bad = 0
         for offset in range(0, DUPLEX_CPB, 40):
@@ -7455,6 +7455,75 @@ async def test_uart_duplex(dut):
     await ClockCycles(dut.clk, UART_CPB)   # the sink returns in the last stop bit's middle; see all of it
     tasks[0].cancel()
     assert duplex_tx_check(levels, tx) == (DUPLEX_CPB, DUPLEX_CPB + 39)
+
+
+@cocotb.test()
+async def test_uart_duplex_margins_model(dut):
+    """R182 (F1, model): received characters 3.5 % fast and 3.5 % slow, back to back, at 26 phases against the sent bits:
+    all right, and the sent ones too; at 5 % either way some phases fail, so the sweep can fail. A stop bit of 0 is
+    reported at every phase, but the line is then still low, which starts a false character: the next real one is right
+    after an idle of one character, and lost after an idle of 2 bits. A glitch of a quarter bit gives 0xFF. A host that stops sending words holds TX at 1 (a longer stop bit) and
+    loses nothing it sent."""
+    def sweep(pct):
+        rng, bad = random.Random(182), 0
+        for offset in range(0, DUPLEX_CPB, 20):
+            rx = [rng.choice((0x00, 0xFF, 0x55, 0xAA, rng.randrange(256))) for _ in range(12)]
+            tx = [rng.randrange(256) for _ in range(6)]
+            got, levels = duplex_model(rx, tx, cpb=round(DUPLEX_CPB * (1 + pct / 100)), offset=offset)
+            duplex_tx_check(levels, tx)
+            bad += got != [(b, 1) for b in rx]
+        return bad
+    assert [sweep(p) for p in (-3.5, 3.5)] == [0, 0]
+    assert sweep(-5) and sweep(5)
+    for offset in range(0, DUPLEX_CPB, 40):
+        def receive(line):
+            eng = pa.Engine(DUPLEX_WORDS, **DUPLEX_CFG, fifo=[duplex_word([None] * 3)] * 4,
+                            pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 1)
+            eng.trace(len(line) + 12 * DUPLEX_CPB)
+            return duplex_rx(eng.rx)
+        for gap, recovers in ((10, True), (2, False)):
+            line, _ = uart_line([(0xA5, 0), (0x3C, 1)], DUPLEX_CPB, gap=gap * DUPLEX_CPB, lead=1000 + offset)
+            got = receive(line)
+            assert got[0] == (0xA5, 0) and (got[-1] == (0x3C, 1)) == recovers, (offset, gap, got)
+        assert receive([1] * (1000 + offset) + [0] * (DUPLEX_CPB // 4)) == [(0xFF, 1)], offset
+    eng = pa.Engine(DUPLEX_WORDS, **DUPLEX_CFG, fifo=duplex_words([1, 2, 3]), pins_in=lambda t: 1)
+    levels = [o >> 1 & 1 for o, _ in eng.trace(60_000)]
+    eng.fifo = duplex_words([4, 5, 6])
+    levels += [o >> 1 & 1 for o, _ in eng.trace(40_000)]
+    duplex_tx_check(levels[levels.index(1):], [1, 2, 3, 4, 5, 6])
+
+
+@cocotb.test()
+async def test_uart_duplex_rate(dut):
+    """R182 (F1, RTL): a sender 3.5 % fast and one 3.5 % slow, 8 characters back to back while the chip sends idle
+    words; and from reset with no host data (L25) TX is never driven low."""
+    data = [0x00, 0xFF, 0x55, 0xAA, 0x01, 0x80, 0xC3, 0x3C]
+    for cpb in (502, 538):
+        host = await reset(dut)
+        src = UartSource(dut.clk, in_bit(dut, "uio_in", 0), cpb)
+        await load(host, DUPLEX_WORDS, **DUPLEX_CFG)
+        await start(host)
+        for _ in range(3000):
+            await FallingEdge(dut.clk)
+            assert not (int(dut.uio_oe.value) & 2 and not int(dut.uio_out.value) & 2), "TX low before any data"
+        await host.transfer(pa.write_fifo(*[duplex_word([None] * 3)] * 4))
+
+        async def send():
+            for b in data:
+                await src.send(b)
+        task, got = cocotb.start_soon(send()), []
+        for _ in range(400):
+            st = await status(host)
+            if st & 0x20:
+                got += await read_words(host, 1)
+            elif not st & 0x01:
+                await host.transfer(pa.write_fifo(duplex_word([None] * 3)))
+            else:
+                await ClockCycles(dut.clk, 200)
+            if len(got) == len(data):
+                break
+        await task
+        assert duplex_rx(got) == [(b, 1) for b in data], (cpb, duplex_rx(got))
 
 
 # ---- R169 (B9 model 8, steps 1-2): 1-Wire with the design as the device (no RTL change) ----
