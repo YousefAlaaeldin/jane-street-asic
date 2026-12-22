@@ -32,7 +32,8 @@ clock cycles you can work out from the listing.
 Inside the engine: a 6-bit program counter, two 16-bit scratch registers X and Y, a 32-bit output shift register
 (OSR, filled from the TX FIFO by `PULL`) and a 32-bit input shift register (ISR, emptied into the RX FIFO by `PUSH`).
 Built in the IHP flow it meets 60 MHz with 3.6 ns of setup slack, in 15765 cells (23 % of the 8x4-tile core), and
-passes its gate-level test subset.
+passes its gate-level test subset. [architecture.md](architecture.md) has the block diagram, the reasons for each choice
+and what it cost.
 
 ### Pins
 

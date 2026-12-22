@@ -29,6 +29,7 @@ promoted `src/` synthesises.
 | `docs/info.md` | replaced by `explore/pio/docs/info.md` (R113 draft) without its draft note; `test_info_md_examples` checks its UART listing and frames | judged heavily; describes D0 today |
 | `docs/programming.md` | copied from `explore/pio/docs/` (R176) | how to write a program, for a reader new to the chip; `test_programming_md_examples` runs what it shows |
 | `docs/verification.md` | copied from `explore/pio/docs/` (R177) | the verification write-up the competition asks for |
+| `docs/architecture.md` | copied from `explore/pio/docs/` (R178) | the architecture page the competition asks for |
 | `README.md` | replaced by `explore/pio/docs/README.promoted.md` (R172); `tools/check_docs.py` then checks every link, the source list, the documented load frame and the test count | first thing a judge reads; the old one describes D0 and how to create the repo |
 
 Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite

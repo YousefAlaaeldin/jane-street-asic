@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R178 · 2026-12-22 21:51 · WORK · W1 step 3: the architecture page
+**Hypothesis:** If the choices are told with their measured cost and the rejected alternative beside them, the design
+reads as decided and not as copied from the PIO.
+**Did:** INBOX empty. `explore/pio/docs/architecture.md`: block diagram, what the area is made of, the comparison with D2
+under equal memories, then side-set, delay, divider, 64 words, one engine, registers against a macro, the SPI port, and
+side-set while waiting (R013's deadlock), each with its cost or its reason; what it cannot do and the cheapest limit to
+remove (R128). Linked from README and datasheet, installed by `promote.sh`.
+**Measured:** numbers read against `SCORE.csv` (R045, R046, R099) and program sizes against the assembler (9, 11, 29, 59,
+64); one claim cut to what is known: two independent timed jobs are untried, not proven impossible. `promote.sh`:
+`docs_ok=1`, GL 14/14, text and formal 5/5, D0 3/3, `promote_ok=1`. `src/` 3/3; `git diff c09d6df -- explore/pio/src`
+empty. Not run: the whole suite (documents only).
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R179, W1 step 4: a cold read of the promoted tree.
+
+---
+
 ## R177 · 2026-12-22 21:49 · WORK · W1 step 2: the verification write-up
 **Hypothesis:** If the account of the checking is written from the journal, with what each check found and what is not
 covered, a judge can weigh the results; and writing it down will show any claim that does not hold.
