@@ -8364,3 +8364,136 @@ async def test_miso_between_frames(dut):
         await FallingEdge(dut.clk)
         assert int(dut.uo_out.value) == 0
     assert await status(host) == 0x82
+
+
+# ---- R191: what a program takes from the state it starts in (C44) ----
+
+def start_dependence(words, regs):
+    """Over every path through the program's control flow (branches taken both ways): the registers (X, Y, OSR) it may
+    read before it writes them, and the pins it may drive before it gives them a value. Side-set applies in the same
+    instruction. A path the protocol never takes counts too, so an entry is a question, and an empty set is a proof."""
+    window = lambda c: [((c & 7) + i) % 8 for i in range((c >> 4) if 1 <= c >> 4 <= 8 else 8)]
+    set_w, out_w = window(regs[0]), window(regs[1])
+    side_n, side_dirs = min(regs[4] >> 4 & 3, 2), regs[4] >> 7
+    imem = list(words) + [0] * (pa.DEPTH - len(words))
+    found, seen, todo = set(), {}, [(0, frozenset())]
+    while todo:
+        pc, done = todo.pop()
+        if pc in seen:
+            if seen[pc] <= done:
+                continue
+            done &= seen[pc]        # what has been written on every way here
+        seen[pc] = done
+        w = imem[pc]
+        op, side, arg, sel = w >> 20, w >> 10 & 3, w & 0x3FF, w >> 5 & 7
+        reads, writes, drives = set(), set(), set()
+        if op == pa.OP_JMP and sel in (X_ZERO, X_DEC, Y_ZERO, Y_DEC):
+            reads.add("X" if sel in (X_ZERO, X_DEC) else "Y")
+        elif op == pa.OP_SET:
+            dest = arg >> 8
+            if dest == PINS:
+                writes.update(set_w)
+            elif dest == PINDIRS:
+                drives.update(p for i, p in enumerate(set_w) if arg >> i & 1)
+            else:
+                writes.add("X" if dest == X else "Y")
+        elif op == pa.OP_PULL:
+            writes.add("OSR")
+        elif op == pa.OP_OUT:
+            reads.add("OSR")
+            if sel == PINS:
+                writes.update(out_w)
+            elif sel == PINDIRS:
+                drives.update(out_w)
+            elif sel in (X, Y):
+                writes.add("X" if sel == X else "Y")
+        elif op == pa.OP_IN and sel in (SRC_X, SRC_Y):
+            reads.add("X" if sel == SRC_X else "Y")
+        for i in range(side_n):     # side-set wins over SET and OUT on a shared pin
+            p = ((regs[4] & 7) + i) % 8
+            if side_dirs:
+                drives.discard(p)
+                if side >> i & 1:
+                    drives.add(p)
+            else:
+                writes.add(p)
+        found |= {(r, "read") for r in reads - done} | {(p, "driven") for p in drives - done - writes}
+        after = done | writes
+        if op == pa.OP_JMP and sel < 6:
+            todo.append(((arg >> 8 & 1) << 5 | arg & 31, after))
+        if not (op == pa.OP_JMP and sel == ALWAYS_):
+            todo.append(((pc + 1) % pa.DEPTH, after))
+    return found
+
+
+# Programs that take something from the start: a pin value of 0 (run() in tools/protoemu.py restores it), and CAN's Y.
+START_DEPENDENCE = {
+    "can_rx_full.pio": {(0, "driven")}, "i2c_master.pio": {(0, "driven"), (1, "driven")}, "onewire.pio": {(0, "driven")},
+    "jtag_host.pio": {(2, "driven")}, "swd_host.pio": {(1, "driven")}, "ws2812.pio": {(0, "driven")},
+    "manchester_tx.pio": {(0, "driven")}, "manchester_tx_encoded.pio": {(0, "driven")}, "nec_tx.pio": {(0, "driven")},
+    "spi_slave_cpha0.pio": {(3, "driven")}, "spi_slave_cpha1.pio": {(3, "driven")}, "can_tx.pio": {("Y", "read")},
+}
+
+
+@cocotb.test()
+async def test_programs_start_state(dut):
+    """R191: which program files depend on what the last program left behind, over all their paths: none on X or OSR,
+    one on Y (next test), eleven on pin values. The check is seen to find each kind of dependence."""
+    for f in sorted(PROGRAM_REGISTERS):
+        text = program_text(f)
+        got = start_dependence(pa.assemble_text(text)[0], pa.config_registers(text))
+        assert got == START_DEPENDENCE.get(f, set()), (f, got)
+    regs = [0x10, 0x11, 3, 0, 0, 0, 0, 0]
+    for prog, r, want in [
+            ([out(X, 1), jmp(1)], regs, {("OSR", "read")}),
+            ([jmp(3, PIN), set_(X, 1), jmp(3), jmp(3, X_DEC), jmp(4)], regs, {("X", "read")}),      # on one way only
+            ([set_(X, 1), jmp(1, X_DEC), in_(SRC_Y, 4), jmp(3)], regs, {("Y", "read")}),
+            ([pull(), out(PINDIRS, 1), jmp(2)], regs, {(1, "driven")}),
+            ([set_(PINDIRS, 1), jmp(1)], regs[:4] + [0x10] + regs[5:], set()),                     # side-set gives the value
+            ([nop(side=1), jmp(1)], regs[:4] + [0x92] + regs[5:], {(2, "driven")})]:
+        assert start_dependence(prog, r) == want, (want, start_dependence(prog, r))
+
+
+@cocotb.test()
+async def test_can_heldout_any_start_state(dut):
+    """R191: the CAN transmitter's text reads Y before writing it on the path of a frame whose first bit is a 1. A frame
+    starts with SOF, a 0, so whatever Y the last program left makes no difference: on the RTL the bus carries the same
+    bits after programs that left Y at 0, 1 and 65535. With a first bit of 1 it does make one (reference model)."""
+    words = can_words(0x123, [0xAA, 0x00, 0xFF])
+    traces = []
+    for y in (0, 1, 0xFFFF):
+        host = await reset(dut)
+        prep = [set_(Y, y & 1)] + ([jmp(2, Y_DEC)] if y == 0xFFFF else [nop()]) + [jmp(2)]
+        if y == 0xFFFF:
+            prep[0] = set_(Y, 0)    # Y-- from 0 leaves 65535
+        await load(host, prep)
+        await start(host)
+        await ClockCycles(dut.clk, 20)
+        text = program_text("can_tx.pio")
+        await load(host, pa.assemble_text(text)[0], count=1, out_count=1, in_base=1, clkdiv=16, fifo=words)
+        tx = can_tx(dut)
+
+        async def loop_back():
+            while True:
+                await FallingEdge(dut.clk)
+                dut.uio_in.value = tx() << 1
+        fb = cocotb.start_soon(loop_back())
+        await start(host)
+        while tx():
+            await FallingEdge(dut.clk)
+        bits = []
+        for _ in range(110):
+            await ClockCycles(dut.clk, 240)
+            bits.append(tx())
+            await ClockCycles(dut.clk, 240)
+        fb.cancel()
+        traces.append(bits)
+    wire = can_wire_bits(0x123, [0xAA, 0x00, 0xFF])
+    assert traces[0] == traces[1] == traces[2] and traces[0][:len(wire)] == wire, (wire, traces)
+    ends = set()
+    for y in (0, 4):
+        eng = CanEngine(pa.assemble_text(text)[0], count=1, out_count=1, in_base=1, clkdiv=16,
+                        fifo=[25 | 0x3FFFFFF << 5 | 1 << 31])
+        eng.y = y
+        ends.add(tuple(o & 1 for o, _ in eng.trace(20 * 480)))
+    assert len(ends) == 2, "Y at the start made no difference to a frame that starts with a 1"

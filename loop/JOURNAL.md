@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R191 · 2026-12-23 01:13 · WORK · C44 tested: what the 28 programs take from the state they start in
+**Hypothesis:** More programs than the three found in R189 depend on what a reset leaves, and a check over all paths can list them.
+**Did:** INBOX empty; CI: nothing red. `start_dependence`: over every path of a program's control flow, which of X, Y and OSR it
+may read before writing, and which pins it may drive before giving them a value. Two tests; 179 in all.
+**Measured:** no program depends on X or OSR. **Eleven of 28 drive a pin counting on its value being 0**, not three; `run()` in the
+library restores that, and the datasheet now says eleven. **One reads Y first: `can_tx`**, if a frame's first bit were a 1. SOF is
+always 0, so it cannot happen: on the RTL the bus carries the same, correct frame after programs that left Y at 0, 1 and 65535,
+and on the model a frame starting with a 1 does change with Y, so the question was real. The check finds six planted cases.
+Affected tests pass; `promote.sh` (GL subset) `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not
+run: the other 177 tests (177/177 in R190, nothing they use changed).
+**Result:** worked: with `run()`, all 28 programs start the same after any other program, except CAN's harmless Y.
+**Lesson:** C44 now rests on all 28 programs (still one design).
+**Inbox:** none open.
+**Next:** R192, review (multiple of 6): close H1 and V3, judge C44 and C45.
+
+---
+
 ## R190 · 2026-12-23 01:12 · WORK · V3: a mutation sweep of the RTL
 **Hypothesis:** The general tests catch every one-token fault in D1's RTL that changes what the chip does.
 **Did:** INBOX empty; CI: nothing red. H1's list ended before the review, so this step opened V3 in DIRECTIONS. New

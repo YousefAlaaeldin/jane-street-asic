@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R190 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R191 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,16 +13,16 @@
 | CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest: 95ed3a5, R184), none red |
 
 ## Last runs
+- R191 (work): what each program takes from its start state, over all paths: 11 of 28 count on pin values of 0 (the library restores them), CAN's Y is harmless.
 - R190 (work): mutation sweep of the RTL: 326 of 361 one-token faults caught, the other 35 make no difference on the pins; two tests added for 8 gaps; no design fault found. The suite run as CI will run it: 164/164 in 58 min.
 - R189 (work): one chip switched SPI, UART, I2C, WS2812, UART after a single reset with only the library and the program files; pins must be released in between; 175/175.
 - R188 (work): register settings as a `.config` line in all 28 program files, enforced in every test that loads one; 173/173.
 - R187 (work): host library `tools/protoemu.py`, tested on the RTL; three careless hosts seen to fail.
 - R186 (review): F1 closed, H1 opened; L31, L32.
 - R185 (work): second cold read: operand encodings, host-port timing and a FIFO flush added to the datasheet; a second model fault fixed.
-- R184 (work): D2's suite repeated, 64/64; session ended.
 
 ## Next up
-1. R191: C44, what each program takes from the state it starts in.
+1. R192: review; close H1 and V3.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
