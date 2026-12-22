@@ -43,11 +43,13 @@ things: a coverage gate (programs that stall at once on PULL or WAIT pass trivia
 it misses, a look at why: a fault hidden by a guard elsewhere may still show in a timing window the random test's
 settled timing never reaches, which a clock-by-clock sweep across that window does. The same holds for a program
 path that runs once per frame (a hunt after idle): sweep its margin with the least input the standard allows, since
-generous bench defaults (two opening flags) give it a second chance and hide its error. *Evidence: R001 (CPHA), R002
+generous bench defaults (two opening flags) give it a second chance and hide its error. And a bench that runs both
+ends on one clock hides a minimum time programmed at exactly its limit: run each program once with the partner's
+clock 1 % off either way (R160: CEC's wait of exactly 5 bit periods failed at 1 % fast). *Evidence: R001 (CPHA), R002
 (stretch 6 -> 20), R005 (3 limit mutations, 3 catches), R100 (random programs: gate and 3 mutants), R101 (random
 host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep), R140-R141 (HDLC's
 re-timing delay 1 instead of 10 passed at the exact rate; the rate sweep rejected it), R142 (the hunt's delay 13
-lost frames after idle with one opening flag at 6 % slow; the bench's two flags hid it). Confidence: high.*
+lost frames after idle with one opening flag at 6 % slow; the bench's two flags hid it), R160. Confidence: high.*
 
 **L8. On a shared open-drain line, phrase every check as something visible on the wire** (pulse widths, gaps), never
 as "the master did X": a model cannot tell who is pulling. The 1-Wire "master held the line during presence" check
@@ -290,6 +292,8 @@ Confidence: medium.*
   every path, where a simulation covers only the paths it takes; it cannot cover PULL and PUSH, so measure the host
   latency those allow (3 etu, 17856 clocks). *Evidence: R145 (paper), R151-R153 (RTL, no violations). One program, so
   one case. Confidence: low.*
+- (R162: C42 (R160, a limit met exactly) merged into L7 beside R142's hidden margin: two cases of one shape. None
+  promoted. C25-C39 unchanged.)
 - (R156: C40 merged into C39: the same program and cause. C41 (R152, the host keeps the data of a repetition, the chip
   decides) moved into L22 as evidence. None promoted: model 5 is one protocol. C25-C37 unchanged.)
 - (R150: C39 (R145) written here from R145's journal and kept a candidate: paper only, one protocol. L23 gained

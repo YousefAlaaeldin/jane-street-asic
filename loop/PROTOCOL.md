@@ -68,7 +68,8 @@ own id (R006, R007, ...), its own run type, journal entry, commit and push, so e
 **WORK run**
 - Write the hypothesis first: "If I do X, I expect metric Y to change by about Z, because ...".
 - Do one focused step. Prefer the smallest change that tests the hypothesis.
-- Verify: run the relevant tests in WSL (`bash loop/test.sh <dir>`), and `bash loop/synth.sh <src> <top>` if RTL changed.
+- Verify: run the relevant tests in WSL (`bash loop/test.sh <dir>`; for a large suite `bash loop/ptest.sh <dir> 14`, the
+  same tests in parallel; the gate for `src/` stays `loop/test.sh test`), and `bash loop/synth.sh <src> <top>` if RTL changed.
 - If the step fails, that is still a result. Do not try to make it succeed at any cost: record what was learned and
   what to try next. Spend at most one more run on the same sub-problem before writing it up as "stuck" for the review.
 
@@ -125,3 +126,5 @@ Never trade a higher item for a lower one without saying so in the journal.
 - 2026-12-16 (Yousef): runs become 2-hour sessions of several steps (sections intro and 7, lock holds the start
   time). Runs R001-R005 each used only 3 to 8 minutes of their 45-minute budget. Step size and direction budgets are
   unchanged: a budget of N runs now means N steps.
+- 2026-12-22 (R162 review): `loop/ptest.sh` named for large suites: proven in R157 (130/130, planted faults reported);
+  D1's whole suite takes 9 minutes instead of 38, so a step that changes a shared harness can run all of it.

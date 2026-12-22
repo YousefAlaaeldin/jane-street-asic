@@ -1102,6 +1102,21 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   no RTL change:** the wait after another's frame 5 -> 5.33 bit periods (a clock 1 % fast started early).
 - **Progress:** model 6, step 4 (R161): `programs/cec_initiator.pio`, checked against its 43 frozen words; datasheet
   rows; full suite 138/138. Model 6's list is done.
+- **R162 review: continue; model 6 closed, model 7 written.** Model 6 (HDMI CEC initiator) passed in R159
+  (chip-handled, 43 words), margins in R160, listing in R161: 3 work steps against a budget of 4. The program changed
+  once after the pass (R160's free-time wait), with no RTL change. **Model 7: HD44780 character display on its 4-bit
+  bus, the design as the controller** (`bench/protocols/hd44780.py`). Its primitive is a parallel, two-way data bus with
+  a strobe. It is one engine's work (one strobe, no second timed job) and needs no division or XOR, so it reduces to no
+  known limit. Rejected: LIN and other auto-baud slaves (a division), quadrature and I2C target (two-line decisions,
+  C35), DHT22 and IR receivers (pulse lengths against a fixed threshold, already passed in other protocols).
+- **Model 7, what counts (L22, fixed before any count):** *chip-handled* means the chip makes every E pulse with its
+  setup and hold, splits and joins the nibbles, turns the bus round without contention, polls the busy flag itself
+  before each access, and times the power-on waits (their lengths come from the host). The host gives bytes with RS and
+  RW, and the power-on script. If the host has to poll the busy flag or time a wait, the pass is host-assisted.
+- **Steps for model 7 (budget 4 work steps):** (1) paper count (L18); (2) the program on D1, model first (L21), then RTL
+  = model: power-on, two lines of text, read back, a custom character; (3) margins: every bus time against its limit in
+  clocks, read delay 1 to 22 clocks, a slow display, a display that never gets ready, from reset (L25); (4) the
+  `.pio` listing and the datasheet. Exit as B8. R168 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

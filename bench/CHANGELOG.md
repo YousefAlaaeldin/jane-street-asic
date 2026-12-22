@@ -386,3 +386,23 @@
   card's answer; the default 16 is the old constant, so existing tests are unchanged. Reason: R153 could not measure a
   card that answers late, which a real card may do. Self-test `test_iso7816_late_card` (16 and 100 etu, measured on
   the wire); ignoring the option fails it. Review-run addition (GUARDRAILS rule 5).
+- 2026-12-22 (R162 review): the eighteenth held-out model, `hd44780.py`: a character display on its 4-bit parallel bus,
+  the design as the controller (B9's model 7). Chosen for a primitive no held-out has needed: **several data pins at
+  once, on a bus that both sides drive in turn** (every earlier protocol has one data line per direction). `Lcd` checks
+  the bus in 60 MHz clocks and keeps the memories, the address counter, the busy flag and the power-on sequence;
+  `LcdHost` is the reference controller. Source: the Hitachi HD44780U datasheet (ADE-207-272(Z), read as text from
+  https://cdn.sparkfun.com/assets/9/5/f/7/b/HD44780.pdf): bus timing for a 2.7-4.5 V supply, the slower of its two
+  tables, since the board's pins are 3.3 V (E cycle 1000 ns, E high 450, RS and RW setup 60 and hold 20, write data
+  setup 195 and hold 10, read data delay at most 360, read hold at least 5), Table 6 (execution 37 us, clear and home
+  1.52 ms, at 270 kHz; instruction codes), Figure 24 (4-bit initialising by instruction: 40 ms from 2.7 V, 4.1 ms,
+  100 us, then 0x2; BF not readable before), the 4-bit interface text (DB4-DB7, high nibble first, a status read is two
+  pulses). **Model choices, not sourced:** power-on always needs the initialisation by instruction (the internal reset
+  is assumed to have failed); after the third 0x3 the ordinary 37 us applies; before the read data is valid the bus
+  shows its complement, so an early sample fails; pulse times are rounded up to clocks; display shift, cursor and
+  fonts have no effect. Self-tests (4): `test_lcd_wire_timing` (a status read by hand), `test_lcd_session` (init, two
+  lines, read back, CGRAM, address wraps, decrement; read delay 1 and 22; a display 3 times slower),
+  `test_lcd_violations` (a controller exactly at every limit passes, one clock inside each is reported),
+  `test_lcd_power_on` (each wait cut short). Mutation checks (not committed), 9 of 9 caught: nibble order (4 tests
+  fail), BF always 0 (3), line wrap missing (1), data taken at E's rise (4), busy ignored (1), no wrong data before
+  the delay (2), address counter stuck (2), waits ignored (1), contention ignored (1). Review-run addition
+  (GUARDRAILS rule 5).

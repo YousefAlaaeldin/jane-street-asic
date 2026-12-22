@@ -160,3 +160,4 @@ R158,2026-12-22,00a3d1a,B9,explore/pio,132,132,,15,,,,,,,,"ISO reader, late card
 R159,2026-12-22,c7c5fb0,B9,explore/pio,4,4,,16,,,,,,,,"B9 model 6 passed: HDMI CEC initiator with arbitration, 43 words, chip-handled, no RTL change; RTL = model in scaled time; only the 2 CEC tests + program files + info.md run"
 R160,2026-12-22,a5f3e78,B9,explore/pio,6,6,,16,,,,,,,,"CEC margins: clock +-4 %, +-1 % for 4th-bit arbitration, host word within 0.34 ms, 16 blocks; free-time wait 5 -> 5.33 bits (fault at 1 % fast); only the 6 CEC tests run"
 R161,2026-12-22,40b47e4,B9,explore/pio,138,138,,16,,,,,,,,cec_initiator.pio listing against 43 frozen words; datasheet; full suite 539 s with ptest.sh
+R162,2026-12-22,ea91b78,B9,bench,96,96,,16,,,,,,,,"review: model 6 closed; model 7 written (HD44780 4-bit bus), 9 of 9 mutations caught; src 3/3"

@@ -28,6 +28,7 @@ from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
 from bench.protocols.cec import CecBus, CecInitiator, header as cec_header, block_bits as cec_block_bits
+from bench.protocols.hd44780 import Lcd, LcdHost, LcdWires
 from bench.protocols.iso7816 import Reader as IsoReader, SmartCard, DEFAULT_ATR as ISO_ATR, char_bits as iso_char_bits, parity as iso_parity
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
 
@@ -2844,3 +2845,128 @@ async def test_cec_violations(dut):
         await a.send(data, free_bits=free)
         await cec_done(dut, bus)
         assert len(bus.violations) == 1 and bus.violations[0].endswith(want), (want, bus.violations)
+
+
+# ---- HD44780 character display, 4-bit bus (R162) ----
+
+async def lcd_setup(dut, us=2, lcd_kw=None, **host_kw):
+    """The design's stand-in is an LcdHost on plain wires; internal times run at `us` clocks per microsecond."""
+    await start(dut)
+    w = LcdWires()
+    lcd = Lcd(dut.clk, w.get, us=us, **(lcd_kw or {}))
+    cocotb.start_soon(lcd.run())
+    return lcd, LcdHost(dut.clk, w, lcd, **host_kw), w
+
+
+async def lcd_done(dut, lcd):
+    await ClockCycles(dut.clk, 5)
+    lcd.stop()
+    await ClockCycles(dut.clk, 2)
+
+
+@cocotb.test(timeout_time=60, timeout_unit="ms")
+async def test_lcd_session(dut):
+    """Power-on, two lines of text, read back, a custom character, the address counter's wraps, a decrement; at both
+    ends of the read delay and with a display 3 times slower than nominal (the busy flag paces the controller)."""
+    for kw in ({}, {"out_delay": 1}, {"slow": 3.0}):
+        lcd, h, _ = await lcd_setup(dut, lcd_kw=kw)
+        await h.init()
+        for b in b"Hello":
+            await h.write(b, 1)
+        await h.write(0x80 | 0x40)
+        for b in b"chip":
+            await h.write(b, 1)
+        assert (lcd.text(0, 6), lcd.text(1, 5), lcd.on, lcd.two_lines) == (b"Hello ", b"chip ", True, True)
+        await h.write(0x80 | 0x01)
+        assert [await h.read() for _ in range(3)] == list(b"ell")
+        await h.write(0x40 | 0x08)                   # CGRAM, character 1
+        for b in (0x15, 0x0A, 0x1F):
+            await h.write(b, 1)
+        assert bytes(lcd.cgram[8:11]) == b"\x15\x0a\x1f"
+        await h.write(0x80 | 0x27)
+        await h.write(0x41, 1)
+        await h.write(0x42, 1)                       # 0x27 -> 0x40
+        assert (lcd.ddram[0x27], lcd.ddram[0x40]) == (0x41, 0x42)
+        await h.write(0x04)                          # decrement, from 0x41
+        await h.write(0x43, 1)
+        await h.write(0x44, 1)
+        assert (lcd.ddram[0x41], lcd.ddram[0x40], lcd.ac) == (0x43, 0x44, 0x27)
+        await lcd_done(dut, lcd)
+        assert lcd.violations == [] and lcd.polls > 50, (kw, lcd.violations, lcd.polls)
+        assert lcd.log[:8] == [("nibble", 3)] * 3 + [("nibble", 2), ("ins", 0x28), ("ins", 0x0C), ("ins", 1), ("ins", 6)]
+
+
+@cocotb.test(timeout_time=20, timeout_unit="ms")
+async def test_lcd_wire_timing(dut):
+    """By hand: after a clear, the bus of one status read. E is high 30 clocks; the display drives from the 22nd: BF 1
+    and address 0 (nibbles 0x8, 0x0), wrong data before; pulled up to 0xF once E has fallen."""
+    lcd, h, w = await lcd_setup(dut)
+    await h.init()
+    await h.write(0x01)
+    seen = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            seen.append((w.e, lcd.levels()))
+    rec = cocotb.start_soon(record())
+    await h._pulse(0, 1)
+    await h._pulse(0, 1)
+    rec.cancel()
+    runs = []
+    for x in seen:
+        if runs and runs[-1][0] == x:
+            runs[-1][1] += 1
+        else:
+            runs.append([x, 1])
+    high = [r for r in runs if r[0][0]]
+    assert [r[0][1] for r in high if r[1] > 1] == [0x7, 0x8, 0xF, 0x0], runs
+    assert all(abs(r[1] - n) <= 1 for r, n in zip([r for r in high if r[1] > 1], (22, 8, 22, 8))), runs
+    assert seen[-1] == (0, 0xF) and lcd.violations == [], (seen[-3:], lcd.violations)
+    await lcd_done(dut, lcd)
+
+
+@cocotb.test(timeout_time=30, timeout_unit="ms")
+async def test_lcd_violations(dut):
+    """Each broken controller is reported as itself; a controller just inside every limit is not."""
+    async def session(**kw):
+        lcd, h, _ = await lcd_setup(dut, lcd_kw={"initialised": True}, **kw)
+        await h.write(0x28)
+        for b in b"ab":
+            await h.write(b, 1)
+        await h.write(0x80)
+        got = await h.read()
+        await lcd_done(dut, lcd)
+        return lcd, got
+    lcd, got = await session(setup=4, high=27, low=33, hold=2, d_hold=1, d_setup=12, sample=23)
+    assert lcd.violations == [] and got == 0x61, (lcd.violations, got)
+    for kw, what in (({"setup": 3}, "RS or RW setup"), ({"high": 26}, "E high 26"), ({"low": 29}, "E cycle 59"),
+                     ({"hold": 1, "d_hold": 1}, "RS or RW hold"), ({"d_setup": 11}, "data setup"),
+                     ({"d_hold": 0}, "data hold"), ({"release": False}, "contention"),
+                     ({"poll": False}, "written while busy")):
+        lcd, _ = await session(**kw)
+        assert any(v.startswith(what) for v in lcd.violations), (kw, lcd.violations)
+    lcd, h, _ = await lcd_setup(dut, lcd_kw={"initialised": True}, sample=21)   # a status read before the data is valid: BF 1 when ready
+    await h._wait(200)
+    assert await h._pulse(0, 1) == 0xF
+    h.sample = 23
+    await h._pulse(0, 1)
+    assert await h._pulse(0, 1) == 0x0
+    await lcd_done(dut, lcd)
+
+
+@cocotb.test(timeout_time=20, timeout_unit="ms")
+async def test_lcd_power_on(dut):
+    """Each power-on wait cut short is reported as its own step, and a wrong nibble too; the datasheet's are not."""
+    for k, (us_, short) in enumerate(((40000, 39900), (4100, 4000), (100, 50), (37, 0))):
+        waits = [40000, 4100, 100, 37]
+        waits[k] = short
+        lcd, h, _ = await lcd_setup(dut)
+        await h.init(waits=waits)
+        await lcd_done(dut, lcd)
+        assert lcd.violations == [f"power-on step {k + 1} under {us_} us"], (k, lcd.violations)
+    lcd, h, _ = await lcd_setup(dut)
+    await h._wait(80_010)
+    await h._pulse(0, 0, 2)
+    await lcd_done(dut, lcd)
+    assert lcd.violations == ["power-on step 1: 0x2 instead of 0x3"], lcd.violations

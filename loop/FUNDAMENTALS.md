@@ -66,7 +66,8 @@ Consequences **[belief, from the table]**:
   benchmark checks this for every program from reset **[evidence: R055, R059]**.
 
 ## Primitives every protocol is built from [belief]
-1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A clock pin
+1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A *parallel*
+   bus (four or eight data pins, turned round for a read) is untested by any held-out: model 7 (R162). A clock pin
    must be able to move in the same instruction that shifts data without disturbing other pins: side-set
    **[evidence: R010, R011; L12]**.
 2. **Release a pin**: open-drain behaviour for I2C, 1-Wire, PS/2: drive low or let it float (use `uio_oe`). The
@@ -131,7 +132,9 @@ Consequences **[belief, from the table]**:
     **[belief]**.
 11b. **Arbitrate**: send, read back what was sent, and withdraw inside the bit when another sender wins (HDMI CEC,
     I2C multi-master, a full CAN node). The parts are proven (read back, L27; branch on a pin, item 6); the combination
-    is untested: model 6 (R156).
+    was tested by model 6 (R159-R160): an HDMI CEC initiator in 43 words, a JMP PIN after every 1 it sends. No new
+    hardware is needed; the limit is drift, since a sender that does not follow the other's edges is about 1 % of clock
+    away from trouble by the 4th address bit **[evidence: R159, R160]**.
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
     uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
     stopped costs no protocol pins.

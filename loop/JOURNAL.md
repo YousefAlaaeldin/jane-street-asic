@@ -17,6 +17,29 @@ Template:
 
 ---
 
+## R162 · 2026-12-22 20:40 · REVIEW · B9: model 6 closed, model 7 (HD44780 on a parallel bus) written
+**Hypothesis:** If the next model tests the one kind of pin use no held-out has had, a parallel data bus turned round
+for reads, its result says something about D1's OUT window, pin directions and side-set together.
+**Why a review now:** 162 is a multiple of 6.
+**Did:** INBOX empty. CI: `test` and `docs` green on every push of this session (f6437ac to ea91b78); all their gds runs
+are still in progress, none red. Read R156-R161. `bench/protocols/hd44780.py` with 4 self-tests, from the Hitachi
+datasheet itself (its text extracted from the PDF). LESSONS: candidate C42 merged into L7 beside R142's case.
+FUNDAMENTALS: 11b (arbitrate) has its measured result; item 1 names the parallel bus as untested. PROTOCOL: names
+`loop/ptest.sh` for large suites (logged there). DIRECTIONS: model 7's split, steps, budget and exit, fixed before its
+paper count.
+**Decision: continue.** Model 6 is closed as passed: 3 work steps of 4, one program fault found and fixed in margins.
+Six steps since the last review: held-out 15 -> 16, D1's suite 38 -> 9 minutes, no RTL change.
+**Time against phases:** 9 days of Explore left. Model 7 fits; the promotion rehearsal of R148 predates the CEC program
+and `ptest.sh`, so it should be repeated once before 2027-01-01.
+**Measured:** `bench/selftest` **96/96** (92 + 4; `loop/ptest.sh`, 47 s); 9 of 9 mutations of the new model caught. `src/`
+3/3; `git diff c09d6df -- explore/pio/src` empty. The held-out count stays 16.
+**Result:** done.
+**Lesson:** none new (C42 into L7).
+**Inbox:** none open.
+**Next:** R163, model 7 step 1: the paper count, and the program if the count leaves no open question.
+
+---
+
 ## R161 · 2026-12-22 20:35 · WORK · B9 model 6 (HDMI CEC initiator), step 4: the listing and the datasheet
 **Hypothesis:** If the 43 passing words are written out before the text moves to a file, the CEC tests can load the
 shipped file itself and the listing cannot drift from the program that passed (as R154).
