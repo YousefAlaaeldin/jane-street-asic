@@ -128,3 +128,5 @@ Never trade a higher item for a lower one without saying so in the journal.
   unchanged: a budget of N runs now means N steps.
 - 2026-12-22 (R162 review): `loop/ptest.sh` named for large suites: proven in R157 (130/130, planted faults reported);
   D1's whole suite takes 9 minutes instead of 38, so a step that changes a shared harness can run all of it.
+- 2026-12-22 (R180 review): documents under `explore/pio/docs/` are checked in the promoted tree by `tools/promote.sh`
+  (`tools/check_docs.py`): run it in any step that changes a document, a program or the number of tests.

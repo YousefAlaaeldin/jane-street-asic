@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R180 · 2026-12-22 22:01 · REVIEW · W1 closed; F1 (full-duplex UART on one engine) opened
+**Hypothesis:** The best use of the remaining Explore days is the limits the documents now state without evidence.
+**Why a review now:** 180 is a multiple of 6.
+**Did:** INBOX empty. Read R174-R179. LESSONS: C43 (R179) written as a candidate, one case; the others unchanged. FUNDAMENTALS
+item 11 corrected. DIRECTIONS: W1 closed, F1 written. PROTOCOL: when to run the document check (logged there).
+**Decision:** W1 is done: 5 of 5 steps. Its cold read earned its cost: a fault in the reference model that 2000 random
+programs could not reach. B9 stays paused: no new primitive to test. **Next, F1.** R178 wrote that two independent timed jobs
+are "unlikely to fit"; that was a belief in a public document.
+**Order of work, said plainly:** while R179's suite ran, F1's program was sketched and tried on the reference model, before
+this review; its split and exit rule were written knowing the result (60 words; 13 phases of 9 characters each way:
+right to +-3 %, some wrong at 4 %).
+**Time against phases:** 9 days of Explore left; F1 needs one session.
+**Measured:** no design, test or bench change. `src/` 3/3 (R179); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R181, F1 step 1.
+
+---
+
 ## R179 · 2026-12-22 22:01 · WORK · W1 step 4: a cold read of the promoted tree
 **Hypothesis:** If someone who has never seen the design tries to write a program from the documents alone, the places
 where they guess are the faults that my own checks cannot see.

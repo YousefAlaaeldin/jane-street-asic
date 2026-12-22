@@ -1,12 +1,12 @@
 # Status
 
-*Updated by run R179 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R180 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Converge 2027-01-01, deadline 2027-01-18 23:59 AoE (27 days left) |
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
-| Working on | **W1, the write-up** (from the R174 review): the documents a judge reads, drafted in `explore/pio/docs/` and installed by `tools/promote.sh`: README, datasheet, architecture, programming guide, verification. **B9** (held-out models) is paused after model 8: the primitives left are known limits of the frozen ISA |
+| Working on | **F1, full-duplex UART on one engine** (from the R180 review; 60 words on the model). W1, the write-up, is done (R175-R179): the documents a judge reads, drafted in `explore/pio/docs/` and installed by `tools/promote.sh`: README, datasheet, architecture, programming guide, verification. **B9** (held-out models) is paused after model 8: the primitives left are known limits of the frozen ISA |
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
 | Tests | `src/` (D0) 3/3; explore/pio **160/160** (R179, in the promoted tree; 331-394 s with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R146); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R179); formal: 3 property groups in the suite |
 | Programs as text | 27 `.pio` files, each checked word for word against its builder or a frozen word list |
@@ -14,6 +14,7 @@
 
 ## Last runs
 - R179 (work): cold read by a fresh reader: the reference model's pin-count codes fixed, SPI slave listings, documentation gaps closed; 160/160.
+- R180 (review): W1 closed, F1 opened.
 - R178 (work): `docs/architecture.md`: the blocks, the choices and what each cost, D1 against D2.
 - R177 (work): `docs/verification.md`; the promotion checklist's freeze check could never have come out empty: fixed.
 - R176 (work): `docs/programming.md`, a guide whose listing, frame and script are run by a test.
@@ -23,7 +24,7 @@
 - R172 (work): README for the promoted tree, `tools/check_docs.py` in the rehearsal.
 
 ## Next up
-1. R180 review: W1's outcome; full-duplex UART on one engine as the next direction.
+1. F1, step 1 (R181): full-duplex UART on the RTL; then its margins and documents. R186 review.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

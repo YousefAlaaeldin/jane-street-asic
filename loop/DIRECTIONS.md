@@ -1178,8 +1178,25 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
+## F1 full-duplex UART on the one engine
+- **Status:** active from the R180 review.
+- **Hypothesis:** one engine can send and receive UART at once, chip-handled, at 115200 baud and 60 MHz, because transmit
+  only needs a steady beat and receive only a phase: the bit loop puts out one bit per pass and exists once per quarter
+  bit of receive phase, so the program counter holds the phase, X counts transmit bits and Y receive bits.
+- **Why:** "can it send and receive at the same time?" is the first question about a one-engine chip, and the documents say
+  "unlikely". UART is a designed protocol, so this adds nothing to the held-out count; it is about the concurrency limit.
+- **What counts:** both directions at once with independent timing, received characters found and sampled on the chip,
+  a transmit bit never stretched inside a character. The host may add start and stop bits and must keep words coming (the
+  frozen ISA has no `pull` that does not wait, so an idle line is sent as 1s): that is said wherever the result is.
+- **Known before starting:** a model sketch, 60 words: 13 phases, senders to +-3 % right both ways, some wrong at 4 %.
+- **Steps (budget 3):** (1) the program and its tests on the model and the RTL, with the bench's `UartSink` and
+  `UartSource` running at once; (2) margins: rate against phase, glitch, a late host, from reset (L25); (3) the
+  listing in the datasheet, and the "one thread" limit and the architecture page corrected.
+- **Exit / park rule:** no RTL change; if the RTL run needs more than 64 words or a stretched bit, write it up as a limit.
+
 ## W1 write-up: the documents a judge reads, drafted before Converge
-- **Status:** active from the R174 review.
+- **Status:** done (R180 review): 5 of 5 steps (R175-R179); README, datasheet, architecture, programming and verification pages
+  are in the promoted tree with `docs_ok=1`, and the whole suite passes there (160/160).
 - **Hypothesis:** if the architecture, the way to write a program and the verification are each explained in a document
   whose every number, listing and link is checked by the suite or by `tools/check_docs.py`, then Converge and Freeze
   only have to update them, and the flexibility already shown becomes visible to someone who reads for ten minutes.

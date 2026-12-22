@@ -245,6 +245,11 @@ Confidence: medium.*
 
 ## Candidates (from work runs, to be judged in the next review)
 
+- **C43 (R179). An encoder that refuses unusual codes hides how the model and the RTL treat them.** D1's `setcfg` accepts counts
+  1-8, so no test, the 2000 random programs included, could show that the model took a count of 0 as no pins where the
+  RTL takes 8. Write each raw register once with every code the hardware can hold. *Evidence: R179 (one case, found by a
+  reader who used 0). Confidence: low.*
+
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
