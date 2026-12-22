@@ -176,3 +176,4 @@ R179,2026-12-22,6e90a3f,W1,explore/pio,160,160,,17,12524,2207,,,,,,"whole suite 
 R181,2026-12-22,78fb7cf,F1,explore/pio,5,5,,17,,,,,,,,"full-duplex UART on one engine, 60 words, RTL; received rate -2.5..+3.5 %; affected tests only, of 162"
 R182,2026-12-22,a40113f,F1,explore/pio,7,7,,17,,,,,,,,"full-duplex UART: received rate +-3.5 % at 26 phases (was -2.5..+3.5); affected tests only, of 164"
 R183,2026-12-22,ff37fb8,F1,explore/pio,164,164,,17,12524,2207,,,,,,"whole suite in the promoted tree, promote_ok=1, docs_ok=1; cells are the promoted src/"
+R184,2026-12-22,fd6e8af,D2,explore/pru,64,64,,,,,,,,,,parked design's suite repeated; no change

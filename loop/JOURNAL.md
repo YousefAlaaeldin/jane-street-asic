@@ -17,6 +17,21 @@ Template:
 
 ---
 
+## R184 · 2026-12-22 22:15 · WORK · spare: D2's suite, and the session's end
+**Hypothesis:** The parked design still passes, since nothing it uses has changed but the bench, which only grew.
+**Did:** INBOX empty; CI: nothing red. `loop/ptest.sh explore/pru/test 14`. STATUS. No other change.
+**Measured:** explore/pru **64/64** (wall 161 s); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked: parked and green, as Yousef asked on 2026-12-18.
+**Lesson:** none.
+**Inbox:** none open.
+**Session end (R172-R184, from 21:32):** the write-up drafted and checked in the promoted tree, full-duplex UART on the one
+engine, D1's suite 151 -> 164 tests and 534 -> about 330-400 s, no RTL change, held-out still 17. Ended before the time
+limit: the steps left are a second cold read, better done by a session that has not written the documents, and the
+R186 review. The rehearsal trees `/tmp/jsasic-full` and `/tmp/jsasic-promoted` may remain in WSL; `promote.sh` rebuilds them.
+**Next:** R185, a second cold read of the promoted tree by a fresh session; R186 review.
+
+---
+
 ## R183 · 2026-12-22 22:12 · WORK · F1 step 3: the documents say what was measured
 **Hypothesis:** The claim that two independent timed jobs are "unlikely to fit" can now be replaced by a result and its price.
 **Did:** INBOX empty; CI: `test`, `docs`, `gds` green on every finished run (newest `gds` b151e90, R164), none red.
