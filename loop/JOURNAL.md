@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R166 · 2026-12-22 21:01 · WORK · C0: the promotion rehearsal repeated with the whole suite
+**Hypothesis:** The suite grew from 124 to 143 tests and the programs folder by two files since R148; the promotion copy
+needs no change for them.
+**Did:** INBOX empty. `tools/promote.sh --full` runs the suite with `loop/ptest.sh` (R157), so a full rehearsal takes 10
+minutes instead of about 45. `loop/PROMOTION.md`: the new time, this result, the length of CI's `test` job after
+promotion, and the gate-level candidate below.
+**Measured:** in the promoted tree: D1's suite **143/143** (607 s, started while R165's suite was finishing), D0 3/3 in
+`explore/d0`, 12524 cells and 2207 flip-flops (as R110), **`promote_ok=1`**. The quick mode still works (GL subset 14/14,
+text and formal 4/4). The tree was R165's without its last datasheet sentence. `src/` 3/3; no RTL change.
+**Result:** worked: promotion stays a mechanical copy. **Gap noted:** none of the 14 gate-level tests turns a parallel bus
+round; `test_lcd_bus_times` would, but a gate-level run needs `gds_explore` and so `gh` (logged out), and an untried
+test is not put in the subset.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R167: the older transmitters with their partner's clock 1 % off (L7's new sentence, applied backwards).
+
+---
+
 ## R165 · 2026-12-22 20:56 · WORK · B9 model 7 (HD44780 controller), step 4: the listing and the datasheet
 **Hypothesis:** as R154 and R161: words frozen before the text moves, so the listing cannot drift from what passed.
 **Did:** INBOX empty; CI: `test` and `docs` green on the session's finished runs; its gds runs are still in progress,

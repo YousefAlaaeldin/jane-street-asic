@@ -164,3 +164,4 @@ R162,2026-12-22,ea91b78,B9,bench,96,96,,16,,,,,,,,"review: model 6 closed; model
 R163,2026-12-22,c5ee515,B9,explore/pio,3,3,,17,,,,,,,,"B9 model 7 passed: HD44780 4-bit bus controller, 41 words, chip-handled, no RTL change; RTL = model; only the 2 LCD tests + program files run"
 R164,2026-12-22,d7a7d69,B9,explore/pio,6,6,,17,,,,,,,,"HD44780 margins: E cycle 63 clocks (60), high 29 (27); read delay to 24; slow and dead display; from reset; LCD tests + program files run"
 R165,2026-12-22,b151e90,B9,explore/pio,143,143,,17,,,,,,,,hd44780.pio listing against 41 frozen words; datasheet; full suite 599 s with ptest.sh
+R166,2026-12-22,fb8cfc5,B9,explore/pio,143,143,,17,,,,,,,,"promotion rehearsal --full with ptest.sh: 143/143, D0 3/3, 12524 cells, promote_ok=1"

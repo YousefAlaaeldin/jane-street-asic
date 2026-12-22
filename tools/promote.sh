@@ -3,7 +3,8 @@
 # Run inside WSL from the repo root:   bash tools/promote.sh [out_dir] [--full]
 #   out_dir  default /tmp/jsasic-promoted; it is deleted and rebuilt. Never the repo itself: the real promotion
 #            (Converge, 2027-01-01) is a commit made from Windows, copying what this script shows.
-#   --full   run D1's whole suite in the promoted test/ (about 17 minutes); default: the GL subset (seconds).
+#   --full   run D1's whole suite in the promoted test/ (R166: with loop/ptest.sh, about 9 minutes); default: the GL
+#            subset (seconds).
 # What promotion changes (loop/PROMOTION.md lists the same, with the reasons):
 #   src/       D1's RTL (explore/pio/src/*.v) replaces D0's project.v and uart_tx.v; config.json stays.
 #   test/      D1's test.py, pioasm.py and Makefile (PROJECT_SOURCES and PYTHONPATH for depth 1); tb.v is the same.
@@ -77,7 +78,7 @@ grep -q 'module tt_um_yousefalaaeldin_protoemu' src/project.v || { echo "top mod
 echo "4. tests"
 ok=1
 if [ "$full" = "--full" ]; then
-  bash loop/test.sh test || ok=0
+  bash loop/ptest.sh test 14 || ok=0
 else
   source ~/.venvs/tt/bin/activate
   (cd test && make clean >/dev/null 2>&1; make GL_SUBSET=yes > .last_run.log 2>&1) || true

@@ -8,7 +8,7 @@ D1's RTL: held-out credit needs `explore/pio/src` (and, after promotion, `src/`)
 
 ```
 wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh'          # GL subset, ~15 s
-wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh /tmp/jsasic-full --full'   # whole suite, ~17 min
+wsl.exe -d Ubuntu -- bash -lc 'cd ~/jsasic && bash tools/promote.sh /tmp/jsasic-full --full'   # whole suite, ~9 min (R166: ptest.sh)
 ```
 
 It ends with `promote_ok=1` when D1's tests pass in the promoted `test/`, D0's 3 pass in `explore/d0/test`, and the
@@ -30,7 +30,7 @@ promoted `src/` synthesises.
 | `README.md` | the top paragraph names D1 | first thing a judge reads |
 
 Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite
-(about 17 minutes against D0's seconds). The GL job in `gds.yaml` runs `test/` with `GATES=yes`, and D1's Makefile
+(about 45 minutes at local speed, R166, against D0's seconds). The GL job in `gds.yaml` runs `test/` with `GATES=yes`, and D1's Makefile
 then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
 
 ## On the day (Git Bash, from the repo root)
@@ -52,9 +52,15 @@ then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
   replace it with a pointer; its tests run only locally, so CI time is not affected either way.
 - GUARDRAILS rule 6 names `<rtl dir>`; after promotion that is `src/`. Worth a line in STATUS for Yousef.
 
+- The gate-level subset has no program with a two-way parallel bus. `test_lcd_bus_times` (1.4 s at RTL) is a candidate for
+  `GL_TESTS`; try it in a `gds_explore` GL run first (needs `gh`), so promotion day brings no surprise.
+- CI's `test` job runs the suite one test after another: about 45 minutes at local speed, where R110 counted 17.
+
 ## Measured in the rehearsal (R110)
 
 - GL subset in the promoted `test/`: 14/14; full suite 102/102 (1057 s); `explore/d0/test`: 3/3.
+- R166 (2026-12-22, with the CEC and display programs): full suite 143/143 (607 s in parallel), D0 3/3, 12524 cells,
+  `promote_ok=1`.
 - Local area of the promoted `src/`: 12524 cells, 2207 flip-flops, against 12553 for the same files in
   `explore/pio/src`: generic-gate synthesis moves by about 0.2 % with the source path alone, so compare local counts
   only from the same folder (L3, L11).
