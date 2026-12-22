@@ -7091,3 +7091,91 @@ async def test_lcd_heldout(dut):
     i, j = (next(k for k, t in enumerate(tr) if t[1]) for tr in (a, b))
     n = min(len(a) - i, len(b) - j)
     assert n > 1500 and a[i:i + n] == b[j:j + n], (n, next(k for k in range(n) if a[i + k] != b[j + k]))
+
+
+# ---- R164 (B9 model 7, step 3): HD44780 controller margins (no RTL change, no bench change) ----
+
+LCD_TIMES = dict(high=29, low=33, cycle=63, setup=6, hold=33, d_setup=42, d_hold=21)     # clocks, R164
+LCD_QUICK = [lcd_word(0x28), lcd_word(0x41, 1), lcd_word(0x5A, 1), lcd_word(0x80), lcd_word(0, 1, 1), lcd_word(0, 1, 1)]
+
+
+@cocotb.test()
+async def test_lcd_bus_times(dut):
+    """R164 (RTL): the bus times the program makes, measured on the pins in 60 MHz clocks over writes, status polls and
+    reads, against the datasheet's limits (2.7-4.5 V): E high, E low, E cycle, RS and RW before and after E, write data
+    before E falls and after it. The smallest of each is asserted, so a later edit cannot eat a margin unseen."""
+    tr = []
+    rx, lcd = await lcd_run(dut, LCD_QUICK, 2, True, trace=tr, initialised=True)
+    assert rx == [0x41, 0x5A] and lcd.violations == [], (rx, lcd.violations)
+    tr = tr[next(k for k, t in enumerate(tr) if t[1]):]
+    e = [v >> 6 & 1 for v, _ in tr]
+    ctl = [v >> 4 & 3 for v, _ in tr]
+    data = [(v & o & 15, o & 15) for v, o in tr]
+    rises = [k for k in range(1, len(e)) if e[k] and not e[k - 1]]
+    falls = [k for k in range(1, len(e)) if e[k - 1] and not e[k]]
+    assert len(rises) == len(falls) > 30
+
+    def before(sig, k):                       # clocks the signal has kept its value before clock k
+        n = 0
+        while k - n - 1 >= 0 and sig[k - n - 1] == sig[k - 1]:
+            n += 1
+        return n
+
+    def after(sig, k):                        # clocks from k on for which it still has the value of clock k - 1
+        n = 0
+        while k + n < len(sig) and sig[k + n] == sig[k - 1]:
+            n += 1
+        return n
+    writes = [k for k in falls if data[k - 1][1] == 15]
+    got = dict(high=min(f - r for r, f in zip(rises, falls)), low=min(r - f for r, f in zip(rises[1:], falls)),
+               cycle=min(b - a for a, b in zip(rises, rises[1:])), setup=min(before(ctl, k) for k in rises),
+               hold=min(after(ctl, k) for k in falls), d_setup=min(before(data, k) for k in writes),
+               d_hold=min(after(data, k) for k in writes))
+    for name, limit in (("high", 27), ("cycle", 60), ("setup", 4), ("hold", 2), ("d_setup", 12), ("d_hold", 1)):
+        assert got[name] >= limit, (name, got)
+    assert got == LCD_TIMES, got
+
+
+@cocotb.test()
+async def test_lcd_margins_model(dut):
+    """R164 (model): read data 1 to 24 clocks after E rises is read right (the datasheet's maximum is 22; the program
+    samples the pins 26 clocks after), 30 is not. A display 3 times slower than nominal: the session is unchanged,
+    the program only polls longer. One that never gets ready: after the polls the host allowed, one 0xFFFF per access
+    and nothing is written; the next access after it recovers works."""
+    for delay, clean in ((1, True), (24, True), (30, False)):
+        try:
+            rx, lcd = await lcd_run(dut, LCD_QUICK, 2, False, initialised=True, out_delay=delay, max_clocks=60_000)
+            ok = rx == [0x41, 0x5A] and lcd.violations == []
+        except AssertionError:
+            ok = False
+        assert ok == clean, (delay, clean)
+    rx, lcd = await lcd_run(dut, LCD_SESSION[4:], 4, False, initialised=True, slow=3.0)
+    slow_polls = lcd.polls
+    assert lcd_session_errors(rx, lcd) == [], lcd_session_errors(rx, lcd)
+    rx, lcd = await lcd_run(dut, LCD_SESSION[4:], 4, False, initialised=True)
+    assert slow_polls > 1.5 * lcd.polls, (slow_polls, lcd.polls)
+    # clear with a display 20 times slower: busy for 182400 clocks; 100 polls take 12600
+    words = [lcd_word(0x28), lcd_word(0x01), lcd_word(0x41, 1, tries=100), lcd_word(0x42, 1, tries=100),
+             lcd_word(0x43, 1), lcd_word(0x80), lcd_word(0, 1, 1)]
+    rx, lcd = await lcd_run(dut, words, 3, False, initialised=True, slow=20.0)
+    assert rx == [LCD_BUSY, LCD_BUSY, 0x43] and lcd.violations == [], ([hex(w) for w in rx], lcd.violations)
+    assert [x for x in lcd.log if x[0] == "data"] == [("data", 0x43)], lcd.log
+
+
+@cocotb.test()
+async def test_lcd_from_reset(dut):
+    """R164 (RTL): from reset with no host data (L25): E stays low on every clock, RS and RW are driven low and
+    D4-D7 are never driven."""
+    host = await reset(dut)
+    await load(host, pa.assemble_text(LCD_TEXT)[0], **LCD_CFG)
+    seen = set()
+
+    async def watch():
+        while True:
+            await FallingEdge(dut.clk)
+            seen.add((int(dut.uio_out.value) & int(dut.uio_oe.value), int(dut.uio_oe.value)))
+    w = cocotb.start_soon(watch())
+    await start(host)
+    await ClockCycles(dut.clk, 20_000)
+    w.cancel()
+    assert seen == {(0, 0), (0, 0x70)}, seen

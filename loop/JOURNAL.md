@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R164 · 2026-12-22 20:45 · WORK · B9 model 7 (HD44780 controller), step 3: margins
+**Hypothesis:** If every bus time is a delay, the pins show the numbers written in the program, each clear of its
+limit, and a slow or dead display only changes how often the program polls.
+**Did:** INBOX empty. Three tests in `explore/pio/test/test.py`: `test_lcd_bus_times` (RTL), `test_lcd_margins_model`,
+`test_lcd_from_reset` (RTL). No program change after R163's commit, no bench change, no RTL change.
+**Measured:** on the pins, the smallest of each over writes, polls and reads, in 60 MHz clocks (limit): E high 29 (27), E
+cycle 63 (60), RS and RW setup 6 (4) and hold 33 (2), write data setup 42 (12) and hold 21 (1). So the tightest are the
+cycle, 5 %, and E high, 7 %; the test asserts all seven numbers exactly. Read data delay 1 and 24 clocks: read right
+(the datasheet's maximum is 22); 30: wrong, as it should be. A display 3 times slower: same session, more than 1.5
+times the polls. A display busy for 182400 clocks with 100 polls allowed: two accesses answer 0xFFFF and write nothing,
+the third, allowed more polls, works. From reset with no host data: E, RS and RW driven low, D4-D7 never driven, over
+20000 clocks. All 5 LCD tests and `test_program_files` pass (6/6); `src/` 3/3; `git diff c09d6df -- explore/pio/src`
+empty. Not run: the rest of D1's suite (R165 runs it).
+**Result:** worked. The first try's zero margin on the E cycle was fixed before R163's commit.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R165, step 4: the listing `programs/hd44780.pio` against frozen words, the datasheet rows, the full suite.
+
+---
+
 ## R163 · 2026-12-22 20:44 · WORK · B9 model 7 (HD44780 on a 4-bit bus), steps 1 and 2: paper count and the program: passed
 **Hypothesis:** If the four data pins are the OUT window, RW and E are the two side-set pins and RS is a SET pin, every
 bus phase is one instruction with a delay, and a controller that polls the busy flag itself fits in about 42 words.

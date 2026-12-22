@@ -162,3 +162,4 @@ R160,2026-12-22,a5f3e78,B9,explore/pio,6,6,,16,,,,,,,,"CEC margins: clock +-4 %,
 R161,2026-12-22,40b47e4,B9,explore/pio,138,138,,16,,,,,,,,cec_initiator.pio listing against 43 frozen words; datasheet; full suite 539 s with ptest.sh
 R162,2026-12-22,ea91b78,B9,bench,96,96,,16,,,,,,,,"review: model 6 closed; model 7 written (HD44780 4-bit bus), 9 of 9 mutations caught; src 3/3"
 R163,2026-12-22,c5ee515,B9,explore/pio,3,3,,17,,,,,,,,"B9 model 7 passed: HD44780 4-bit bus controller, 41 words, chip-handled, no RTL change; RTL = model; only the 2 LCD tests + program files run"
+R164,2026-12-22,d7a7d69,B9,explore/pio,6,6,,17,,,,,,,,"HD44780 margins: E cycle 63 clocks (60), high 29 (27); read delay to 24; slow and dead display; from reset; LCD tests + program files run"
