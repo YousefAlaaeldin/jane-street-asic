@@ -1140,6 +1140,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   program on D1, model first (L21), then RTL = model: read ROM, write and read the scratchpad, a reset in the middle of
   a read; (3) margins: the FAST and SLOW masters, clock 1 % off (L7), a late host, from reset (L25); (4) the `.pio`
   listing and the datasheet. Exit as B8. R174 review.
+- **Progress:** model 8, steps 1-2 (R169): **passed**, chip-handled, 24 words (paper: about 25): one loop for both
+  directions, reset by a timeout on the low, the next byte fetched inside the last slot. Held-out D1 17 -> 18 (17
+  chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

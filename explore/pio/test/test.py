@@ -30,6 +30,7 @@ from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as 
 from bench.protocols.sent import SentSensor, crc4 as sent_crc4, SYNC_TICKS as SENT_SYNC
 from bench.protocols.iso7816 import SmartCard, DEFAULT_ATR as ISO_ATR, parity as iso_parity, ETU as ISO_ETU
 from bench.protocols.cec import CecBus, CecInitiator, BROADCAST as CEC_BROADCAST
+from bench.protocols.onewire_host import OneWireHost, NOMINAL as OWH_NOMINAL, FAST as OWH_FAST, SLOW as OWH_SLOW
 from bench.protocols.hd44780 import Lcd
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
@@ -7205,3 +7206,205 @@ async def test_mdio_period_margin(dut):
         w.cancel()
         assert words == [0, 0x01E1], (h, [hex(x) for x in words])
         assert min(b - a for a, b in zip(rises, rises[1:])) == 2 * h, h
+
+
+# ---- R169 (B9 model 8, steps 1-2): 1-Wire with the design as the device (no RTL change) ----
+
+OWD_TEXT = """
+; 1-Wire device (held-out protocol, R169). One tick = 0.25 us (CLKDIV 15 at 60 MHz).
+; Pin 0: the line, open drain (value 0, direction switched). OUT shifts right, IN shifts right, JMP pin 0.
+; One loop serves both directions: each slot sends one bit and samples the line, and receiving is sending 1s.
+; Host: one word up front (0), then exactly one word for every RX word. A word is the next byte inverted, LSB first
+; (0 = send nothing: receive).
+; RX words: a byte is [31:24], pushed 30 us into its last slot, so the host has until the next slot to answer;
+; 0x0000FFFF = the master sent a reset (presence is answered by the program).
+        set pins, 0
+        set pindirs, 0
+byte:   pull                    ; the first byte after the start or a reset
+        set y, 7
+bit:    wait 0 pin 0            ; the master opens a slot
+        out pindirs, 1 [119]    ; a 0 is pulled at once
+        in pins, 1              ; 30 us: the master's bit
+        set pindirs, 0
+        jmp !y, last
+rise:   set x, 255
+low:    jmp pin, high           ; until the line is high, 128 us at most
+        jmp x--, low
+        in x, 32                ; longer: a reset, at any moment
+        push
+        wait 1 pin 0 [119]      ; 30 us after the line rose:
+        set pindirs, 1 [255]    ; presence, 120 us
+        nop [223]
+        set pindirs, 0
+        jmp byte                ; a byte fetched in a last slot is dropped here: the reset has its own answer
+last:   push                    ; the next byte is fetched inside the last slot, so that the path from this slot's
+        pull                    ; end to the next slot is the same 3 ticks as inside a byte (1 us at the fastest)
+        set y, 8
+        jmp rise
+high:   jmp y--, bit            ; always taken
+"""
+OWD_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=True, in_base=0, in_right=True, jmp_pin=0)
+OWD_RESET = 0xFFFF
+OWD_ROM = make_rom(0x28, 0x0000_00AB_CDEF)
+
+
+class OwdHost:
+    """The host's side of the thermometer: one TX word for every RX word. Skip, Read and Match ROM, Read Scratchpad
+    (8 bytes and their CRC) and Write Scratchpad (TH, TL, configuration)."""
+
+    def __init__(self, temp=0x0191):
+        self.scratch = [temp & 0xFF, temp >> 8, 0x4B, 0x46, 0x7F, 0xFF, 0x0C, 0x10]
+        self.log, self.gen = [], None
+
+    def _device(self):
+        cmd = yield None                          # yields a byte to send or None to receive; gets the byte received
+        self.log.append(cmd)
+        if cmd == 0x33:
+            for b in OWD_ROM:
+                yield b
+        elif cmd == 0x55:
+            for b in OWD_ROM:
+                if (yield None) != b:
+                    return
+        elif cmd != 0xCC:
+            return
+        cmd = yield None
+        self.log.append(cmd)
+        if cmd == 0xBE:
+            for b in self.scratch + [crc8(self.scratch)]:
+                yield b
+        elif cmd == 0x4E:
+            for k in (2, 3, 4):
+                self.scratch[k] = yield None
+
+    def answer(self, w):
+        try:
+            if w == OWD_RESET:
+                self.log.append("reset")
+                self.gen = self._device()
+                b = next(self.gen)
+            else:
+                assert w & 0xFFFFFF == 0, hex(w)
+                b = self.gen.send(w >> 24) if self.gen else None
+        except StopIteration:
+            self.gen = b = None                   # not addressed or done: listen until the next reset
+        return 0 if b is None else ~b & 0xFF
+
+
+async def owd_run(dut, session, rtl, us=16, timing=OWH_NOMINAL, prog=None, late=0, scale=1.0, oe_log=None, div=None):
+    """Runs `session(master)` against the program on the RTL (host over SPI) or the reference engine (`late` clocks from
+    an RX word to its answer). `us` clocks per microsecond, a tick is a quarter of one; `scale`: the master's
+    microsecond against the design's. Returns (the session's result, the master, the host)."""
+    prog, sh, ck, eng, hist = prog or pa.assemble_text(OWD_TEXT)[0], OwdHost(), None, None, []
+    div = div or us // 4
+    if rtl:
+        host = await reset(dut)
+        val, oe = out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0)
+    else:
+        ck = cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
+        eng = pa.Engine(prog, pins_in=lambda t: hist[t - 2] if t >= 2 else 1, clkdiv=div, fifo=[0], **OWD_CFG)
+        val, oe = (lambda: eng.pins_out & 1), (lambda: eng.pins_oe & 1)
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(val, oe)], observers=[in_bit(dut, "uio_in", 0)] if rtl else [])
+    lt = cocotb.start_soon(line.run()) if rtl else None
+    master = OneWireHost(dut.clk, line, lambda: oe() and not val(), us * scale, timing)
+    stop = [False]
+    if rtl:
+        await load(host, prog, clkdiv=div, fifo=[0], **OWD_CFG)
+        await start(host)
+
+        async def serve():
+            while not stop[0]:
+                if (await status(host)) & 0x20:
+                    for w in await read_words(host, 1):
+                        await host.transfer(pa.write_fifo(sh.answer(w)))
+    else:
+        async def serve():
+            due = []
+            while not stop[0]:
+                await FallingEdge(dut.clk)
+                hist.append(line.level())
+                due = [[n - 1, w] for n, w in due] + [[late, sh.answer(w)] for w in eng.rx]
+                eng.rx = []
+                while due and due[0][0] <= 0:
+                    eng.fifo.append(due.pop(0)[1])
+                eng.step()
+    st = cocotb.start_soon(serve())
+    await ClockCycles(dut.clk, 100)
+    result = await session(master)
+    await master.idle(100)
+    stop[0] = True
+    await st
+    if lt:
+        line.stop()
+    await ClockCycles(dut.clk, 3)
+    if ck:
+        ck.cancel()
+    return result, master, sh
+
+
+async def owd_session(m):
+    """ROM read; TH, TL and configuration written; Match ROM and the scratchpad read back; a wrong ROM not answered; a
+    reset in the middle of a sent byte and one in place of a byte's last slot; then the scratchpad once more."""
+    out = [await m.reset()]
+    await m.write(0x33)
+    out.append(await m.read(8))
+    out.append(await m.reset())
+    await m.write(0xCC, 0x4E, 0x12, 0xF0, 0x1F)
+    out.append(await m.reset())
+    await m.write(0x55, *OWD_ROM)
+    await m.write(0xBE)
+    out.append(await m.read(9))
+    out.append(await m.reset())
+    await m.write(0x55, *make_rom(0x28, 0x999))
+    await m.write(0xBE)
+    out.append(await m.read(2))
+    out.append(await m.reset())
+    await m.write(0xCC, 0xBE)
+    await m.read(1)
+    for bits in (3, 7):
+        for _ in range(bits):
+            await m._slot(m.t.read, m.t.sample)
+        out.append(await m.reset())
+        await m.write(0xCC, 0xBE)
+        if bits == 3:
+            await m.read(1)
+    out.append(await m.read(9))
+    return out
+
+
+OWD_SCRATCH = [0x91, 0x01, 0x12, 0xF0, 0x1F, 0xFF, 0x0C, 0x10]
+OWD_WANT = [True, bytes(OWD_ROM), True, True, bytes(OWD_SCRATCH + [crc8(OWD_SCRATCH)]), True, b"\xff\xff", True, True,
+            True, bytes(OWD_SCRATCH + [crc8(OWD_SCRATCH)])]
+
+
+@cocotb.test()
+async def test_owd_heldout_model(dut):
+    """R169 (model): the 1-Wire device from a program alone, against the nominal, the fastest and the slowest master the
+    standard allows: `owd_session` gives the right bytes and no violation. Planted faults, each caught: a 0 held 10
+    us, no presence, a reset taken after 50 us of low (a written 0 passes for one)."""
+    for timing in (OWH_NOMINAL, OWH_FAST, OWH_SLOW):
+        got, m, _ = await owd_run(dut, owd_session, False, timing=timing)
+        assert got == OWD_WANT and m.violations == [], (timing, got, m.violations)
+    for old, new in (("out pindirs, 1 [119]", "out pindirs, 1 [39]"), ("set pindirs, 1 [255]", "nop [255]"),
+                     ("set x, 255", "set x, 40")):
+        assert OWD_TEXT.count(old) == 1, old
+        got, m, _ = await owd_run(dut, owd_session, False, prog=pa.assemble_text(OWD_TEXT.replace(old, new))[0])
+        assert got != OWD_WANT or m.violations, old
+
+
+@cocotb.test()
+async def test_owd_heldout(dut):
+    """Held-out protocol 1-Wire with the design as the device (R169), on the RTL at the real rate (60 clocks per us,
+    CLKDIV 15) with the host answering over SPI: the ROM read, then the scratchpad read, at the fastest master."""
+    async def session(m):
+        out = [await m.reset()]
+        await m.write(0x33)
+        out.append(await m.read(8))
+        out.append(await m.reset())
+        await m.write(0xCC, 0xBE)
+        out.append(await m.read(9))
+        return out
+    got, m, sh = await owd_run(dut, session, True, us=60, timing=OWH_FAST)
+    want = [True, bytes(OWD_ROM), True, bytes(sh.scratch + [crc8(sh.scratch)])]
+    assert got == want and m.violations == [], (got, m.violations)
+    assert sh.log == ["reset", 0x33, "reset", 0xCC, 0xBE], sh.log

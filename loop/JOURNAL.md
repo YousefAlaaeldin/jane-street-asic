@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R169 · 2026-12-22 21:20 · WORK · B9 model 8 (1-Wire device), steps 1 and 2: paper count and the program: passed
+**Hypothesis:** If receiving is treated as sending 1s (as the 1-Wire master program does from the other side), one
+slot loop serves both directions, and a reset is only a low that outlasts the loop's timeout; so the device fits in
+about 25 words.
+**Paper count (L18):** about 25 words. The reset-at-any-moment question: a reset opens like any slot, so WAIT may be
+used for the edge, and after the sample at 30 us a JMP PIN poll with X as timeout tells a 0 (up to 120 us) from a
+reset (480 us or more). The host answers every RX word with exactly one word, so nothing is ever left in the FIFO.
+**Did:** INBOX empty; CI: `test`, `docs` green on finished runs. In `explore/pio/test/test.py` only: `OWD_TEXT`, `OwdHost`
+(ROM and scratchpad commands), `owd_run` (engine or RTL), `test_owd_heldout_model`, `test_owd_heldout`. README row.
+**Measured:** **24 words.** Model, against the nominal, the fastest (1 us of recovery) and the slowest master: ROM read,
+scratchpad written and read back, Match ROM right and wrong, a reset in the middle of a sent byte and one in place of
+its last slot: every byte right, no violation. RTL at the real rate (CLKDIV 15) with the fastest master and the host
+answering over SPI: ROM and scratchpad right, no violation. Planted faults caught, 3 of 3: a 0 held 10 us, no presence,
+a reset taken after 50 us of low. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the rest of D1's
+suite (no shared code changed).
+**A fault found before this commit:** the first draft fetched the next byte after the last slot had ended. After a byte
+whose last bit is 0 that path took 6 ticks (1.5 us) and the fastest master opens the next slot after 1 us, so a sent 0
+could start late. It passed the three-master session and failed R170's draft sweep of resets. Fetching inside the last
+slot made the path 3 ticks, and removed a special case for resets (25 -> 24 words).
+**Result:** worked. By R168's split it is **chip-handled: held-out D1 17 -> 18 (17 chip-handled + 1 host-assisted)**: the
+host never acts on a bit, but it must answer a byte before the next slot opens, about 30 us with the fastest master.
+**Lesson:** none new (L7: sweep the path that runs once per byte).
+**Inbox:** none open.
+**Next:** R170, step 3: margins.
+
+---
+
 ## R168 · 2026-12-22 21:14 · REVIEW · B9: model 7 closed, model 8 (the design as a 1-Wire device) written
 **Hypothesis:** Nearly every held-out so far puts the design in charge of the bus or lets it only listen. If it can be
 the *addressed device* of a bus with commands, "protocol emulator" covers emulating a chip and not only talking to one.
