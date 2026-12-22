@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R157 · 2026-12-22 20:01 · WORK · B9: the parallel suite runner proven on D1
+**Hypothesis:** If every test runs in its own simulation, 14 at a time, D1's suite gives the same result as
+`loop/test.sh` in about the time of its slowest test (R155's hypothesis, which had no result).
+**Did:** INBOX empty; CI green on e79ed2d. Ran `loop/ptest.sh explore/pio/test 14` on the committed e79ed2d tree
+(started before the R156 edits; the runner copies the tree). Then, in a throwaway copy, two planted faults: a wrong
+operand in `iso7816_reader.pio` and a test that kills the simulator without writing a result. No file of the project
+changed in this step except the loop's notes.
+**Measured:** **130/130**, `tests_total` equal to the 130 decorated tests in the file; wall 609 s against R153's 2297 s
+for the same tests in one simulation (3.8 times faster), while the bench self-tests ran beside it for 3 minutes. Slowest:
+`test_iso7816_reader_commands` 508 s, which bounds the wall time. Planted faults: both reported as FAIL, the untouched
+third test passed (1/3).
+**Result:** worked. The full D1 suite now fits beside another step. `loop/test.sh` stays the gate for `src/`.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R158 the ISO reader with a card that answers late.
+
+---
+
 ## R156 · 2026-12-22 19:56 · REVIEW · B9: model 5 closed, model 6 (HDMI CEC arbitration) written
 **Hypothesis:** If the next model is chosen by an untested primitive (a sender that checks its own output and withdraws
 inside the bit), the coming work steps can add information and not only another row.

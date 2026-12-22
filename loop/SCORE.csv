@@ -155,3 +155,4 @@ R153,2026-12-21,32ba2e5,B9,explore/pio,130,130,,15,,,,,,,,"B9 model 5 margins: A
 R154,2026-12-22,5c205c7,B9,explore/pio,6,6,,15,,,,,,,,"iso7816_reader.pio listing, checked against 59 frozen words; asm text, program files, info.md and 3 ISO model tests run; words identical to R153's 130/130"
 R155,2026-12-22,84394c3,B9,explore/pio,2,2,,15,,,,,,,,"datasheet: smart card reader, One thread limit; ptest.sh parallel runner: bench selftest 91/91 in 63 s (87 + 4 draft), no result on explore/pio (PC slept)"
 R156,2026-12-22,e79ed2d,B9,bench,92,92,,15,,,,,,,,"review: model 5 closed; model 6 written (HDMI CEC, arbitration), SmartCard answer_etu; self-tests 92/92; src 3/3"
+R157,2026-12-22,e79ed2d,B9,explore/pio,130,130,,15,,,,,,,,"full suite with ptest.sh, 14 workers, 609 s (test.sh: 2297 s); planted failing and crashing tests both reported"
