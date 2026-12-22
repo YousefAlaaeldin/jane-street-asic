@@ -123,7 +123,7 @@ bit:
 ```
 
 [programming.md](programming.md) shows how to write one for a new protocol, from its timing table to a run on the
-reference model. More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
+reference model. More examples (UART receiver, UART in both directions at once, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
 receiver with destuffing, resynchronisation and ACK in 64 instructions, and protocols written only after the
 instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
@@ -144,6 +144,7 @@ character display, a 1-Wire bus master, and others).
 | Protocol | Instructions |
 |---|---|
 | UART TX / RX, 8N1 at 115200 | 13 / 10 |
+| UART, both directions at once, 115200; senders 3.5 % fast to 3.5 % slow | 60 |
 | SPI master, modes 0-3 | 11 |
 | SPI slave, modes 0-3 | 14 (CPHA 0), 11 (CPHA 1) |
 | I2C master (START, repeated START, STOP, ACK, clock stretching) | 23 |
@@ -177,7 +178,7 @@ Measured, not guessed: each limit below was met by a real protocol and is record
 | **No division.** The engine counts, but cannot divide one length by another | lengths measured in a unit the sender sets (SENT: the tick comes from each sync pulse) | the chip timestamps every falling edge (12 words) and the host divides: SENT passes host-assisted. Lengths with fixed thresholds stay on the chip (Manchester receive, Modbus RTU's 1.5- and 3.5-character silences) |
 | **No XOR.** No exclusive-or, so no CRC on the chip | checking a CRC before acting on a frame | the host checks Modbus's CRC-16, HDLC's FCS-16 and SENT's CRC-4; the 64-word CAN receiver ACKs a frame before anyone has checked its CRC. NRZI, which is an XOR of two samples, is decoded by the program counter instead: one copy of the bit code per line level |
 | **Two counters, 64 words.** X and Y are the only counters | protocols that need a third counter at once | a counter can be traded for words: the full CAN receiver unrolls its edge search and uses 64 of 64 words; the HDLC receiver pushes the run length it already counts instead of packing octets (39 words) |
-| **One thread.** One program, so two jobs that run at once must share its instructions | a clock that must never pause while something else waits | the smart card reader makes the card's clock with a side-set pin that every instruction flips, so it uses no delays and no `WAIT`, and takes 59 words. Its clock stops only if `PULL` finds no word or `PUSH` finds no room, so the host must answer a sent character within 3 bit times (17856 clocks, 0.30 ms at 60 MHz): serving the FIFOs every 17000 clocks ran clean, every 24000 stopped the clock |
+| **One thread.** One program, so two jobs that run at once must share its instructions | a clock that must never pause while something else waits | the smart card reader makes the card's clock with a side-set pin that every instruction flips, so it uses no delays and no `WAIT`, and takes 59 words. Its clock stops only if `PULL` finds no word or `PUSH` finds no room, so the host must answer a sent character within 3 bit times (17856 clocks, 0.30 ms at 60 MHz): serving the FIFOs every 17000 clocks ran clean, every 24000 stopped the clock. Two independent jobs cost copies of the code: UART in both directions takes 60 words, one bit loop per quarter bit of receive phase; it has no glitch check, needs one idle character after a bad stop bit, and stops receiving if the host stops sending words |
 | **Host port.** One 32-bit word per 256 clocks at best (32 bits at clk/8); the test bench's host, which polls the status byte before each word, takes about 408 | receive streams that make one word per bit at under about 408 clocks per bit | the HDLC receiver makes one word per 0 bit: a 256-octet frame ending in 56 zero octets arrives whole at 640 clocks per bit. A program that packs 32 bits per word is bounded by the port below 8 clocks per bit (256 / 32); the I2S controller measured 10 with the bench host |
 
 ### How it is verified

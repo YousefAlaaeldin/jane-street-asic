@@ -1194,6 +1194,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   listing in the datasheet, and the "one thread" limit and the architecture page corrected.
 - **Progress:** step 1 (R181): passes on the RTL, 60 words, both ways at once, sent bits exactly 520 clocks. A denser sweep
   (26 phases) puts the received rate at +-2.5 %: a sender 3 % fast fails at 2 phases, so R180's +-3 % was too coarse.
+- **Progress:** step 2 (R182): samples 2 ticks earlier: +-3.5 % at 26 phases. Limits: no glitch check; after a bad stop bit it
+  needs one idle character; the host must keep words coming.
+- **Progress:** step 3 (R183): architecture, datasheet, guide, README and FUNDAMENTALS say what was measured. **F1's list is
+  done**; the R186 review closes it.
 - **Exit / park rule:** no RTL change; if the RTL run needs more than 64 words or a stretched bit, write it up as a limit.
 
 ## W1 write-up: the documents a judge reads, drafted before Converge

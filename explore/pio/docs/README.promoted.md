@@ -6,7 +6,8 @@ One small programmable engine that speaks a digital protocol by running a progra
 [Jane Street protocol emulator ASIC competition](https://blog.janestreet.com/protocol-emulator-asic-competition/), built
 with the [Tiny Tapeout IHP template](https://github.com/TinyTapeout/ttihp-verilog-template) (IHP 130 nm, 8x4 tiles, 60 MHz).
 
-**What it can do.** UART, SPI and I2C are programs of 10 to 23 instructions. After the instruction set was frozen,
+**What it can do.** UART, SPI and I2C are programs of 10 to 23 instructions; UART in both
+directions at once takes 60 of the 64. After the instruction set was frozen,
 seventeen more protocols were made to work with a new program and no hardware change, among them CAN transmit, SWD, JTAG,
 HDLC, a smart card reader, HDMI CEC with bus arbitration and a character display on a parallel bus. In sixteen of
 them the chip handles all timing and framing, and the host supplies data and checks CRCs; for the seventeenth (SENT) the

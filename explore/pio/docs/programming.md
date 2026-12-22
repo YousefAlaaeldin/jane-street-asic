@@ -147,6 +147,7 @@ full FIFO is dropped.
 | Wait for a pin with a timeout | `set x, N`, then a loop of `jmp pin` and `jmp x--`; `wait` has no timeout |
 | Wait longer than 256 ticks | raise the clock divider, chain `nop [255]`, or loop: `set x, N` then `jmp x--` to itself with a delay, (N + 1) x (1 + delay) ticks |
 | Load a number over 255 | send it from the host: `pull`, then `out x, 16` (`programs/iso7816_reader.pio`) |
+| Do two timed jobs at once | let one set the loop's beat, and copy the loop once per phase of the other (`programs/uart_duplex.pio`) |
 | Find a bit's middle in a stream without a clock | wait for an edge, then count to the middle; re-time on every edge (`programs/manchester_rx.pio`) |
 | Remember a bit without a register | have two copies of the code, one per value: the program counter is the memory (`programs/can_tx.pio`) |
 | Keep a clock running while doing something else | put it on side-set and flip it in every instruction; then use no `wait` and no delays (`programs/iso7816_reader.pio`) |

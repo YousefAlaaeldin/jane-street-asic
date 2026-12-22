@@ -17,6 +17,21 @@ Template:
 
 ---
 
+## R183 · 2026-12-22 22:12 · WORK · F1 step 3: the documents say what was measured
+**Hypothesis:** The claim that two independent timed jobs are "unlikely to fit" can now be replaced by a result and its price.
+**Did:** INBOX empty; CI: `test`, `docs`, `gds` green on every finished run (newest `gds` b151e90, R164), none red.
+Architecture page, datasheet (table row, the "one thread" limit), programming guide (a technique row), README and
+FUNDAMENTALS item 11, each with the limits beside the result: no glitch check, one idle character after a bad stop bit,
+and a host that must keep sending. DIRECTIONS: F1's three steps are done.
+**Measured:** `promote.sh --full`: **164/164** in the promoted tree (wall 400 s), D0 3/3, `docs_ok=1`, `promote_ok=1`; this covers
+R181's and R182's changes in the whole suite. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R184, a spare: D2's suite once (last run R146), or a second cold read. R186 review.
+
+---
+
 ## R182 · 2026-12-22 22:04 · WORK · F1 step 2: margins of the full-duplex UART
 **Hypothesis:** The received rate is lopsided (3 % fast fails, 3.5 % slow passes) because the samples sit late, so taking
 them a few ticks earlier widens it at no cost in words.

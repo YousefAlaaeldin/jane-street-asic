@@ -62,8 +62,10 @@ program kept its encoding.
 
 **One engine.** Two would fit, but a second needs its own program memory or its own read port, which costs nearly as
 much (R017). One engine turned out to manage a free-running clock beside a timed data line (the smart card reader), by
-moving the clock on side-set in every instruction. Two independent timed jobs, such as sending
-and receiving UART at once, have not been tried and are unlikely to fit.
+moving the clock on side-set in every instruction. Two independent timed jobs fit too, if their
+rates are close: UART sends and receives at once in 60 words (R181), because every pass of the bit loop sends one bit and the
+loop exists once per quarter bit of receive phase. The price is words, a receiver without a glitch check, and a host that
+must keep sending, idle characters included, since `PULL` waits.
 
 **A register file, not an SRAM macro**, for the program. It is large, but it needs nothing special
 from the build flow, and its read is fast enough.

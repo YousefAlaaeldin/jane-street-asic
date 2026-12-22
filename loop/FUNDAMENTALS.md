@@ -132,9 +132,10 @@ Consequences **[belief, from the table]**:
     a full one) stops that pin and is forbidden on the main path; edges are found by a `jmp pin` poll instead, and
     the host must keep the FIFO ahead, so the host port bounds latency as well as throughput. Measured: 59 of 64
     words, RTL = model, no card violations, CLKDIV 7-30, each host answer due within 3 etu (17856 clocks)
-    **[evidence: R151-R153]**. Two *independent* timed jobs (full-duplex UART) were called unlikely here; a sketch in the
-    R180 review runs on the reference model in 60 words, by keeping the receive phase in the program counter (one copy
-    of the bit loop per quarter bit) while transmit keeps the loop's beat **[model only, R180; direction F1]**.
+    **[evidence: R151-R153]**. Two *independent* timed jobs fit when their rates are close: full-duplex UART in 60 words,
+    the receive phase kept in the program counter (one copy of the bit loop per quarter bit) while transmit keeps the
+    loop's beat; received rate +-3.5 %. A PULL that does not wait is the missing primitive: the host must stream idle
+    words **[evidence: R181, R182]**.
 11b. **Arbitrate**: send, read back what was sent, and withdraw inside the bit when another sender wins (HDMI CEC,
     I2C multi-master, a full CAN node). The parts are proven (read back, L27; branch on a pin, item 6); the combination
     was tested by model 6 (R159-R160): an HDMI CEC initiator in 43 words, a JMP PIN after every 1 it sends. No new
