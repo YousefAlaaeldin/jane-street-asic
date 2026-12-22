@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R193 · 2026-12-23 01:21 · WORK · T1 steps 1 and 2: the chip as an I2C target
+**Hypothesis:** D1 can be the addressed device on an I2C bus within 64 words, though it can branch on only one pin.
+**Did:** INBOX empty; CI: nothing red. **Paper first:** a target must see SDA move while SCL is high, and JMP PIN tests one pin. Branch
+on SCL and sample SDA twice, as SCL rises and as it falls: 1 then 0 is a repeated START. A STOP is known by SCL staying high
+longer than a bit's high phase. Comparing the address on the chip needs a branch on SDA, the second line, so the host compares it,
+with SCL held low until it answers; so it has no deadline. `programs/i2c_target.pio`, frozen words, its row in the
+datasheet, `test_i2c_target` with a host model (a memory with a pointer) and the bench's unchanged `I2cMaster`.
+**Measured:** **passes on the RTL, 24 words**: write of 5 bytes, read of 4 and of 1 after a repeated START, an address nobody has.
+Two of my mistakes on the way: the host model did not follow other devices' frames; and the first program took a slow
+repeated START (SCL high 10 us) for a STOP and then waited for an SDA level that was already gone. Now a START may follow the
+silence in either case, and the word says which it was. The master's SDA is delayed 300 ns after SCL falls in the harness, as the
+specification asks of a real device; the bench master moves it at once, which this program cannot follow.
+The affected tests 5/5; R191's suite in the promoted tree, started in R192: **179/179**, `promote_ok=1`; with this step's changes
+the GL subset, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. A second role of a designed protocol: the score stays 17.
+**Lesson:** candidate C46: when two lines must be watched and one can be tested, look at when the second one matters: two samples
+at the first line's edges and a timeout replaced watching it. (Wiegand, R127, has no such edges.)
+**Inbox:** none open.
+**Next:** R194, T1 step 3: margins.
+
+---
+
 ## R192 · 2026-12-23 01:14 · REVIEW · H1 and V3 closed; T1 (the chip as an I2C target) opened
 **Hypothesis:** The most useful thing left before Converge is one a user would try first and the documents cannot answer yet.
 **Why a review now:** 192 is a multiple of 6.

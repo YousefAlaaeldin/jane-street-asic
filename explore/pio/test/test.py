@@ -5310,6 +5310,12 @@ async def test_asm_text(dut):
 
 # ---- R112 (C0): the example programs as text files ----
 
+I2C_TARGET_WORDS = [   # R193: the words that passed
+    0x100000, 0x100100, 0x1003F0, 0x0000A5, 0x000002, 0x000083, 0x600000, 0x600001,
+    0x212400, 0x300445, 0x30F421, 0x600081, 0x400001, 0x1003F0, 0x0000B3, 0x400401,
+    0x01244A, 0x500400, 0x000408, 0x00008E, 0x400050, 0x40006C, 0x500000, 0x000006,
+]
+
 PROGRAM_FILE_CASES = [
     # (file, defines, the builder words with the same parameters); every .pio file in programs/ must appear
     ("uart_tx.pio", {}, lambda: uart_tx_program()),
@@ -5325,6 +5331,7 @@ PROGRAM_FILE_CASES = [
     ("spi_slave_cpha1.pio", {}, lambda: spi_slave_program(1)),
     *[("i2c_master.pio", {"HALF": h}, lambda h=h: i2c_master_program(h)) for h in (2, 4, 150)],
     ("i2c_master.pio", {}, lambda: i2c_master_program(4)),
+    ("i2c_target.pio", {}, lambda: list(I2C_TARGET_WORDS)),
     ("ws2812.pio", {}, lambda: ws2812_program()),
     ("ws2812.pio", {"T1": 36, "T2": 12}, lambda: ws2812_program(t_first=36, t_second=12)),
     ("can_rx_full.pio", {}, lambda: canrx_full_program(CANFULL_IDLE, err_drain=True, delim_check=True)),
@@ -7974,6 +7981,7 @@ PROGRAM_REGISTERS = {
     "hd44780.pio": "70 40 00 00 25 03 00 00",
     "hdlc_rx.pio": "80 80 03 00 00 00 14 00",
     "i2c_master.pio": "10 10 00 00 91 00 00 00",
+    "i2c_target.pio": "20 10 01 00 91 01 00 00",
     "i2s.pio": "30 12 02 00 20 00 00 00",
     "iso7816_reader.pio": "30 10 03 00 11 00 08 00",
     "jtag_host.pio": "30 12 03 03 20 00 00 00",
@@ -8497,3 +8505,151 @@ async def test_can_heldout_any_start_state(dut):
         eng.y = y
         ends.add(tuple(o & 1 for o, _ in eng.trace(20 * 480)))
     assert len(ends) == 2, "Y at the start made no difference to a frame that starts with a 1"
+
+
+# ---- T1 (R193): the chip as an I2C target, against the bench's I2cMaster (no RTL change) ----
+# The bench master changes SDA in the clock SCL falls. A real device keeps SDA for 300 ns after that (the I2C specification
+# asks for it, to bridge SCL's falling edge), so the harness delays the master's SDA by `hold` clocks while SCL is low.
+
+from bench.protocols.i2c import I2cMaster
+
+I2CT_STOP = 0x0FFFF000
+
+
+def i2ct_word(*pulls):
+    return (len(pulls) - 1) | sum(b << (5 + i) for i, b in enumerate(pulls))
+
+
+class I2cTargetHost:
+    """The host's side of i2c_target.pio: a memory with an address pointer, like the bench's I2cSlave. One RX word is
+    answered by one TX word. `log` holds what the bus did."""
+    ACK, FREE = 1, 0
+
+    def __init__(self, address=0x50, mem=None):
+        self.address, self.mem, self.ptr, self.log, self.bits = address, dict(mem or {}), 0, [], []
+        self.expect("address", [self.FREE] * 8)
+
+    def expect(self, what, pulls):
+        self.what, self.n, self.reply = what, len(pulls), i2ct_word(*pulls)
+
+    def clocks(self, w):
+        return [(w >> (2 * i)) & 3 for i in range(self.n - 1, -1, -1)]
+
+    def take(self, w):
+        """One RX word -> the next TX word."""
+        F = self.FREE
+        if w & I2CT_STOP == I2CT_STOP:
+            self.log.append("restart" if w >> 28 & 1 else "stop")
+            self.bits = []
+            self.expect("address", [F] * 8)
+            return self.reply
+        c = self.clocks(w)
+        if 2 in c:                                        # a repeated START, then as many address bits as fitted
+            assert self.what != "read", c                 # never inside a byte the chip sends
+            self.log.append("restart")
+            c, self.what, self.bits = c[c.index(2) + 1:], "address", []
+        if self.what == "address":
+            self.bits += c
+            if len(self.bits) < 8:
+                self.expect("address", [F] * (8 - len(self.bits)))
+                return self.reply
+            c, self.bits = self.bits, []
+        value = lambda cs: sum((b & 1) << (7 - i) for i, b in enumerate(cs))
+        if self.what == "address":
+            assert len(c) == 8 and all(b in (0, 3) for b in c), c   # no START or STOP inside the address
+            v = value(c)
+            hit = v >> 1 == self.address
+            self.log.append(("addr", v >> 1, "R" if v & 1 else "W", hit))
+            if not hit:
+                self.expect("other", [F] * 9)
+            elif v & 1:
+                self.expect("read", [self.ACK] + self.data() + [F])
+            else:
+                self.first = True
+                self.expect("write", [self.ACK] + [F] * 8)
+        elif self.what == "write":
+            v = value(c[1:])
+            if self.first:
+                self.ptr, self.first = v, False
+            else:
+                self.mem[self.ptr] = v
+                self.ptr = (self.ptr + 1) & 0xFF
+            self.log.append(("write", v))
+            self.expect("write", [self.ACK] + [F] * 8)
+        elif self.what == "read":
+            acked = c[-1] == 0
+            self.log.append(("read", acked))
+            self.expect(*(("read", self.data() + [F]) if acked else ("after read", [F] * 9)))
+        else:                                             # another device's frame, or the master reading on after its NACK
+            self.expect("other", [F] * 9)
+        return self.reply
+
+    def data(self):
+        v = self.mem.get(self.ptr, 0xFF)
+        self.ptr = (self.ptr + 1) & 0xFF
+        return [1 - ((v >> i) & 1) for i in range(7, -1, -1)]
+
+
+async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0):
+    """Bus, chip and host loop. Returns the bench master and a function that ends the bus and the host."""
+    host = await reset(dut)
+    sda = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
+                        observers=[in_bit(dut, "uio_in", 0)])
+    scl = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
+                        observers=[in_bit(dut, "uio_in", 1)])
+    tasks = [cocotb.start_soon(sda.run()), cocotb.start_soon(scl.run())]
+    pipe = [0] * hold
+
+    async def delayed_sda():
+        while True:
+            await FallingEdge(dut.clk)
+            pipe.append(wanted[0])
+            sda.pull("master", pipe.pop(0))
+    wanted = [0]
+    tasks.append(cocotb.start_soon(delayed_sda()))
+    master = I2cMaster(dut.clk, lambda v: wanted.__setitem__(0, v), lambda v: scl.pull("master", v), sda.level, scl.level,
+                       half_period=half)
+    text = program_text("i2c_target.pio")
+    words = pa.assemble_text(text, {"IDLE": idle})[0]
+    await load(host, words, base=0, count=2, out_base=0, out_count=1, in_base=0, in_right=False, side_base=1, side_count=1,
+               side_dirs=True, jmp_pin=1, fifo=[tgt.reply])
+    await start(host)
+
+    async def serve():
+        while True:
+            w = (await read_words(host, 1))[0] if await status(host) & 0x20 else None
+            if w is None:
+                continue
+            await ClockCycles(dut.clk, host_delay + 1)
+            try:
+                r = tgt.take(w)
+            except AssertionError as e:     # a host that cannot make sense of the bus says so and stops answering
+                tgt.log.append(f"host: {e}")
+                return
+            await host.transfer(pa.write_fifo(r))
+    tasks.append(cocotb.start_soon(serve()))
+
+    def end():
+        for t in tasks:
+            t.cancel()
+    await ClockCycles(dut.clk, 3 * 2 * idle)
+    return master, end
+
+
+@cocotb.test()
+async def test_i2c_target(dut):
+    """T1 (R193): the bench master writes, reads back with a repeated START, and calls an address nobody has, at 100 kHz."""
+    tgt = I2cTargetHost()
+    m, _ = await i2ct_setup(dut, tgt, half=300)
+    assert await m.write(0x50, [0x10, 0xDE, 0xAD, 0x00, 0xFF]) == [True] * 6
+    await ClockCycles(dut.clk, 300)
+    assert await m.write_read(0x50, [0x10], 4) == ([True] * 3, [0xDE, 0xAD, 0x00, 0xFF])
+    await ClockCycles(dut.clk, 300)
+    assert await m.write(0x51, [0x10]) == [False]
+    await ClockCycles(dut.clk, 300)
+    assert await m.write_read(0x50, [0x12], 1) == ([True] * 3, [0x00])
+    await ClockCycles(dut.clk, 2000)
+    A = lambda a, d, h: ("addr", a, d, h)
+    assert tgt.log == [A(0x50, "W", True)] + [("write", v) for v in (0x10, 0xDE, 0xAD, 0x00, 0xFF)] + ["stop"] + \
+        [A(0x50, "W", True), ("write", 0x10), "restart", A(0x50, "R", True)] + [("read", True)] * 3 + [("read", False), "stop"] + \
+        [A(0x51, "W", False), "stop"] + [A(0x50, "W", True), ("write", 0x12), "restart", A(0x50, "R", True), ("read", False), "stop"], tgt.log

@@ -183,3 +183,4 @@ R188,2026-12-23,b09b5b6,H1,explore/pio,173,173,,17,12524,2207,,,,,,"register set
 R189,2026-12-23,d64db58,H1,explore/pio,175,175,,17,12524,2207,,,,,,"five protocols in a row after one reset, library and program files only; whole suite in the promoted tree"
 R190,2026-12-23,5ec2588,V3,explore/pio,177,177,,17,12524,2207,,,,,,"mutation sweep: 326 of 361 one-token RTL faults caught, 35 explained; whole suite in the promoted tree; serial run of R184's suite 164/164 in 58 min"
 R191,2026-12-23,545ecc0,C44,explore/pio,4,4,,17,,,,,,,,"start-state dependence of all 28 programs; affected tests only, of 179"
+R193,2026-12-23,a4c00df,T1,explore/pio,179,179,,17,12524,2207,,,,,,"R191's suite in the promoted tree; new since: I2C target, 24 words, passes on the RTL (180 tests)"

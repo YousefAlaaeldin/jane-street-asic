@@ -1,0 +1,45 @@
+; I2C target (the addressed device), any address, reads and writes, repeated START, clock stretching (R193).
+; Pins: 0 SDA, 1 SCL, both open drain: values 0, a direction of 1 pulls the line low. JMP pin: SCL.
+; Chip-handled: START, STOP, every edge and sample, and the clock held low until the host has decided. The host compares the
+; address and chooses the ACK and the data; it has no deadline, since SCL waits for it.
+; Host: one TX word per stretch of n clocks (1-16): [4:0] n - 1, then n bits from bit 5 up, 1 = pull SDA low in that clock.
+; One RX word back per TX word: two bits per clock, the first clock's highest: SDA as SCL rose, SDA as it fell. 11 is a 1, 00
+; a 0, 10 a repeated START. A word with bits [27:12] all 1 says that SCL stayed high too long for a bit: bit 28 = 0 after a STOP,
+; 1 in a slow repeated START. Either way a START comes next, and the next TX word begins with the first clock after it.
+; How: JMP tests one pin, so SDA cannot be watched while SCL is high. A quick repeated START shows in the two samples. A STOP
+; is known by its silence: SCL stays high for IDLE polls, longer than the high phase of a bit and shorter than STOP, bus free
+; time and START together (12.7 us in standard mode, 2.5 us in fast mode).
+.config set=0:2 out=0:1 in=0:left side=1:1:dirs jmp=1
+.define IDLE 240              ; polls of 2 clocks: 8 us at 60 MHz, for standard mode; 50 for fast mode
+.define HOLD 18               ; clocks SDA is kept after SCL falls (300 ns)
+.define SETUP 15              ; clocks SDA is set before SCL is released (250 ns)
+
+    set pins, 0 side 0
+    set pindirs, 0 side 0
+quiet:                        ; the bus counts as idle once SCL has been high for IDLE polls
+    set y, IDLE side 0
+q1: jmp pin, q2 side 0
+    jmp quiet side 0
+q2: jmp y--, q1 side 0
+start:
+    wait 0 pin 0 side 0       ; START: SDA falls while SCL is high (or has fallen: a slow repeated START)
+    wait 0 pin 1 side 0
+next:
+    pull side 1 [HOLD]        ; SCL held low until the host has a word
+    out x, 5 side 1
+bit:
+    out pindirs, 1 side 1 [SETUP]
+    wait 1 pin 1 side 0       ; let SCL go; the master may hold it low for longer
+    in pins, 1 side 0         ; SDA as SCL rose
+    set y, IDLE side 0
+high:
+    jmp pin, h2 side 0
+    in pins, 1 side 1         ; SCL fell: SDA now, and hold SCL
+    jmp x--, bit side 1 [HOLD]
+    push side 1
+    jmp next side 1
+h2: jmp y--, high side 0
+    in y, 16 side 0           ; Y is 65535: the STOP mark
+    in null, 12 side 0
+    push side 0
+    jmp start side 0
