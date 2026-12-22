@@ -4962,6 +4962,18 @@ ISO_READER_WORDS = [
 ]
 
 
+# R161: the 43 words of the HDMI CEC initiator that passed in R160, written out before the text moved to
+# programs/cec_initiator.pio: the CEC tests load that file, so it is checked against this list, not against itself.
+CEC_WORDS = [
+    0x100000, 0x200000, 0x300050, 0x0000A6, 0x1002FF, 0x000003, 0x003043, 0x1FF101,
+    0xF71000, 0x14D100, 0x200000, 0x100308, 0x139101, 0x300041, 0x000036, 0x12C100,
+    0x0000B5, 0x000093, 0x00001F, 0x300041, 0x000011, 0x084018, 0xF59000, 0x158100,
+    0x00008C, 0x13B101, 0x12B100, 0x300061, 0x0001A3, 0x000164, 0x182300, 0x000127,
+    0x400040, 0x500000, 0x000001, 0x00007E, 0x08202A, 0x100301, 0x000100, 0x200000,
+    0x300088, 0x300041, 0x00001F,
+]
+
+
 def iso_reader_words(yb: int = 184):
     """The frozen words with another YB: the operand of the four `set y, YB` (addresses 11, 37, 49, 57)."""
     words = list(ISO_READER_WORDS)
@@ -4994,6 +5006,7 @@ def asm_builder_programs():
         "modbus_rx": modbus_rx_program(), "modbus_rx_r134": modbus_rx_program(209, early=0),
         "hdlc_rx": hdlc_rx_program(),
         "iso7816_reader": iso_reader_words(),
+        "cec_initiator": list(CEC_WORDS),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5112,6 +5125,8 @@ PROGRAM_FILE_CASES = [
     # R154: the held-out ISO 7816-3 T=0 reader, against its frozen words; YB 153 is the short etu R151's test rejects
     ("iso7816_reader.pio", {}, lambda: iso_reader_words()),
     ("iso7816_reader.pio", {"YB": 153}, lambda: iso_reader_words(yb=153)),
+    # R161: the held-out HDMI CEC initiator, against its frozen words
+    ("cec_initiator.pio", {}, lambda: list(CEC_WORDS)),
 ]
 
 
@@ -6625,57 +6640,7 @@ async def test_iso7816_reader_late_card(dut):
 
 # ---- R159 (B9 model 6, steps 1-2): HDMI CEC initiator on a shared bus (no RTL change) ----
 
-CEC_TEXT = """
-; HDMI CEC initiator with arbitration (held-out protocol, R159). One tick = 10 us (CLKDIV 600 at 60 MHz).
-; Pin 0: the CEC line, open drain (value 0, direction switched). OUT shifts left, IN shifts right, JMP pin 0.
-; Host words, a whole frame always: first [31:16] = 48 * n - 1 for n bit periods of free line (3, 5 or 7); then one
-; word per block: [31:24] the byte, [23] EOM, [22] 1 in a broadcast (the ACK's sense is inverted).
-; One RX word per frame: 1 sent and acknowledged, 0 refused at some block (the frame stopped there), 0xFFFF
-; arbitration lost (the line was released inside the bit). After 0 and 0xFFFF the program drops the frame's other words.
-        set pins, 0
-frame:  pull
-        out x, 16
-free:   jmp pin, high           ; 5 ticks per poll of a free line
-        set x, 255              ; somebody uses the line: 5.33 bit periods from its end (5, and 6 % of margin)
-        jmp free
-high:   jmp x--, free [3]
-        set pindirs, 1 [255]    ; start bit: low 370
-        nop [113]
-        set pindirs, 0 [77]     ; high 78 + 2 = 80
-block:  pull                    ; tick 238 of the bit before
-        set y, 8                ; 8 data bits and EOM
-bit:    set pindirs, 1 [57]     ; 0
-        out x, 1                ; 58
-        jmp !x, zero            ; 59
-        set pindirs, 0 [44]     ; 60: a 1 is released
-        jmp pin, one            ; 105: read back
-drop:   jmp y--, dbit           ; a 0: another sender won. Drop the rest of this block
-        jmp last
-dbit:   out x, 1
-        jmp drop
-one:    jmp next [132]          ; 106
-zero:   nop [89]                ; 60
-        set pindirs, 0 [88]     ; 150: a 0 is released
-next:   jmp y--, bit            ; 239
-        set pindirs, 1 [59]     ; ACK, sent as a 1; X keeps EOM
-        set pindirs, 0 [43]     ; 60
-        out y, 1                ; 104: 1 = broadcast
-        jmp pin, ahigh          ; 105
-        jmp !y, good            ; 106: low, accepted if directed
-bad:    set y, 0 [130]          ; 107: refused; to the end of the bit
-last:   jmp !x, dnext           ; not the last block: drop the next one too
-done:   in y, 32
-        push
-        jmp frame
-ahigh:  jmp !y, bad             ; 106: high, refused if directed
-good:   jmp !x, block [130]     ; 107: more blocks
-        set y, 1
-        jmp done
-dnext:  pull
-        out null, 8
-        out x, 1                ; its EOM
-        jmp last
-"""
+CEC_TEXT = program_text("cec_initiator.pio")   # R161 moved the text there; its words: CEC_WORDS
 CEC_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=False, in_base=0, in_right=True, jmp_pin=0)
 CEC_OK, CEC_NACK, CEC_LOST = 1, 0, 0xFFFF
 CEC_DIV = 4                     # scaled time: 4 clocks per 10 us tick, a bit is 960 clocks (144000 at the real rate)

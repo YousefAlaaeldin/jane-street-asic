@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R161 · 2026-12-22 20:35 · WORK · B9 model 6 (HDMI CEC initiator), step 4: the listing and the datasheet
+**Hypothesis:** If the 43 passing words are written out before the text moves to a file, the CEC tests can load the
+shipped file itself and the listing cannot drift from the program that passed (as R154).
+**Did:** INBOX empty; CI: `test`, `docs` green on the last pushes, gds running. The words were assembled from R160's
+text into `CEC_WORDS`, then the text moved to `explore/pio/programs/cec_initiator.pio`, whose header gives the
+registers, the host's words, the result words, the host's deadline and the clock tolerance. `CEC_TEXT` reads the file;
+`test_program_files` checks it against the frozen words; the list joins the disassembler round trip in `test_asm_text`.
+Datasheet draft: sixteen protocols, the CEC row, 138 tests. README names the listing.
+**Measured:** 43 words, equal to the frozen list. A planted `set x, 239` in the file fails `test_program_files` at word
+4. **D1's full suite 138/138** (539 s, `loop/ptest.sh`, 14 workers: 132 + 6 CEC tests); `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. Model 6's steps are done in 3 work steps against a budget of 4.
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R162 review: C42, the next held-out model (candidate: a parallel bus, the HD44780 display on 4 data pins).
+
+---
+
 ## R160 · 2026-12-22 20:24 · WORK · B9 model 6 (HDMI CEC initiator), step 3: margins, and one fault fixed
 **Hypothesis:** If every time in the program is a whole number of 10 us ticks at the middle of its band, the program
 tolerates a clock several per cent off, a late host and a rival that starts first, unchanged.

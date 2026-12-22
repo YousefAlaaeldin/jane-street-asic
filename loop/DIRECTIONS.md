@@ -1100,6 +1100,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** model 6, step 3 (R160): margins: clock +-4 % (+-1 % when decided in the 4th address bit), rivals from
   300 us before to 150 us after, ACK 0-350 us, host word within 0.34 ms, 16 blocks. **Program changed after the pass,
   no RTL change:** the wait after another's frame 5 -> 5.33 bit periods (a clock 1 % fast started early).
+- **Progress:** model 6, step 4 (R161): `programs/cec_initiator.pio`, checked against its 43 frozen words; datasheet
+  rows; full suite 138/138. Model 6's list is done.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

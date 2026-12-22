@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R160 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R161 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,20 +8,20 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | **B9** (from R132): one held-out model per review until 12-31. Models 3 (Modbus RTU receiver, R134), 4 (HDLC on NRZI, R140) and 5 (ISO 7816-3 T=0 reader, R152, 59 words) are passed, chip-handled and closed. **Model 6 (R156): HDMI CEC, the design as an initiator on a shared bus** (arbitration: read back what it sends and withdraw inside the bit): **passed in R159**, chip-handled, 43 words, RTL = model; margins in R160 (clock +-4 %, +-1 % for arbitration in the 4th bit), one fault fixed (free-time wait had no margin). B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
 | Flexibility score | **D1: 16 held-out = 15 chip-handled + 1 host-assisted (SENT)**; Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140, ISO 7816-3 T=0 reader in R152, HDMI CEC initiator in R159; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **132/132** (R158, 9 min with `loop/ptest.sh`); bench self-tests 92/92 (R156); promotion rehearsal with the whole suite `promote_ok=1`, 124/124 (R148); formal: 3 property groups in the suite |
-| Programs as text | every held-out program and the designed examples: 22 `.pio` files checked word for word against the builders, the ISO reader against a frozen word list (R123-R154) |
+| Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **138/138** (R161, 9 min with `loop/ptest.sh`); bench self-tests 92/92 (R156); promotion rehearsal with the whole suite `promote_ok=1`, 124/124 (R148); formal: 3 property groups in the suite |
+| Programs as text | every held-out program and the designed examples: 23 `.pio` files checked word for word against the builders, the ISO reader and the CEC initiator against frozen word lists (R123-R161) |
 | CI on `main` | `test`, `docs`, `gds` green through e79ed2d (R155) |
 
 ## Last runs
+- R161 (work): `programs/cec_initiator.pio` checked against its 43 frozen words; datasheet rows; full suite 138/138.
 - R160 (work): CEC margins: clock +-4 % (+-1 % for arbitration in the 4th bit), races, late host, 16 blocks; fault fixed: the free-time wait had no margin (5 -> 5.33 bits). C42 candidate.
 - R159 (work): HDMI CEC initiator with arbitration **passed** on D1: 43 words, chip-handled, seven cases, RTL = model, 3 planted faults caught; held-out 15 -> 16.
 - R158 (work): ISO reader with a card that answers late: start edge taken at most 127 clocks late (0.021 etu), RTL = model; no fault; full suite 132/132. Model 5 finished.
 - R157 (work): `loop/ptest.sh` proven on D1: 130/130 in 609 s (2297 s before), planted failing and crashing tests both reported.
 - R156 (review): model 5 closed; model 6 written (HDMI CEC with arbitration, timings confirmed in two ST manuals), late-card option; C40 into C39, C41 into L22; self-tests 92/92.
-- R155 (work): datasheet draft: smart card reader, "One thread" limit; `loop/ptest.sh` parallel runner: bench 91/91 in 63 s, no result yet on explore/pio.
 
 ## Next up
-1. Model 6 (CEC): R161 the listing and the datasheet. R162 review (C42; the next model).
+1. R162 review: C42 and the next model (candidate: HD44780 display, a 4-bit parallel bus).
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

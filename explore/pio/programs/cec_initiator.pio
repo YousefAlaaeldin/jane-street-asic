@@ -1,0 +1,58 @@
+; HDMI CEC initiator with arbitration (held-out protocol, R159, R160). 43 words. One tick = 10 us: CLKDIV 600 at 60 MHz.
+; Chip-handled: the chip waits for a free line, sends the start bit and the blocks, reads the line back on every 1 it
+; sends and withdraws inside the bit when another sender wins, checks each block's ACK and stops at a refused block.
+; The host builds the blocks and decides on a retry.
+; Pin 0: the CEC line, open drain (value 0, direction switched; needs the bus's pull-up). SETCFG base 0 count 1,
+; OUTCFG base 0 count 1, OUT shifts left, IN shifts right, INCFG 0, JMPCFG 0, no side-set.
+; Host words, a whole frame always: first [31:16] = 48 * n - 1 for n bit periods of free line (5 for a new frame, 7
+; after an own success, 3 for a retry); then one word per block: [31:24] the byte, [23] EOM (1 on the last), [22] 1
+; in every block of a broadcast (destination 15: the ACK's sense is inverted). A block word is due within 0.34 ms of
+; the end of the block before, so keep the FIFO ahead.
+; One RX word per frame: 1 sent and acknowledged, 0 refused at some block (the frame stopped there), 0xFFFF the line
+; was low where a 1 was sent (arbitration lost). After 0 and 0xFFFF the program drops the frame's remaining words
+; itself, up to the block with EOM, so the host still writes them all.
+; The trailing numbers are ticks from the bit's falling edge. Clock tolerance (R160): 4 %; 1 % when arbitration is
+; decided as late as the 4th address bit.
+        set pins, 0
+frame:  pull
+        out x, 16
+free:   jmp pin, high           ; 5 ticks per poll of a free line
+        set x, 255              ; somebody uses the line: 5.33 bit periods from its end (5, and 6 % of margin)
+        jmp free
+high:   jmp x--, free [3]
+        set pindirs, 1 [255]    ; start bit: low 370
+        nop [113]
+        set pindirs, 0 [77]     ; high 78 + 2 = 80
+block:  pull                    ; tick 238 of the bit before
+        set y, 8                ; 8 data bits and EOM
+bit:    set pindirs, 1 [57]     ; 0
+        out x, 1                ; 58
+        jmp !x, zero            ; 59
+        set pindirs, 0 [44]     ; 60: a 1 is released
+        jmp pin, one            ; 105: read back
+drop:   jmp y--, dbit           ; a 0: another sender won. Drop the rest of this block
+        jmp last
+dbit:   out x, 1
+        jmp drop
+one:    jmp next [132]          ; 106
+zero:   nop [89]                ; 60
+        set pindirs, 0 [88]     ; 150: a 0 is released
+next:   jmp y--, bit            ; 239
+        set pindirs, 1 [59]     ; ACK, sent as a 1; X keeps EOM
+        set pindirs, 0 [43]     ; 60
+        out y, 1                ; 104: 1 = broadcast
+        jmp pin, ahigh          ; 105
+        jmp !y, good            ; 106: low, accepted if directed
+bad:    set y, 0 [130]          ; 107: refused; to the end of the bit
+last:   jmp !x, dnext           ; not the last block: drop the next one too
+done:   in y, 32
+        push
+        jmp frame
+ahigh:  jmp !y, bad             ; 106: high, refused if directed
+good:   jmp !x, block [130]     ; 107: more blocks
+        set y, 1
+        jmp done
+dnext:  pull
+        out null, 8
+        out x, 1                ; its EOM
+        jmp last
