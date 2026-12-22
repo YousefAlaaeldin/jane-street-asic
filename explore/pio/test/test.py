@@ -7945,3 +7945,160 @@ async def test_owd_silent(dut):
         assert int(dut.uio_oe.value) == 0, k
         if k == 10_000:
             await host.transfer(pa.write_fifo(0))
+
+
+# ---- H1 (R187): the host library, tools/protoemu.py, run as a host would run it, against the RTL ----
+# The library is ordinary blocking Python; cocotb's bridge runs it in a thread, and its xfer is one frame of the
+# bench's SPI master. `Careless` hosts each leave out one of the library's precautions and must be seen to fail (L7).
+
+from cocotb.task import bridge, resume
+
+
+def repo_tools():
+    """tools/ on the import path: from explore/pio/test/, and from the promoted test/."""
+    import sys
+    d = _os.path.dirname(_os.path.abspath(__file__))
+    while not _os.path.exists(_os.path.join(d, "tools", "protoemu.py")):
+        assert d != _os.path.dirname(d), "tools/protoemu.py not found"
+        d = _os.path.dirname(d)
+    if _os.path.join(d, "tools") not in sys.path:
+        sys.path.append(_os.path.join(d, "tools"))
+
+
+repo_tools()
+import protoemu
+
+
+def chip_on(host, cls=protoemu.Chip, **kw):
+    """A library Chip whose frames go through the bench's SPI master. Use it only inside a bridged function."""
+    @resume
+    async def xfer(data):
+        return bytes(await host.transfer(list(data)))
+    return cls(xfer, **kw)
+
+
+SLOW_ECHO = [pull(delay=255), nop(255), nop(255), nop(255), out(X, 16), in_(SRC_X, 16), out(X, 16), in_(SRC_X, 16),
+             push(), jmp(0)]
+ECHO_REGS = [0x80, 0x80, 3, 0, 0, 0, 0, 0]
+
+
+@cocotb.test()
+async def test_host_library(dut):
+    """R187: send and receive lose and invent nothing on a program slower than the host; a host that ignores the TX level
+    loses words. Timeouts report what was done. start() restarts a running program."""
+    host = await reset(dut)
+    words = [0x10000000 * (k % 15 + 1) + k for k in range(20)]
+
+    @bridge
+    def session():
+        chip = chip_on(host, polls=200)
+        chip.run(SLOW_ECHO, ECHO_REGS)
+        assert chip.status().running and chip.status().tx_empty
+        got = []
+        for i in range(0, 20, 5):
+            chip.send(words[i:i + 5])
+            got += chip.receive(5)
+        assert got == words, [hex(w) for w in got]
+        assert chip.receive_ready() == []
+        try:
+            chip.receive(1)
+        except protoemu.HostTimeout as e:
+            assert e.done == []
+        else:
+            assert False, "received a word nobody sent"
+        chip.stop()
+        try:
+            chip.send(range(6))
+        except protoemu.HostTimeout as e:
+            assert e.done == 4
+        else:
+            assert False, "sent 6 words to a stopped program"
+        # a program that counts its starts: X is kept, so each start pushes one less
+        chip.run([jmp(1, X_DEC), in_(SRC_X, 32), push(), jmp(3)], ECHO_REGS)
+        a = chip.receive(1)[0]
+        chip.start()
+        assert chip.receive(1)[0] == (a - 1) & 0xFFFF
+        for bad in (lambda: chip.load([0] * 65), lambda: chip.load([1 << 24]), lambda: chip.run([0], [0] * 7),
+                    lambda: chip.run([0], ECHO_REGS, first=range(5))):
+            try:
+                bad()
+            except ValueError:
+                continue
+            assert False, "accepted"
+
+        class Careless(protoemu.Chip):
+            def send(self, ws):
+                self.xfer(bytes(pa.write_fifo(*ws)))
+        chip = chip_on(host, Careless, polls=200)
+        chip.run(SLOW_ECHO, ECHO_REGS)
+        chip.send(words[:10])
+        try:
+            chip.receive(10)
+        except protoemu.HostTimeout as e:
+            assert len(e.done) < 10
+        else:
+            assert False, "10 words at once into a 4-word FIFO, and none lost"
+    await session()
+
+
+@cocotb.test()
+async def test_host_library_receive_race(dut):
+    """R187: a word pushed at any clock around a poll is received once. A host that reads and polls in the same frame, and
+    trusts the status byte it gets back, loses it for some of them."""
+    host = await reset(dut)
+
+    @bridge
+    def session():
+        class Careless(protoemu.Chip):
+            def receive_ready(self, limit=4):
+                r = self.xfer(bytes(pa.read_fifo(1)))
+                return pa.words_from_read(list(r)) if r[0] & 0x20 else []
+        lost = {}
+        for cls in (protoemu.Chip, Careless):
+            chip = chip_on(host, cls, polls=8)
+            lost[cls] = 0
+            for d in range(0, 200, 4):
+                chip.run([set_(X, d), jmp(1, X_DEC), in_(SRC_X, 16), push(), jmp(4)], ECHO_REGS)
+                try:
+                    assert chip.receive(1) == [0xFFFF0000], d
+                except protoemu.HostTimeout:
+                    lost[cls] += 1
+        assert lost[protoemu.Chip] == 0 and lost[Careless] > 0, lost
+    await session()
+
+
+@cocotb.test()
+async def test_host_library_run_replaces(dut):
+    """R187: run() after a program that was left with words in both FIFOs, bits in the ISR, side-set on and the slowest
+    clock divider: the next program sees none of it. Without the flush it hangs behind them. The library's flush is the datasheet's."""
+    assert list(protoemu.Chip.FLUSH) == FLUSH
+    host = await reset(dut)
+    # leaves 4 RX words, 9 bits in the ISR and 4 TX words
+    mess = [set_(PINDIRS, 0xFF, side=1), set_(X, 3, side=1), in_(SRC_X, 32, side=1), push(side=1), jmp(2, X_DEC, side=1),
+            in_(SRC_X, 9, side=1), jmp(6, side=1)]
+
+    @bridge
+    def session(cls):
+        chip = chip_on(host, cls, polls=300)
+        chip.run(mess, [0x80, 0x80, 3, 0, 0x10, 0, 0, 0], first=[1, 2, 3, 4])
+        for _ in range(3):
+            s = chip.status()
+        assert s.rx_full and s.tx_full
+        chip.stop()
+        chip.write_registers(7, [0xFF, 0xFF])
+        # pushes the ISR as it finds it, then echoes
+        chip.run([push(), pull(), out(X, 16), in_(SRC_X, 16), in_(SRC_ZEROS, 16), push(), jmp(1)], ECHO_REGS)
+        chip.send([0xBEEF])
+        return chip.receive(2)
+
+    class Careless(protoemu.Chip):
+        def flush(self):
+            self.stop()
+    assert await session(protoemu.Chip) == [0, 0xBEEF]
+    # without the flush both FIFOs stay full: the new program waits at its first PUSH and the host can send nothing
+    try:
+        got = await session(Careless)
+    except protoemu.HostTimeout as e:
+        assert e.done == 0
+    else:
+        assert False, f"expected a program stuck behind the old words, got {got}"

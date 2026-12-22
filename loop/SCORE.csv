@@ -178,3 +178,4 @@ R182,2026-12-22,a40113f,F1,explore/pio,7,7,,17,,,,,,,,"full-duplex UART: receive
 R183,2026-12-22,ff37fb8,F1,explore/pio,164,164,,17,12524,2207,,,,,,"whole suite in the promoted tree, promote_ok=1, docs_ok=1; cells are the promoted src/"
 R184,2026-12-22,fd6e8af,D2,explore/pru,64,64,,,,,,,,,,parked design's suite repeated; no change
 R185,2026-12-23,95ed3a5,C0,explore/pio,169,169,,17,12524,2207,,,,,,"second cold read; whole suite in the promoted tree, promote_ok=1; cells are the promoted src/"
+R187,2026-12-23,94218e7,H1,explore/pio,4,4,,17,,,,,,,,"host library on the RTL; affected tests only, of 172"

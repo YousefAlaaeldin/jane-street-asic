@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R187 · 2026-12-23 00:29 · WORK · H1 step 1: a host library, tested against the RTL
+**Hypothesis:** A host written as plain Python over `xfer(bytes) -> bytes` can be run unchanged against the RTL, and each trap
+R185's reader met can be shown to bite a host that ignores it.
+**Did:** INBOX empty; CI green through R184. `tools/protoemu.py` (no imports, so MicroPython can take it): load, registers,
+start, stop, send, receive, flush, run. It runs in a thread through cocotb's `bridge`, one frame of the bench's SPI master per
+`xfer`. Three tests; README row; 172 tests.
+**Measured:** 20 words through a program slower than the host: none lost, none invented. A word pushed at 50 different moments
+around a poll is received once every time. After a program left both FIFOs full, bits in the ISR, side-set on and the
+divider at 65535, the next one sees none of it. Three careless hosts (no level check, poll and read in one frame, no flush)
+lose words, lose words, and hang: I had expected the third to read wrong words, but with both FIFOs full the new program
+waits at its first PUSH and the host can send nothing. Affected tests 4/4; `promote.sh` (GL subset) 14/14, `docs_ok=1`,
+`promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the other 168 tests (nothing they use changed).
+**Result:** worked in simulation. Not tried under MicroPython or on a board.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R188, H1 step 2: register settings as data in each program file.
+
+---
+
 ## R186 · 2026-12-23 00:27 · REVIEW · F1 closed; H1 (the host's side) opened
 **Hypothesis:** With the protocols and the documents done, what a judge still cannot find in the repository decides the next work.
 **Why a review now:** 186 is a multiple of 6.

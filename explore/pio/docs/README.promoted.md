@@ -25,6 +25,7 @@ limits with what was measured.
 | The hardware: top module, engine, host port | [src/project.v](src/project.v), [src/pio_engine.v](src/pio_engine.v), [src/host_spi.v](src/host_spi.v) |
 | Example programs as text, one file per protocol, with register settings and host word formats | [programs/](programs/) |
 | The assembler and disassembler | [tools/d1asm.py](tools/d1asm.py) (command line), [test/pioasm.py](test/pioasm.py) (library, and the cycle-exact reference model) |
+| A host library in plain Python: load a program, exchange words, change programs without a reset | [tools/protoemu.py](tools/protoemu.py) |
 | The tests, and the protocol models they run against | [test/test.py](test/test.py), [bench/README.md](bench/README.md) |
 | How it was verified: the rules, what the checks found, what is not covered | [docs/verification.md](docs/verification.md) |
 | The formal proofs | [formal/](formal/) |

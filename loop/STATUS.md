@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R186 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R187 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,19 +13,16 @@
 | CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest: 95ed3a5, R184), none red |
 
 ## Last runs
+- R187 (work): host library `tools/protoemu.py`, tested on the RTL; three careless hosts seen to fail.
 - R186 (review): F1 closed, H1 opened; L31, L32.
 - R185 (work): second cold read: operand encodings, host-port timing and a FIFO flush added to the datasheet; a second model fault fixed.
 - R184 (work): D2's suite repeated, 64/64; session ended.
 - R183 (work): the documents say what F1 measured, in place of "unlikely to fit"; whole suite 164/164 in the promoted tree.
 - R182 (work): full-duplex UART margins: +-3.5 % at every phase; limits written down.
 - R179 (work): cold read by a fresh reader: the reference model's pin-count codes fixed, SPI slave listings, documentation gaps closed; 160/160.
-- R181 (work): full-duplex UART on one engine passes on the RTL: 60 words, no RTL change.
-- R180 (review): W1 closed, F1 opened.
-- R178 (work): `docs/architecture.md`: the blocks, the choices and what each cost, D1 against D2.
-- R177 (work): `docs/verification.md`; the promotion checklist's freeze check could never have come out empty: fixed.
 
 ## Next up
-1. R187: H1 step 1, `tools/protoemu.py`, tested on the RTL through the host pins.
+1. R188: H1 step 2, register settings as a line tools can read in each `.pio` file.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
