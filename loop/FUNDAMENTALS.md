@@ -4,7 +4,7 @@ What does any chip need to speak a digital protocol it was not designed for? Eve
 this list. Reviews update it as evidence comes in; mark each claim as **[given]** (from the rules or the physics),
 **[belief]** (reasoned but untested) or **[evidence: Rxxx]**.
 
-*Last reviewed: R156 (2026-12-22).*
+*Last reviewed: R186 (2026-12-23).*
 
 ## Fixed constraints [given]
 - 60 MHz clock (16.6 ns). One bit time is 520 clocks at 115200 baud, 6 clocks at 10 Mbit/s Ethernet,
@@ -142,7 +142,8 @@ Consequences **[belief, from the table]**:
     hardware is needed; the limit is drift, since a sender that does not follow the other's edges is about 1 % of clock
     away from trouble by the 4th address bit **[evidence: R159, R160]**.
 12. **Reprogramming**: loading a new program after manufacture, which is the point of the whole chip. The load path
-    uses pins too, so it competes with protocol pins; a loader that reuses the host data pins while engines are
+    uses pins too, so it competes with protocol pins. Switching programs also needs the queues emptied: D1 has no flush
+    command, and a 3-word program does it **[evidence: R185]**. A loader that reuses the host data pins while engines are
     stopped costs no protocol pins.
 
 ## Program size on D1 [evidence: R008-R016]

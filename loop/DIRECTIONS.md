@@ -979,7 +979,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   make it fit), and counts as tried; no RTL change in this direction (rule 6).
 
 ## B9 held-out round on D1, third and later models (one model per review, until 2026-12-31)
-- **Status:** active from the R132 review. *R132: model 3 written (`bench/protocols/modbus.py`, 4 self-tests, 5
+- **Status:** paused (R174 review, kept so in R180 and R186): no primitive left that the frozen ISA reaches. Was active from the R132 review. *R132: model 3 written (`bench/protocols/modbus.py`, 4 self-tests, 5
   mutation checks, sources in `bench/CHANGELOG.md`; receivers must accept +-2 % baud, 19200 the required default).*
 - **Progress:** model 3, step 1 (R133, paper): chip-handled in about 22-24 words: CLKDIV 125 (25 ticks a bit at 19200
   baud), the UART receive loop for 10 samples per character, then a two-stage silence timer on JMP PIN (a start
@@ -1178,8 +1178,25 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
+## H1 the host's side: a driver, and every program ready to run
+- **Status:** active from the R186 review.
+- **Hypothesis:** if the repository holds a small tested host library and each program file carries its register settings as
+  data, then running any of the 28 programs takes a few lines of Python, and "can be reprogrammed" is something a judge
+  can see being done, not only read about.
+- **Why:** the documents say what the host must send, but no code in the repository is a host: the tests' harness is one, tied
+  to cocotb. R185's cold reader wrote a driver from the datasheet and met every trap in it (polling, flushing, side-set).
+- **Steps (budget 4):** (1) `tools/protoemu.py`: plain Python over one function `xfer(bytes) -> bytes`, no imports a
+  MicroPython board lacks; load, registers, start, stop, status, send, receive, flush; tested against the RTL through the
+  host pins, each trap with a case that fails without its care. (2) Register settings as a line in each `.pio` that a tool can
+  read, each checked against the settings its tests load; `d1asm.py` prints them as a frame. (3) Two or three whole sessions
+  using only the library and a program file, against the bench's partners, switching protocol without a reset. (4) Documents.
+- **Done when:** the four steps are in the promoted tree and the suite passes there, or 2026-12-31.
+- **Exit / park rule:** no RTL change and no change to a program's words; not claimed to work on a real board, since none
+  has been tried.
+- **Inherits:** R185's datasheet, `promote.sh`, `check_docs.py`, L7, L31.
+
 ## F1 full-duplex UART on the one engine
-- **Status:** active from the R180 review.
+- **Status:** done (R186 review): 3 of 3 steps (R181-R183); both directions at once in 60 words, received rate +-3.5 %.
 - **Hypothesis:** one engine can send and receive UART at once, chip-handled, at 115200 baud and 60 MHz, because transmit
   only needs a steady beat and receive only a phase: the bit loop puts out one bit per pass and exists once per quarter
   bit of receive phase, so the program counter holds the phase, X counts transmit bits and Y receive bits.

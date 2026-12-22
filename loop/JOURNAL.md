@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R186 · 2026-12-23 00:27 · REVIEW · F1 closed; H1 (the host's side) opened
+**Hypothesis:** With the protocols and the documents done, what a judge still cannot find in the repository decides the next work.
+**Why a review now:** 186 is a multiple of 6.
+**Did:** INBOX empty; CI green through R184, R185's push still running. Read R181-R185. LESSONS: C43 promoted to **L31** (feed the
+model every bit pattern the hardware can hold; second case R185), **L32** new (take the source away from a cold reader and give
+them a job). FUNDAMENTALS item 12: emptying the queues is part of reprogramming. DIRECTIONS: F1 closed, B9 marked paused
+as decided in R174, H1 written.
+**Decision:** F1 done, 3 of 3 steps. **A ninth held-out model: no.** Every primitive the frozen ISA reaches is covered, and one
+more would add a count, not information. **Next, H1:** a tested host library and register settings that tools can read. It
+serves the flexibility score's visibility, needs no RTL change and no `gh`.
+**Time against phases:** 8 days of Explore left; H1 needs about a session. Converge's risk is CI, not the design: the
+promoted tree has never run in the real `test`, `docs` and `gds` workflows. Asked in STATUS.
+**Measured:** no design, test or bench change since R185 (169/169, `src/` 3/3); `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done.
+**Lesson:** L31, L32.
+**Inbox:** none open.
+**Next:** R187, H1 step 1.
+
+---
+
 ## R185 · 2026-12-23 00:26 · WORK · C0: second cold read, by a reader with only the datasheet
 **Hypothesis:** R179's reader had the source beside the documents, so what is missing from the datasheet alone did not show;
 a reader who must write the host side and encode words by hand from it will have to guess there.

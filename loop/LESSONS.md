@@ -243,12 +243,18 @@ every false assertion and planted fault gave a real counterexample within 3 cloc
 when it is about the port itself. *Evidence: R116, R117 (same tool and design, opposite reachability).
 Confidence: medium.*
 
-## Candidates (from work runs, to be judged in the next review)
+**L31. A model that is the specification must be fed every bit pattern the hardware can hold, not only what the encoder
+writes.** D1's encoder refuses odd pin counts and never sets unused operand bits, so 2000 random programs built with it
+could not show that the model read a count of 0 as no pins (RTL: 8) or took OUT's and IN's ignored bits [9:8] as part of
+the destination. Both were found by reading, by someone who took the documents literally. Give the random test a
+layer below the encoder: raw words, raw registers. *Evidence: R179, R185 (two cases, one design). Confidence: medium.*
 
-- **C43 (R179). An encoder that refuses unusual codes hides how the model and the RTL treat them.** D1's `setcfg` accepts counts
-  1-8, so no test, the 2000 random programs included, could show that the model took a count of 0 as no pins where the
-  RTL takes 8. Write each raw register once with every code the hardware can hold. *Evidence: R179 (one case, found by a
-  reader who used 0). Confidence: low.*
+**L32. To find what a document leaves out, take the source away from the reader and give them a job.** R179's cold reader
+had the RTL beside the datasheet and reported unclear wording; R185's had the datasheet alone and had to write a driver
+and encode words by hand: that showed no operand encodings, no way to empty a FIFO and a read that can lose a word.
+*Evidence: R179, R185 (same documents, two set-ups). Confidence: medium.*
+
+## Candidates (from work runs, to be judged in the next review)
 
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
@@ -297,6 +303,7 @@ Confidence: medium.*
   every path, where a simulation covers only the paths it takes; it cannot cover PULL and PUSH, so measure the host
   latency those allow (3 etu, 17856 clocks). *Evidence: R145 (paper), R151-R153 (RTL, no violations). One program, so
   one case. Confidence: low.*
+- (R186: C43 (R179) promoted to L31 with R185's second case; L32 new from the two cold reads. C25-C39 unchanged.)
 - (R162: C42 (R160, a limit met exactly) merged into L7 beside R142's hidden margin: two cases of one shape. None
   promoted. C25-C39 unchanged.)
 - (R156: C40 merged into C39: the same program and cause. C41 (R152, the host keeps the data of a repetition, the chip
