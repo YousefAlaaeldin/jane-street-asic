@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R170 · 2026-12-22 21:21 · WORK · B9 model 8 (1-Wire device), step 3: margins
+**Hypothesis:** The device's own times (sample at 30 us, a sent 0 of 30 us, presence 30 + 120 us) sit in the middle of
+their bands, so only the host's answer and the path between bytes are tight.
+**Did:** INBOX empty. Three tests in `explore/pio/test/test.py`: `test_owd_margins_model`,
+`test_owd_reset_any_time_model`, `test_owd_silent` (RTL). No program, bench or RTL change in this step.
+**Measured:** clock 5 % fast and slow against the fastest and the slowest master: clean (four of four); 60 % off: wrong,
+as it should be. Host answer 25 us after the RX word: clean with the fastest master; 35 us: wrong; so the deadline is
+about 30 us (1800 clocks at 60 MHz; a status poll, a read and a write over SPI made it on the RTL in R169). A reset in
+place of each of the 8 slots of a received byte, of a sent 0x00 and of a sent 0xFF: presence and the right next answer
+24 of 24, no violation (this sweep found R169's first draft too slow between bytes). From reset, with no host data and
+then with a host on an idle line: never pulls, 30000 clocks. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+Not run: the rest of the suite (R171 runs it).
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R171, step 4: the listing `programs/onewire_device.pio` against frozen words, the datasheet rows, the full suite.
+
+---
+
 ## R169 · 2026-12-22 21:20 · WORK · B9 model 8 (1-Wire device), steps 1 and 2: paper count and the program: passed
 **Hypothesis:** If receiving is treated as sending 1s (as the 1-Wire master program does from the other side), one
 slot loop serves both directions, and a reset is only a low that outlasts the loop's timeout; so the device fits in

@@ -1143,6 +1143,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** model 8, steps 1-2 (R169): **passed**, chip-handled, 24 words (paper: about 25): one loop for both
   directions, reset by a timeout on the low, the next byte fetched inside the last slot. Held-out D1 17 -> 18 (17
   chip-handled + 1 host-assisted).
+- **Progress:** model 8, step 3 (R170): clock +-5 % against the fastest and slowest master, host answer due in about 30
+  us, a reset in place of any of 24 slots, silent from reset.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

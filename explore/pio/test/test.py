@@ -7408,3 +7408,77 @@ async def test_owd_heldout(dut):
     want = [True, bytes(OWD_ROM), True, bytes(sh.scratch + [crc8(sh.scratch)])]
     assert got == want and m.violations == [], (got, m.violations)
     assert sh.log == ["reset", 0x33, "reset", 0xCC, 0xBE], sh.log
+
+
+# ---- R170 (B9 model 8, step 3): 1-Wire device margins (no RTL change, no bench change) ----
+
+async def owd_short(m):
+    out = [await m.reset()]
+    await m.write(0xCC, 0x4E, 0x12, 0xF0, 0x1F)
+    out.append(await m.reset())
+    await m.write(0xCC, 0xBE)
+    out.append(await m.read(9))
+    return out
+
+
+OWD_SHORT_WANT = [True, True, OWD_WANT[4]]
+
+
+@cocotb.test()
+async def test_owd_margins_model(dut):
+    """R170 (model): the design's clock 5 % fast and slow against the fastest and the slowest master is clean, 60 % slow
+    is not (the sample, 30 us, would fall after a written 0 has ended). The host's deadline is the time from a byte's
+    push, 30 us into its last slot, to the next slot: 25 us late is clean with the fastest master, 35 us is not."""
+    for timing in (OWH_FAST, OWH_SLOW):
+        for scale in (0.95, 1.05):
+            got, m, _ = await owd_run(dut, owd_short, False, timing=timing, scale=scale)
+            assert got == OWD_SHORT_WANT and m.violations == [], (timing, scale, got, m.violations)
+    got, m, _ = await owd_run(dut, owd_short, False, timing=OWH_FAST, scale=0.4)
+    assert got != OWD_SHORT_WANT, "a sample 75 us into the slot was right"
+    for late_us, clean in ((25, True), (35, False)):
+        got, m, _ = await owd_run(dut, owd_short, False, timing=OWH_FAST, late=late_us * 16)
+        assert (got == OWD_SHORT_WANT and m.violations == []) == clean, (late_us, got, m.violations)
+
+
+@cocotb.test()
+async def test_owd_reset_any_time_model(dut):
+    """R170 (model): a reset opened in place of each of the 8 slots of a received byte, and of a sent 0x00 and 0xFF (so
+    also while the device owes a 0): presence every time, and the next command is answered right."""
+    want = OWD_WANT[4]
+
+    async def session(m):
+        out = []
+        for scratch_byte in (None, 0, 1):              # receiving; sending TH = 0x00; sending TL = 0xFF
+            for slot in range(8):
+                await m.reset()
+                if scratch_byte is None:
+                    for _ in range(slot):
+                        await m._slot(m.t.one)
+                else:
+                    await m.write(0xCC, 0x4E, 0x00, 0xFF, 0x1F)
+                    await m.reset()
+                    await m.write(0xCC, 0xBE)
+                    await m.read(2 + scratch_byte)
+                    for _ in range(slot):
+                        await m._slot(m.t.read, m.t.sample)
+                out.append(await m.reset())
+                await m.write(0x33)
+                out.append(await m.read(1) == bytes(OWD_ROM[:1]))
+        return out
+    got, m, _ = await owd_run(dut, session, False, timing=OWH_FAST)
+    assert got == [True] * 48 and m.violations == [], (got, m.violations)
+
+
+@cocotb.test()
+async def test_owd_silent(dut):
+    """R170 (RTL): from reset with no host data, and then on an idle line with a host, the device never pulls (L25)."""
+    host = await reset(dut)
+    line_high = in_bit(dut, "uio_in", 0)
+    line_high(1)
+    await load(host, pa.assemble_text(OWD_TEXT)[0], clkdiv=15, **OWD_CFG)
+    await start(host)
+    for k in range(30_000):
+        await FallingEdge(dut.clk)
+        assert int(dut.uio_oe.value) == 0, k
+        if k == 10_000:
+            await host.transfer(pa.write_fifo(0))
