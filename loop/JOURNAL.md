@@ -17,6 +17,25 @@ Template:
 
 ---
 
+## R192 · 2026-12-23 01:14 · REVIEW · H1 and V3 closed; T1 (the chip as an I2C target) opened
+**Hypothesis:** The most useful thing left before Converge is one a user would try first and the documents cannot answer yet.
+**Why a review now:** 192 is a multiple of 6.
+**Did:** INBOX empty; CI: nothing red, `gds` runs from R185 on still going. Read R187-R191. LESSONS: C44 merged into **L25** (from
+reset is not enough: check what a program takes from its start), C45 into **L7** (sweep faults mechanically). FUNDAMENTALS item 12:
+output values are part of what switching must restore. DIRECTIONS: H1 closed (3 of 4 steps), V3 closed (1 of 2), T1 written.
+**Decision:** H1 met its aim: one chip, five protocols, one reset, from files and a library. V3's hypothesis was wrong by 8 test
+gaps, now closed, and found no design fault. A ninth held-out model: still no, for R186's reason. **Next, T1:** I2C in the target
+role, the one gap among the three protocols the competition names. It may fail on the one-pin-branch limit; that is worth
+knowing before a judge asks. It does not raise the score: a second role is not counted.
+**Time against phases:** 8 days of Explore left, T1 needs about a session.
+**Measured:** the whole suite with R191's tests is running in the promoted tree; its result goes into the next entry.
+**Result:** done.
+**Lesson:** L7 and L25 extended.
+**Inbox:** none open.
+**Next:** R193, T1 step 1: paper count, then the program on the model.
+
+---
+
 ## R191 · 2026-12-23 01:13 · WORK · C44 tested: what the 28 programs take from the state they start in
 **Hypothesis:** More programs than the three found in R189 depend on what a reset leaves, and a check over all paths can list them.
 **Did:** INBOX empty; CI: nothing red. `start_dependence`: over every path of a program's control flow, which of X, Y and OSR it

@@ -1178,8 +1178,24 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
+## T1 the chip as an I2C target
+- **Status:** active from the R192 review.
+- **Hypothesis:** D1 can be the addressed device on an I2C bus (START found, address compared on the chip, ACK, bytes both
+  ways, STOP) within 64 words, using clock stretching where it needs time.
+- **Why:** UART and SPI work in both roles; I2C, the third protocol the competition names, only as master. It is the first
+  thing a user would try next, and the hard part, START and STOP (SDA moving while SCL is high), is the "one pin-branch
+  source" limit in a new place: a target must watch two lines.
+- **What counts:** a second role of a designed protocol: it is not a held-out and the score stays 17. The bench has the partner
+  already (`I2cMaster`), so no bench change is needed.
+- **Steps (budget 4):** (1) paper count, then the program on the model; (2) the RTL against `I2cMaster`, address match and
+  mismatch, write, read, repeated START, a late host; (3) margins: SCL rate, from reset, STOP and START close together;
+  (4) `.pio` file and documents.
+- **Exit / park rule:** no RTL change. If it does not fit, or START cannot be told from data, after 2 steps: write the limit
+  into the datasheet with what was measured, as for Wiegand.
+- **Inherits:** the 1-Wire device (R169: answer inside the slot, the host interprets), SPI slave (R029), L20, L22, L25.
+
 ## V3 mutation sweep: how many small faults in the RTL would the tests notice?
-- **Status:** active from R190 (opened by a work step: H1's list ended before the R192 review, which judges it).
+- **Status:** done (R192 review): 1 step of a budget of 2 (R190). Opened by a work step, since H1's list ended before a review; judged right.
 - **Hypothesis:** the general tests (directed basics, random programs and host traffic, ignored bits, the race sweep, the formal
   proofs) catch every one-token fault in D1's RTL that changes what the chip does.
 - **Why:** the verification page rests on 17 faults chosen by hand, by the author of the tests. A sweep chooses without mercy.
@@ -1191,7 +1207,7 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Inherits:** L7, `loop/ptest.py`'s way of running copies.
 
 ## H1 the host's side: a driver, and every program ready to run
-- **Status:** active from the R186 review.
+- **Status:** done (R192 review): 3 steps of a budget of 4 (R187-R189), and R191 on what programs take from their start.
 - **Hypothesis:** if the repository holds a small tested host library and each program file carries its register settings as
   data, then running any of the 28 programs takes a few lines of Python, and "can be reprogrammed" is something a judge
   can see being done, not only read about.

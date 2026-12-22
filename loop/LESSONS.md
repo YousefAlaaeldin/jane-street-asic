@@ -45,7 +45,9 @@ settled timing never reaches, which a clock-by-clock sweep across that window do
 path that runs once per frame (a hunt after idle): sweep its margin with the least input the standard allows, since
 generous bench defaults (two opening flags) give it a second chance and hide its error. And a bench that runs both
 ends on one clock hides a minimum time programmed at exactly its limit: run each program once with the partner's
-clock 1 % off either way (R160: CEC's wait of exactly 5 bit periods failed at 1 % fast). *Evidence: R001 (CPHA), R002
+clock 1 % off either way (R160: CEC's wait of exactly 5 bit periods failed at 1 % fast). Faults chosen by hand miss what every
+test sets up the same way: a mechanical sweep of 361 one-token faults found 8 gaps (registers always written, never read from
+reset) that 17 chosen ones had not (R190). *Evidence: R001 (CPHA), R002
 (stretch 6 -> 20), R005 (3 limit mutations, 3 catches), R100 (random programs: gate and 3 mutants), R101 (random
 host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep), R140-R141 (HDLC's
 re-timing delay 1 instead of 10 passed at the exact rate; the rate sweep rejected it), R142 (the hunt's delay 13
@@ -191,7 +193,9 @@ UART or DMX receiver takes as a start bit and an SPI slave as a chip select. Fou
 by a from-reset check of every program (R059) in UART TX on both designs (D1's divider version low for a whole
 130-clock tick), the SPI master's CS on both, and D2's SCK rising inside that CS pulse in modes 2-3; all passed their
 tests, because each harness waits for the idle level before its model listens (L13), so the harness hid the bug.
-A harness that waits for a start condition must also check what the pins did before it.
+A harness that waits for a start condition must also check what the pins did before it. From reset is not enough either: 11 of
+D1's 28 programs drive a pin counting on the value 0 a reset left, and after a UART the I2C program drove its open-drain bus
+high (R189, R191). Check what a program takes from its start over all its paths, and restore that when switching.
 *Evidence: R055, R059 (5 programs, both designs; fixed by reordering, no size change), R075 (the 4 B4 programs,
 written with the rule, pass; each case seen to fail under a mutation), R122 and R137 (receivers checked from reset: SENT,
 Modbus RTU at 19200 baud: `uio_oe` 0 on every clock). Confidence: high.*
@@ -256,10 +260,6 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C44 (R189). A program tested only from reset hides what it takes from reset.** D1's I2C, 1-Wire and CAN receive programs count
-  on output values of 0 that no instruction of theirs sets; run after a UART, I2C drove the open-drain bus high. Run each program
-  after another one that leaves everything at its worst. *Evidence: R189 (one design; five programs run in a row).
-  Confidence: low.*
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
@@ -307,6 +307,7 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
   every path, where a simulation covers only the paths it takes; it cannot cover PULL and PUSH, so measure the host
   latency those allow (3 etu, 17856 clocks). *Evidence: R145 (paper), R151-R153 (RTL, no violations). One program, so
   one case. Confidence: low.*
+- (R192: C44 (R189, R191) merged into L25; C45 (R190) into L7. C25-C39 unchanged.)
 - (R186: C43 (R179) promoted to L31 with R185's second case; L32 new from the two cold reads. C25-C39 unchanged.)
 - (R162: C42 (R160, a limit met exactly) merged into L7 beside R142's hidden margin: two cases of one shape. None
   promoted. C25-C39 unchanged.)
