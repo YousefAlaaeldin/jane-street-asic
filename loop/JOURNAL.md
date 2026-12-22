@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R195 · 2026-12-23 01:37 · WORK · T1, spare: the I2C target through the shipped host library; session end
+**Hypothesis:** The new program runs with `tools/protoemu.py` and its file alone, also right after a program that left SDA's pin at 1.
+**Did:** INBOX empty; CI: none red ; newest green gds b09b5b6 ; going 8. `test_i2c_target_host_library`: a UART program, then the target, no reset between them, served by a loop of
+`receive` and `send`; a write, and a read of three bytes after a repeated START. LESSONS: candidates C46 and C47.
+**Measured:** passes on the first run. `promote.sh --full`: **184/184** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`. `src/`
+3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Session end (R185-R195, from 00:09):** suite 164 -> 184 tests, no RTL change, held-out still 17. The host's side exists: a library,
+registers in every program file, protocols switched without a reset; I2C works in both roles; the mutation sweep found 8 gaps in the
+tests and no fault in the design. Ended before the limit: the steps left are the R198 review's to choose. The largest open risk for
+Converge is that the promoted tree has never run in the real `docs` and `gds` workflows (STATUS, "Questions for you").
+**Next:** R196: repeat D2's suite if anything in the bench changed (nothing did), else a cold read of the new host-library and I2C
+target texts by a fresh session; R198 review: close T1, judge C46 and C47.
+
+---
+
 ## R194 · 2026-12-23 01:29 · WORK · T1 steps 3 and 4: margins of the I2C target, and what R193's text got wrong
 **Hypothesis:** The target holds at both standard bus speeds with masters 30 % off, and never moves SDA at a wrong time.
 **Did:** INBOX empty; CI: `gds` green through e6d2c86 (R185), eight still going, none red. Three tests with a monitor on the chip's

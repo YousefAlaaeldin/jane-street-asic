@@ -8591,9 +8591,8 @@ class I2cTargetHost:
         return [1 - ((v >> i) & 1) for i in range(7, -1, -1)]
 
 
-async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0, **master_kw):
-    """Bus, chip and host loop. Returns the bench master and a function that ends the bus and the host."""
-    host = await reset(dut)
+async def i2ct_bus(dut, half, hold=18, **master_kw):
+    """The two lines and the bench master on them, whose SDA follows `hold` clocks late. Returns (master, tasks)."""
     sda = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
                         observers=[in_bit(dut, "uio_in", 0)])
     scl = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 1), out_bit(dut, "uio_oe", 1))],
@@ -8610,6 +8609,13 @@ async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0, **master_k
     tasks.append(cocotb.start_soon(delayed_sda()))
     master = I2cMaster(dut.clk, lambda v: wanted.__setitem__(0, v), lambda v: scl.pull("master", v), sda.level, scl.level,
                        half_period=half, **master_kw)
+    return master, tasks
+
+
+async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0, **master_kw):
+    """Bus, chip and host loop. Returns the bench master and a function that ends the bus and the host."""
+    host = await reset(dut)
+    master, tasks = await i2ct_bus(dut, half, hold, **master_kw)
     text = program_text("i2c_target.pio")
     words = pa.assemble_text(text, {"IDLE": idle})[0]
     await load(host, words, base=0, count=2, out_base=0, out_count=1, in_base=0, in_right=False, side_base=1, side_count=1,
@@ -8744,3 +8750,35 @@ async def test_i2c_target_limits(dut):
         err = await i2ct_case(dut, **kw)
         dut._log.info(f"I2C target, {tag}: {err}")
         assert err is not None, tag
+
+
+@cocotb.test()
+async def test_i2c_target_host_library(dut):
+    """R195: the I2C target run as a user would: tools/protoemu.py, the program file, and a loop of receive and send, started
+    right after a UART program that left SDA's pin at 1, with no reset between them."""
+    host = await reset(dut)
+    tgt = I2cTargetHost(mem={0x20: 0x12, 0x21: 0x34})
+
+    @bridge
+    def before():
+        chip = chip_on(host)
+        chip.run(*file_program("uart_tx.pio"))
+        chip.send(b"x")
+        chip.run(*file_program("i2c_target.pio"), first=[tgt.reply])
+        return chip
+
+    @bridge
+    def serve(chip):
+        while tgt.log.count("stop") < 2:
+            chip.send([tgt.take(chip.receive(1)[0])])
+    chip = await before()
+    master, tasks = await i2ct_bus(dut, half=300)
+    await ClockCycles(dut.clk, 1500)
+    loop = cocotb.start_soon(serve(chip))
+    assert await master.write(0x50, [0x22, 0x56]) == [True] * 3
+    await ClockCycles(dut.clk, 300)
+    assert await master.write_read(0x50, [0x20], 3) == ([True] * 3, [0x12, 0x34, 0x56])
+    await loop
+    assert tgt.log[-1] == "stop" and tgt.log.count("restart") == 1, tgt.log
+    for t in tasks:
+        t.cancel()

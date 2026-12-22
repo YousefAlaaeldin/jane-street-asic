@@ -260,6 +260,12 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
 
 ## Candidates (from work runs, to be judged in the next review)
 
+- **C47 (R194). A test's own host stays inside the range its author needed: test each documented limit at its edge.** The I2C
+  target's text allowed 16 clocks per word, but from 14 on a run of 1s reads like the mark for a STOP; the host in the tests never
+  used more than 9. *Evidence: R194 (one case, found by a reader). Confidence: low.*
+- **C46 (R193). When two lines must be watched and only one can be tested, look at when the second one matters.** D1's I2C target
+  branches on SCL and samples SDA at both of its edges; a timeout stands in for STOP. Softens C35: it helps where one line
+  frames the other, not where either may move alone (Wiegand). *Evidence: R193-R194 (one program). Confidence: low.*
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high

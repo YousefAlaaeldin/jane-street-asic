@@ -185,3 +185,4 @@ R190,2026-12-23,5ec2588,V3,explore/pio,177,177,,17,12524,2207,,,,,,"mutation swe
 R191,2026-12-23,545ecc0,C44,explore/pio,4,4,,17,,,,,,,,"start-state dependence of all 28 programs; affected tests only, of 179"
 R193,2026-12-23,a4c00df,T1,explore/pio,179,179,,17,12524,2207,,,,,,"R191's suite in the promoted tree; new since: I2C target, 24 words, passes on the RTL (180 tests)"
 R194,2026-12-23,1889e67,T1,explore/pio,183,183,,17,12524,2207,,,,,,"I2C target margins at 100 and 400 kHz; whole suite in the promoted tree, promote_ok=1"
+R195,2026-12-23,a116acc,T1,explore/pio,184,184,,17,12524,2207,,,,,,"I2C target through the host library; whole suite in the promoted tree, promote_ok=1"
