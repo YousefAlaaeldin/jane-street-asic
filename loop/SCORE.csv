@@ -157,3 +157,4 @@ R155,2026-12-22,84394c3,B9,explore/pio,2,2,,15,,,,,,,,"datasheet: smart card rea
 R156,2026-12-22,e79ed2d,B9,bench,92,92,,15,,,,,,,,"review: model 5 closed; model 6 written (HDMI CEC, arbitration), SmartCard answer_etu; self-tests 92/92; src 3/3"
 R157,2026-12-22,e79ed2d,B9,explore/pio,130,130,,15,,,,,,,,"full suite with ptest.sh, 14 workers, 609 s (test.sh: 2297 s); planted failing and crashing tests both reported"
 R158,2026-12-22,00a3d1a,B9,explore/pio,132,132,,15,,,,,,,,"ISO reader, late card: edge taken at most 127 clocks late in the gap between RECVs, 1000 etu wait works, RTL = model; full suite 517 s with ptest.sh"
+R159,2026-12-22,c7c5fb0,B9,explore/pio,4,4,,16,,,,,,,,"B9 model 6 passed: HDMI CEC initiator with arbitration, 43 words, chip-handled, no RTL change; RTL = model in scaled time; only the 2 CEC tests + program files + info.md run"

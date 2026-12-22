@@ -1094,6 +1094,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   bands, from reset (L25); (4) the `.pio` listing. RTL tests run in scaled time (a bit is 144000 clocks at 60 MHz): the
   scale is stated and the real-rate CLKDIV checked on paper. Exit as B8: not passed in 2 program steps means tried.
   R162 review.
+- **Progress:** model 6, steps 1-2 (R159): **passed**, chip-handled, 43 words (paper: about 44): read back at 1.05 ms on
+  every 1, ACK check with stop, free-time wait, leftover host words dropped by the program; seven cases, RTL = model.
+  Held-out D1 15 -> 16 (15 chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

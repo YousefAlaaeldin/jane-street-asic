@@ -29,6 +29,7 @@ from bench.protocols.jtag import JtagTarget, IDCODE_IR, BYPASS_IR, USER_IR
 from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as SWD_OK, WAIT as SWD_WAIT, FAULT as SWD_FAULT
 from bench.protocols.sent import SentSensor, crc4 as sent_crc4, SYNC_TICKS as SENT_SYNC
 from bench.protocols.iso7816 import SmartCard, DEFAULT_ATR as ISO_ATR, parity as iso_parity, ETU as ISO_ETU
+from bench.protocols.cec import CecBus, CecInitiator, BROADCAST as CEC_BROADCAST
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -6620,3 +6621,221 @@ async def test_iso7816_reader_late_card(dut):
     assert words == model, ([hex(w) for w in words], [hex(w) for w in model])
     assert host.log == [("atr", ISO_ATR), (ISO_LATE_CMD[0][0], ISO_MEM0[5:6], b"\x90\x00")], host.log
     assert card.violations == [], card.violations
+
+
+# ---- R159 (B9 model 6, steps 1-2): HDMI CEC initiator on a shared bus (no RTL change) ----
+
+CEC_TEXT = """
+; HDMI CEC initiator with arbitration (held-out protocol, R159). One tick = 10 us (CLKDIV 600 at 60 MHz).
+; Pin 0: the CEC line, open drain (value 0, direction switched). OUT shifts left, IN shifts right, JMP pin 0.
+; Host words, a whole frame always: first [31:16] = 48 * n - 1 for n bit periods of free line (3, 5 or 7); then one
+; word per block: [31:24] the byte, [23] EOM, [22] 1 in a broadcast (the ACK's sense is inverted).
+; One RX word per frame: 1 sent and acknowledged, 0 refused at some block (the frame stopped there), 0xFFFF
+; arbitration lost (the line was released inside the bit). After 0 and 0xFFFF the program drops the frame's other words.
+        set pins, 0
+frame:  pull
+        out x, 16
+free:   jmp pin, high           ; 5 ticks per poll of a free line
+        set x, 239              ; somebody uses the line: 5 bit periods from its end
+        jmp free
+high:   jmp x--, free [3]
+        set pindirs, 1 [255]    ; start bit: low 370
+        nop [113]
+        set pindirs, 0 [77]     ; high 78 + 2 = 80
+block:  pull                    ; tick 238 of the bit before
+        set y, 8                ; 8 data bits and EOM
+bit:    set pindirs, 1 [57]     ; 0
+        out x, 1                ; 58
+        jmp !x, zero            ; 59
+        set pindirs, 0 [44]     ; 60: a 1 is released
+        jmp pin, one            ; 105: read back
+drop:   jmp y--, dbit           ; a 0: another sender won. Drop the rest of this block
+        jmp last
+dbit:   out x, 1
+        jmp drop
+one:    jmp next [132]          ; 106
+zero:   nop [89]                ; 60
+        set pindirs, 0 [88]     ; 150: a 0 is released
+next:   jmp y--, bit            ; 239
+        set pindirs, 1 [59]     ; ACK, sent as a 1; X keeps EOM
+        set pindirs, 0 [43]     ; 60
+        out y, 1                ; 104: 1 = broadcast
+        jmp pin, ahigh          ; 105
+        jmp !y, good            ; 106: low, accepted if directed
+bad:    set y, 0 [130]          ; 107: refused; to the end of the bit
+last:   jmp !x, dnext           ; not the last block: drop the next one too
+done:   in y, 32
+        push
+        jmp frame
+ahigh:  jmp !y, bad             ; 106: high, refused if directed
+good:   jmp !x, block [130]     ; 107: more blocks
+        set y, 1
+        jmp done
+dnext:  pull
+        out null, 8
+        out x, 1                ; its EOM
+        jmp last
+"""
+CEC_CFG = dict(base=0, count=1, out_base=0, out_count=1, shift_right=False, in_base=0, in_right=True, jmp_pin=0)
+CEC_OK, CEC_NACK, CEC_LOST = 1, 0, 0xFFFF
+CEC_DIV = 4                     # scaled time: 4 clocks per 10 us tick, a bit is 960 clocks (144000 at the real rate)
+
+
+def cec_words(data, free):
+    """The host's words for one frame: `free` bit periods, then the blocks."""
+    return [(48 * free - 1) << 16] + [b << 24 | int(i == len(data) - 1) << 23 | int(data[0] & 15 == CEC_BROADCAST) << 22
+                                      for i, b in enumerate(data)]
+
+
+async def cec_run(dut, frames, rtl, rival=None, prog=None, div=CEC_DIV, max_clocks=400_000, runs=None, scale=1.0,
+                  word_every=None, **bus_kw):
+    """`frames`: (bytes, free) for the design. `rival(initiator)`: a coroutine for a second initiator on the line, at
+    its first instruction when the program starts. On the RTL or, with rtl False, on the reference engine (L21).
+    `runs` gets the design's drive as [level, clocks] runs. `scale`: the bus's microsecond against the design's.
+    `word_every` (engine only): ticks from one block word to the next, for a host that delivers just in time. Returns
+    (RX words, bus model, the rival's result)."""
+    us = div / 10 * scale
+    prog = prog or pa.assemble_text(CEC_TEXT)[0]
+    words, queue = [], [w for data, free in frames for w in cec_words(data, free)]
+    hist, eng, ck = [], None, None
+    if rtl:
+        host = await reset(dut)
+        val, oe = out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0)
+    else:
+        ck = cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
+        eng = pa.Engine(prog, pins_in=lambda t: hist[t - 2] if t >= 2 else 1, clkdiv=div, **CEC_CFG)
+        val, oe = (lambda: eng.pins_out & 1), (lambda: eng.pins_oe & 1)
+    line = OpenDrainLine(dut.clk, pullers=[design_puller(val, oe)], observers=[in_bit(dut, "uio_in", 0)] if rtl else [])
+    lt = cocotb.start_soon(line.run()) if rtl else None
+    if rtl:
+        await load(host, prog, clkdiv=div, **CEC_CFG)
+        n, queue = min(len(queue), pa.FIFO_DEPTH), queue
+        await host.transfer(pa.write_fifo(*queue[:n]))
+        queue = queue[n:]
+        await start(host)
+    bus = CecBus(dut.clk, line, us, **bus_kw)
+    cocotb.start_soon(bus.run())
+    rt = cocotb.start_soon(rival(CecInitiator(dut.clk, line, us, "rival"))) if rival else None
+    clocks, due = [0], [0]
+    # the first block word is pulled after 5 free bit periods and the start bit (minus its last 2 ticks)
+    first_block = (5 * 240 + 448) * div
+
+    async def drive():
+        while True:
+            await FallingEdge(dut.clk)
+            clocks[0] += 1
+            if eng:
+                hist.append(line.level())
+                words.extend(eng.rx)
+                eng.rx = []
+                while queue and len(eng.fifo) < pa.FIFO_DEPTH and (word_every is None or clocks[0] >= due[0]):
+                    eng.fifo.append(queue.pop(0))
+                    if word_every and len(queue) < len(frames[0][0]):       # the frame word and first block at once
+                        due[0] = (clocks[0] if due[0] else first_block) + word_every * div
+                eng.step()
+            if runs is not None:
+                v = oe()
+                if runs and runs[-1][0] == v:
+                    runs[-1][1] += 1
+                else:
+                    runs.append([v, 1])
+    dt = cocotb.start_soon(drive())
+    while len(words) < len(frames) or (rt and not rt.done()):
+        assert clocks[0] < max_clocks, f"no end: {[hex(w) for w in words]} {bus.log}"
+        if not rtl:
+            await ClockCycles(dut.clk, 20)
+            continue
+        st = await status(host)
+        if st & 0x20:
+            words += await read_words(host, 1)
+        elif queue and (st >> 2) & 7 < pa.FIFO_DEPTH:
+            await host.transfer(pa.write_fifo(queue.pop(0)))
+        else:
+            await ClockCycles(dut.clk, 50)
+    await ClockCycles(dut.clk, round(3000 * us))     # past the longest bit: an unfinished frame is logged
+    dt.cancel()
+    bus.stop()
+    if lt:
+        line.stop()
+    await ClockCycles(dut.clk, 3)
+    if ck:
+        ck.cancel()               # many runs in one test: a clock left running slows every later one
+    return words, bus, rt.result() if rt else None
+
+
+# (name, the design's frames, bus options, the rival, RX words, the bus's log). Initiator 4; the follower is 0.
+def cec_rival(data, **kw):
+    async def go(ini):
+        return await ini.send(data, **kw)
+    return go
+
+
+CEC_CASES = [
+    ("frame", [(b"\x40\x44\xa5", 5)], {}, None, [CEC_OK], [("ok", b"\x40\x44\xa5")]),
+    ("refused, retried after 3, next after 7, broadcast, poll",
+     [(b"\x40\x82\x10\x00", 5), (b"\x40\x82\x10\x00", 3), (b"\x4f\x36", 7), (b"\x45", 7)], {"refuse": (1,)}, None,
+     [CEC_NACK, CEC_OK, CEC_OK, CEC_NACK],
+     [("nack", b"\x40\x82"), ("ok", b"\x40\x82\x10\x00"), ("ok", b"\x4f\x36"), ("nack", b"\x45")]),
+    ("refused broadcast", [(b"\x4f\x82\x10\x00", 5), (b"\x40", 3)], {"refuse": (1,)}, None, [CEC_NACK, CEC_OK],
+     [("nack", b"\x4f\x82"), ("ok", b"\x40")]),
+    ("arbitration won in bit 1", [(b"\x40\xc3", 5)], {}, cec_rival([0x80, 0x5A], contend=True), [CEC_OK],
+     [("ok", b"\x40\xc3")]),
+    ("arbitration won in bit 4", [(b"\x40\xc3", 5)], {}, cec_rival([0x50, 0x5A], contend=True, offset_us=100), [CEC_OK],
+     [("ok", b"\x40\xc3")]),
+    ("arbitration lost in bit 1, sent again", [(b"\x80\xc3\x11", 5), (b"\x80\xc3\x11", 5)], {},
+     cec_rival([0x40, 0x5A], contend=True), [CEC_LOST, CEC_OK], [("ok", b"\x40\x5a"), ("ok", b"\x80\xc3\x11")]),
+    ("arbitration lost in bit 4, sent again", [(b"\x50\xc3\x11", 5), (b"\x50\xc3\x11", 5)], {},
+     cec_rival([0x40, 0x5A], contend=True, offset_us=100), [CEC_LOST, CEC_OK],
+     [("ok", b"\x40\x5a"), ("ok", b"\x50\xc3\x11")]),
+]
+
+
+async def cec_case(dut, case, rtl, **kw):
+    """Runs a case; returns the list of what is wrong (empty: it passed) and the RX words."""
+    name, frames, bus_kw, rival, want, log = case
+    words, bus, other = await cec_run(dut, frames, rtl, rival=rival, **{**bus_kw, **kw})
+    bad = []
+    if words != want:
+        bad.append(("words", [hex(w) for w in words]))
+    if bus.log != log:
+        bad.append(("log", bus.log))
+    if bus.violations:
+        bad.append(("violations", bus.violations))
+    if rival and other != ("ok" if CEC_LOST in want else "lost"):
+        bad.append(("rival", other))
+    return bad, words
+
+
+@cocotb.test()
+async def test_cec_heldout_model(dut):
+    """R159 (model): the HDMI CEC initiator from a program alone. Every case of CEC_CASES on the reference engine: a
+    frame, a refused block (the frame stops there, its queued words are dropped, the retry starts after 3 bit periods
+    and the next frame after 7), a broadcast and a refused broadcast (ACK inverted), a poll nobody answers, and
+    arbitration won and lost in the first and in the last bit of the initiator address; the winner's frame arrives
+    whole and the bus model reports no timing violation. Planted faults, each caught: a program that does not read
+    back its 1s, one that ignores a refusal, one that does not wait again when another sender takes the line."""
+    for case in CEC_CASES:
+        bad, _ = await cec_case(dut, case, rtl=False)
+        assert not bad, (case[0], bad)
+    for old, new, k in (("jmp pin, one ", "jmp one ", 5), ("bad:    set y, 0 [130]", "bad:    jmp good", 1),
+                        ("        set x, 239", "        nop", 5)):
+        assert CEC_TEXT.count(old) == 1, old
+        try:
+            bad, _ = await cec_case(dut, CEC_CASES[k], rtl=False, prog=pa.assemble_text(CEC_TEXT.replace(old, new))[0])
+        except AssertionError as e:
+            bad = [("no end", str(e))]
+        assert bad, f"planted fault not caught: {old!r} -> {new!r}"
+
+
+@cocotb.test()
+async def test_cec_heldout(dut):
+    """Held-out protocol HDMI CEC, the design as an initiator that shares the bus (R159), on the RTL in scaled time (4
+    clocks per 10 us tick): every case of CEC_CASES gives the model's RX words, the right log and no violations; for
+    the single frame the design's drive equals the reference engine's clock for clock from its first falling edge."""
+    for case in CEC_CASES:
+        bad, words = await cec_case(dut, case, rtl=True)
+        assert not bad, (case[0], bad)
+    rtl_runs, model_runs = [], []
+    await cec_case(dut, CEC_CASES[0], rtl=True, runs=rtl_runs)
+    await cec_case(dut, CEC_CASES[0], rtl=False, runs=model_runs)
+    assert len(model_runs) == 2 * 31 + 1 and rtl_runs[1:-1] == model_runs[1:-1], (rtl_runs, model_runs)

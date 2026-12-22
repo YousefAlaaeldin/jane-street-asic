@@ -17,6 +17,37 @@ Template:
 
 ---
 
+## R159 · 2026-12-22 20:21 · WORK · B9 model 6 (HDMI CEC initiator), steps 1 and 2: paper count and the program: passed
+**Hypothesis:** If the chip reads the line back at 1.05 ms on every 1 it sends and jumps out when it is 0, arbitration
+costs a branch and not a counter, so an initiator with arbitration, ACK check and free-time wait fits well under 64
+words with no RTL change.
+**Paper count (L18, before the first run):** about 44 words. A tick of 10 us (CLKDIV 600) makes every CEC time a whole
+number of ticks inside one or two delays (0.6 ms = 60, 1.05 = 105, 1.5 = 150, 2.4 = 240, 3.7 = 370). X holds the bit
+just sent, and after the 9th bit EOM; Y counts bits, then holds the broadcast flag for the ACK. Free time: a 5-tick
+poll; a busy line reloads 5 bit periods, which is the rule after another sender's frame. **What the host does:** the
+frame's bytes, EOM, the broadcast flag, n = 3, 5 or 7, and whether to retry. **What was expected to be hard:** words of
+a stopped frame are still queued (L29), so the program drops them itself up to the block with EOM (8 words).
+**Did:** INBOX empty; CI: `test`, `docs` green on 00a3d1a, gds running. Both steps in one, because the count left 20
+words of room and no open question. In `explore/pio/test/test.py` only: `CEC_TEXT`, `cec_run` (engine or RTL, with a
+rival), seven cases in `CEC_CASES`, `test_cec_heldout_model`, `test_cec_heldout`. README row.
+**Measured:** **43 words.** Model first (L21), right on the first run; then the RTL in scaled time (4 clocks per tick,
+a bit is 960 clocks; at 60 MHz the real rate is CLKDIV 600, 144000 clocks a bit, on paper only). All seven cases give
+the right result words and frame log with no violations on both: a frame; a refused block (stopped there), its retry
+after 3 bit periods, the next frame after 7, a broadcast, a poll nobody answers; a refused broadcast; arbitration
+won and lost, in the 1st and in the 4th address bit, the winner's frame whole each time and the loser sent again. For
+the single frame the RTL's drive equals the reference engine's clock for clock. Planted faults caught, 3 of 3: no read
+back, a refusal ignored, no new wait when the line is taken. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+Not run: the rest of D1's suite (132/132 in R158; no shared harness code changed).
+**Result:** worked. By the split fixed in R156 (withdrawal, ACK check with stop, free-time wait all on the chip) it is
+**chip-handled: held-out D1 15 -> 16 (15 chip-handled + 1 host-assisted).** The program checks every data bit it sends
+as a 1, not only the 4 address bits, so a line held low later in the frame is also reported as lost.
+**Lesson:** none new; arbitration needed no new primitive (read back, L27, plus JMP PIN), as FUNDAMENTALS 11b supposed.
+**Inbox:** none open.
+**Next:** R160, step 3: margins (a rival that starts first from its own count, ACK 0 and 350 us, the clock's
+tolerance, a late host, 16 blocks, from reset).
+
+---
+
 ## R158 · 2026-12-22 20:18 · WORK · B9 model 5 (ISO 7816-3 T=0 reader): a card that answers late
 **Hypothesis:** If the card's answer starts while the program is between two RECVs (about 10 instructions in which it
 does not look at the line), the start edge is taken late by at most those instructions, far inside the 0.2 etu a
