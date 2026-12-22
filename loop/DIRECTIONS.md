@@ -1117,6 +1117,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   = model: power-on, two lines of text, read back, a custom character; (3) margins: every bus time against its limit in
   clocks, read delay 1 to 22 clocks, a slow display, a display that never gets ready, from reset (L25); (4) the
   `.pio` listing and the datasheet. Exit as B8. R168 review.
+- **Progress:** model 7, steps 1-2 (R163): **passed**, chip-handled, 41 words (paper: about 42): OUT window on D4-D7, RW
+  and E on side-set, RS by SET, busy flag polled by the program; a whole session, RTL = model. Held-out D1 16 -> 17
+  (16 chip-handled + 1 host-assisted).
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

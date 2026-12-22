@@ -17,6 +17,34 @@ Template:
 
 ---
 
+## R163 · 2026-12-22 20:44 · WORK · B9 model 7 (HD44780 on a 4-bit bus), steps 1 and 2: paper count and the program: passed
+**Hypothesis:** If the four data pins are the OUT window, RW and E are the two side-set pins and RS is a SET pin, every
+bus phase is one instruction with a delay, and a controller that polls the busy flag itself fits in about 42 words.
+**Paper count (L18, before the first run):** about 42 words. The windows overlap on purpose: SET covers all seven pins
+(directions, RS), OUT only D4-D7, and side-set wins over SET on RW and E. Y counts the polls the host allows (and the
+power-on waits, in steps of 64 clocks); JMP PIN reads the busy flag on D7. The bus runs at CLKDIV 1, so the
+datasheet's nanoseconds are delays in clocks. The host gives bytes with RS and RW, and the power-on script.
+**Did:** INBOX empty; CI: `test`, `docs` green so far this session, gds runs in progress. In
+`explore/pio/test/test.py` only: `LCD_TEXT`, `lcd_run` (engine or RTL), `test_lcd_heldout_model`, `test_lcd_heldout`.
+README row.
+**Measured:** **41 words**, right on the first run, model first (L21). Session: power-on by instruction (3, 3, 3, 2 with
+40 ms, 4.1 ms, 100 us, 37 us), function set, display on, clear, entry mode, "Hello" and "chip" on two lines, a custom
+character, three characters and the address counter read back. Model and RTL: right contents, right bytes, no bus
+violation; 139 status polls, all by the program. Bus times are the real 60 MHz ones; the display's internal
+microseconds run 10 times faster. Four preloaded accesses drive the pins exactly as the reference engine, clock for
+clock. Planted faults caught, 4 of 4: busy flag ignored, bus not released for a read, data changed as E falls, the
+40 ms wait halved. **One change before this commit:** the first version's E cycle was exactly the limit, 60 clocks
+(1000 ns), found by measuring the pins for R164; delays widened to 63 clocks (L7's new sentence, met again the same
+day). `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the rest of D1's suite (no shared code changed).
+**Result:** worked. By the split fixed in R162 it is **chip-handled: held-out D1 16 -> 17 (16 chip-handled + 1
+host-assisted).** The first parallel bus: seven pins, four of them turned round in the middle of an access.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R164, step 3: margins (each bus time asserted on the pins, read delay, a slow display, one that never gets
+ready, from reset).
+
+---
+
 ## R162 · 2026-12-22 20:40 · REVIEW · B9: model 6 closed, model 7 (HD44780 on a parallel bus) written
 **Hypothesis:** If the next model tests the one kind of pin use no held-out has had, a parallel data bus turned round
 for reads, its result says something about D1's OUT window, pin directions and side-set together.

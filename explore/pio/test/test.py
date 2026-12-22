@@ -30,6 +30,7 @@ from bench.protocols.swd import SwdLine, SwdTarget, parity as swd_parity, OK as 
 from bench.protocols.sent import SentSensor, crc4 as sent_crc4, SYNC_TICKS as SENT_SYNC
 from bench.protocols.iso7816 import SmartCard, DEFAULT_ATR as ISO_ATR, parity as iso_parity, ETU as ISO_ETU
 from bench.protocols.cec import CecBus, CecInitiator, BROADCAST as CEC_BROADCAST
+from bench.protocols.hd44780 import Lcd
 
 CLK_PERIOD_PS = 16_666  # ~60 MHz
 
@@ -6892,3 +6893,201 @@ async def test_cec_clock_skew_model(dut):
         for scale in (0.99, 1.01):
             bad, _ = await cec_case(dut, case, rtl=False, scale=scale)
             assert not bad, (case[0], scale, bad)
+
+
+# ---- R163 (B9 model 7, steps 1-2): HD44780 character display on a 4-bit parallel bus (no RTL change) ----
+
+LCD_TEXT = """
+; HD44780 display controller, 4-bit bus (held-out protocol, R163). CLKDIV 1: delays are 60 MHz clocks.
+; Pins: 0-3 D4-D7 (both ways), 4 RS, 5 RW, 6 E. Side-set: bit 0 RW, bit 1 E. SET window pins 0-6, OUT window pins 0-3.
+; OUT shifts left, IN shifts left, JMP pin 3 (D7: the busy flag).
+; Host words. Power-on pulse: [31] 1, [30:15] wait before it (n + 1 times 64 clocks), [14:11] the nibble.
+; Access: [31] 0, [30:15] busy polls allowed - 1, [14] RS, [13] 1 = read, [12:5] the byte to write.
+; RX words: a byte read is [7:0]; 0xFFFF = the display stayed busy (the access was not made).
+        set pins, 0             side 0
+        set pindirs, 0x70       side 0          ; RS, RW, E driven; D4-D7 released
+disp:   pull                    side 0
+        out x, 1                side 0
+        out y, 16               side 0
+        jmp !x, access          side 0
+        set pindirs, 0x7F       side 0          ; power-on: a single pulse after a wait
+pwait:  jmp y--, pwait          side 0 [63]
+        out pins, 4             side 0 [7]
+        nop                     side 2 [29]
+        jmp disp                side 0 [29]
+access: set pindirs, 0x70       side 0          ; release the bus, then RW 1, RS 0
+        set pins, 0             side 1 [7]
+poll:   nop                     side 3 [27]
+        jmp pin, busy           side 3          ; BF, 26 clocks after E rose
+        nop                     side 1 [33]     ; ready: the second nibble's pulse
+        nop                     side 3 [29]
+        out x, 1                side 1 [31]     ; RS
+        jmp !x, rsok            side 1
+        set pins, 0x10          side 1
+rsok:   out x, 1                side 1 [3]      ; read?
+        jmp !x, write           side 1
+        nop                     side 3 [27]
+        in pins, 4              side 3
+        nop                     side 1 [33]
+        nop                     side 3 [27]
+        in pins, 4              side 3
+        jmp give                side 1 [31]
+busy:   nop                     side 1 [33]
+        nop                     side 3 [29]
+        jmp y--, poll           side 1 [32]
+        in y, 32                side 1          ; never ready
+give:   push                    side 1
+        jmp disp                side 0
+write:  set pindirs, 0x7F       side 0          ; RW 0, drive the bus
+        out pins, 4             side 0 [11]
+        nop                     side 2 [29]
+        nop                     side 0 [20]     ; the nibble holds after E falls; E cycle 63 (at least 60)
+        out pins, 4             side 0 [11]
+        nop                     side 2 [29]
+        jmp disp                side 0 [29]
+"""
+LCD_CFG = dict(base=0, count=7, out_base=0, out_count=4, shift_right=False, in_base=0, in_right=False, jmp_pin=3,
+               side_base=5, side_count=2)
+LCD_US = 6                      # the display's microsecond in clocks: 10 times faster inside, bus times unscaled
+LCD_BUSY = 0xFFFF
+
+
+def lcd_pulse(v, us_):
+    """A power-on pulse of nibble v at least `us_` microseconds after the last."""
+    return 1 << 31 | (us_ * LCD_US // 64) << 15 | v << 11
+
+
+def lcd_word(b=0, rs=0, read=0, tries=3000):
+    return (tries - 1) << 15 | rs << 14 | read << 13 | b << 5
+
+
+LCD_POWER = [lcd_pulse(3, 40000), lcd_pulse(3, 4100), lcd_pulse(3, 100), lcd_pulse(2, 37)]
+LCD_SESSION = LCD_POWER + [lcd_word(b) for b in (0x28, 0x0C, 0x01, 0x06)] + [lcd_word(b, 1) for b in b"Hello"] + \
+    [lcd_word(0xC0)] + [lcd_word(b, 1) for b in b"chip"] + [lcd_word(0x48)] + \
+    [lcd_word(b, 1) for b in (0x15, 0x0A, 0x1F)] + [lcd_word(0x81)] + [lcd_word(0, 1, 1)] * 3 + [lcd_word(0, 0, 1)]
+LCD_SESSION_RX = [ord("e"), ord("l"), ord("l"), 0x04]
+
+
+async def lcd_run(dut, words, n_rx, rtl, prog=None, trace=None, max_clocks=1_500_000, **lcd_kw):
+    """Feeds the host words, returns (RX words, the display) once `n_rx` words have come back and every word was
+    taken. On the RTL or, with rtl False, on the reference engine (L21). `trace` gets (uio_out, uio_oe) per clock."""
+    prog, queue, rx, ck, eng, hist = prog or pa.assemble_text(LCD_TEXT)[0], list(words), [], None, None, []
+    if rtl:
+        host = await reset(dut)
+        get = lambda: (int(dut.uio_out.value), int(dut.uio_oe.value))
+        setters = [in_bit(dut, "uio_in", k) for k in range(4)]
+    else:
+        ck = cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_PS, unit="ps").start())
+        eng = pa.Engine(prog, pins_in=lambda t: hist[t - 2] if t >= 2 else 15, **LCD_CFG)
+        get = lambda: (eng.pins_out, eng.pins_oe)
+
+    def pins_now():
+        v, oe = get()
+        c = v & oe
+        return c >> 6 & 1, c >> 4 & 1, c >> 5 & 1, v & 15, oe & 15
+
+    def set_levels(v):
+        if rtl:
+            for k, f in enumerate(setters):
+                f(v >> k & 1)
+    lcd = Lcd(dut.clk, pins_now, set_levels, us=LCD_US, **lcd_kw)
+    if rtl:
+        await load(host, prog, **LCD_CFG)
+        await host.transfer(pa.write_fifo(*queue[:pa.FIFO_DEPTH]))
+        del queue[:pa.FIFO_DEPTH]
+    cocotb.start_soon(lcd.run())
+    clocks = [0]
+
+    async def drive():
+        while True:
+            await FallingEdge(dut.clk)
+            clocks[0] += 1
+            if eng:
+                hist.append(lcd.levels())
+                rx.extend(eng.rx)
+                eng.rx = []
+                while queue and len(eng.fifo) < pa.FIFO_DEPTH:
+                    eng.fifo.append(queue.pop(0))
+                eng.step()
+            if trace is not None:
+                trace.append(get())
+    dt = cocotb.start_soon(drive())
+    if rtl:
+        await start(host)
+    empty = False
+    while len(rx) < n_rx or queue or not empty:
+        assert clocks[0] < max_clocks, f"no end: {[hex(w) for w in rx]} {lcd.log[-3:]} {lcd.violations}"
+        if not rtl:
+            await ClockCycles(dut.clk, 50)
+            empty = not eng.fifo
+            continue
+        st = await status(host)
+        empty = bool(st & 2)
+        if st & 0x20:
+            rx += await read_words(host, 1)
+        elif queue and (st >> 2) & 7 < pa.FIFO_DEPTH:
+            await host.transfer(pa.write_fifo(queue.pop(0)))
+    await ClockCycles(dut.clk, 700)          # the last access ends
+    dt.cancel()
+    lcd.stop()
+    await ClockCycles(dut.clk, 3)
+    if ck:
+        ck.cancel()
+    return rx, lcd
+
+
+def lcd_session_errors(rx, lcd):
+    bad = []
+    if rx != LCD_SESSION_RX:
+        bad.append(("rx", [hex(w) for w in rx]))
+    if (lcd.text(0, 6), lcd.text(1, 5), bytes(lcd.cgram[8:11]), lcd.on, lcd.two_lines) != \
+            (b"Hello ", b"chip ", b"\x15\x0a\x1f", True, True):
+        bad.append(("display", lcd.text(0, 6), lcd.text(1, 5), bytes(lcd.cgram[8:11])))
+    if lcd.violations:
+        bad.append(("violations", lcd.violations))
+    return bad
+
+
+@cocotb.test()
+async def test_lcd_heldout_model(dut):
+    """R163 (model): the HD44780 controller from a program alone, on the reference engine: power-on by instruction,
+    function set, display on, clear, two lines of text, a custom character, three characters and the address counter
+    read back; no bus violation, the busy flag polled by the program. Planted faults, each caught: the busy flag
+    ignored, the bus not released for a read, the nibble changed as E falls, a power-on wait cut to 1/2."""
+    rx, lcd = await lcd_run(dut, LCD_SESSION, 4, False)
+    assert lcd_session_errors(rx, lcd) == [], lcd_session_errors(rx, lcd)
+    assert lcd.polls > 2 * 20 and lcd.log[:4] == [("nibble", 3)] * 3 + [("nibble", 2)], (lcd.polls, lcd.log[:4])
+    quick = LCD_SESSION[4:]
+    for old, new, what in (("jmp pin, busy           side 3", "nop                     side 3", "violations"),
+                           ("access: set pindirs, 0x70", "access: set pindirs, 0x7F", ""),
+                           ("        nop                     side 0 [20]     ;", "        out pins, 4             side 0 [20] ;",
+                            "")):
+        assert LCD_TEXT.count(old) == 1, old
+        prog = pa.assemble_text(LCD_TEXT.replace(old, new))[0]
+        try:
+            rx, lcd = await lcd_run(dut, quick, 4, False, prog=prog, initialised=True, max_clocks=150_000)
+            bad = lcd_session_errors(rx, lcd)
+        except AssertionError as e:
+            bad = [("no end", str(e))]
+        assert bad and what in [b[0] for b in bad] + [""], (old, bad)
+    rx, lcd = await lcd_run(dut, [lcd_pulse(3, 20000)] + LCD_POWER[1:], 0, False)
+    assert lcd.violations == ["power-on step 1 under 40000 us"], lcd.violations
+
+
+@cocotb.test()
+async def test_lcd_heldout(dut):
+    """Held-out protocol HD44780 on a 4-bit parallel bus, the design as the controller (R163), on the RTL with the bus
+    at its real 60 MHz timing: the whole session of the model test, power-on included, gives the same bytes back, the
+    same display contents and no violation; and four preloaded accesses drive the pins exactly as the reference
+    engine does, clock for clock."""
+    rx, lcd = await lcd_run(dut, LCD_SESSION, 4, True)
+    assert lcd_session_errors(rx, lcd) == [], lcd_session_errors(rx, lcd)
+    four = [lcd_word(0x28), lcd_word(0x41, 1), lcd_word(0x80), lcd_word(0, 1, 1)]
+    a, b = [], []
+    rx, lcd = await lcd_run(dut, four, 1, True, trace=a, initialised=True)
+    assert rx == [0x41] and lcd.violations == [], (rx, lcd.violations)
+    rx, lcd = await lcd_run(dut, four, 1, False, trace=b, initialised=True)
+    assert rx == [0x41] and lcd.violations == [], (rx, lcd.violations)
+    i, j = (next(k for k, t in enumerate(tr) if t[1]) for tr in (a, b))
+    n = min(len(a) - i, len(b) - j)
+    assert n > 1500 and a[i:i + n] == b[j:j + n], (n, next(k for k in range(n) if a[i + k] != b[j + k]))
