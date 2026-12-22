@@ -1,4 +1,4 @@
-; 1-Wire master (held-out protocol, R016). 21 words.
+; 1-Wire master (held-out protocol, R016; reset times R173). 21 words. Clock tolerance: 5 %.
 ; Pin 0, open drain: its value stays 0 and a direction of 1 pulls the line low.
 ; Registers: SET window pin 0, 1 pin; OUT window pin 0, 1 pin, shift right; in_base 0, IN shifts right;
 ; CLKDIV 60 (1 tick = 1 us at 60 MHz).
@@ -14,14 +14,14 @@ next:
     pull
     out x, 1                  ; reset flag
     jmp !x, byte
-    set pindirs, 1 [255]      ; reset: low 256 + 230 = 486 us
-    jmp release [229]
+    set pindirs, 1 [255]      ; reset: low 256 + 256 = 512 us (at least 480)
+    jmp release [255]
 release:
     set pindirs, 0 [69]       ; release, sample presence 70 us later
     in pins, 1
-    jmp wait2 [255]           ; leave the line alone: 70 + 1 + 256 + 160 = 487 us
+    jmp wait2 [255]           ; leave the line alone: 70 + 1 + 256 + 185 = 512 us (at least 480)
 wait2:
-    jmp done [159]
+    jmp done [184]
 done:
     push
     jmp next

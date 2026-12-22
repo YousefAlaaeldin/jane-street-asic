@@ -17,6 +17,27 @@ Template:
 
 ---
 
+## R173 · 2026-12-22 21:39 · WORK · B9: 1-Wire master's reset times given a margin
+**Hypothesis:** If the reset low goes from 486 to 512 us (limit 480), the master works with a clock 5 % fast, at no
+cost in words, because only delays change; the quiet time after the reset (487 us, limit 480) must move with it, or it
+becomes the next limit at the same 1.4 %.
+**Did:** INBOX empty; CI not reread (R172 minutes ago: none red). Three delays in `onewire_program` and
+`programs/onewire.pio` together: low 256 + 256, quiet 70 + 1 + 256 + 185, both 512 us. README and datasheet rows.
+**Tests, replaced by stronger ones (rule 1):** `test_onewire_clock_off` asserted 1 % either way and that 2 % fast is
+refused; the last part described the old program's weakness and cannot hold now. In its place: 1, 2 and 5 % fast pass, 7 %
+fast is refused, and the refusal must be the reset's (476.2 us low), where before any failure counted. The slow side is
+its own test (`test_onewire_clock_slow`: 1 and 5 %), so the two run in parallel: 152 tests now.
+**Measured:** clock tolerance 1 % -> 5 % fast; 5 % slow. The held-out session, its negatives, the spec corners, the
+listing, the assembler round trip and the datasheet's frames: 7/7 with the new times, then the two clock tests in their
+final form 2/2. `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Still 21 words. Not run: the
+rest of the suite (no shared code changed).
+**Result:** worked. A held-out program changed after its pass, with no RTL change; the count stays 17.
+**Lesson:** none new (L7's "exactly at its limit").
+**Inbox:** none open.
+**Next:** R174, review.
+
+---
+
 ## R172 · 2026-12-22 21:35 · WORK · C0: what a judge reads, checked in the promoted tree
 **Hypothesis:** If the promoted tree's documents are checked by a script instead of by eye, stale text shows up now and
 not on promotion day, because the rehearsal has only ever tested RTL, programs and the datasheet's frames.

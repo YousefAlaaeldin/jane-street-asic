@@ -974,12 +974,12 @@ def onewire_program(write0_release=65):
         pull(),                              # 1
         out(X, 1),                           # reset flag
         jmp(12, X_ZERO),
-        set_(PINDIRS, 1, delay=255),         # 4: reset: low 256 + 230 = 486 us
-        jmp(6, delay=229),
+        set_(PINDIRS, 1, delay=255),         # 4: reset: low 256 + 256 = 512 us (R173; 486 before)
+        jmp(6, delay=255),
         set_(PINDIRS, 0, delay=69),          # 6: release, sample presence 70 us later
         in_(SRC_PINS, 1),
-        jmp(9, delay=255),                   # leave the line alone: 70 + 1 + 256 + 160 = 487 us
-        jmp(10, delay=159),
+        jmp(9, delay=255),                   # leave the line alone: 70 + 1 + 256 + 185 = 512 us (R173; 487 before)
+        jmp(10, delay=184),
         push(),                              # 10
         jmp(1),
         set_(X, 7),                          # 12: byte
@@ -7181,18 +7181,32 @@ async def test_partner_clock_off(dut):
     assert not ok, "a break of 87 us was accepted"
 
 
+async def onewire_clock_off(dut, div):
+    """The 1-Wire master at CLKDIV `div` against a 100-clock microsecond: True if a reset with presence and two bytes
+    pass, otherwise what went wrong."""
+    try:
+        log, rx = await onewire_run(dut, [OW_RESET, ow_byte(0xCC), ow_byte(0xBE)], us=100, clkdiv=div)
+        return ow_presence(rx[0]) and [x[0] for x in log[:3]] == ["reset", "rom", "func"]
+    except (AssertionError, TimeoutError) as e:
+        return str(e)
+
+
 @cocotb.test()
 async def test_onewire_clock_off(dut):
-    """R167 (RTL): the 1-Wire master 1 % fast and slow (CLKDIV 99 and 101 for a 100-clock microsecond): reset, presence
-    and a byte pass; 2 % fast is refused, because the reset low (486 us, limit 480) has 1.25 % of margin."""
-    words, got = [OW_RESET, ow_byte(0xCC), ow_byte(0xBE)], []
-    for div in (99, 101, 98):
-        try:
-            log, rx = await onewire_run(dut, words, us=100, clkdiv=div)
-            got.append(ow_presence(rx[0]) and [x[0] for x in log[:3]] == ["reset", "rom", "func"])
-        except (AssertionError, TimeoutError) as e:
-            got.append(str(e))
-    assert got[:2] == [True, True] and got[2] is not True, got
+    """R167, R173 (RTL): the 1-Wire master with its clock 1, 2 and 5 % fast passes; 7 % fast is refused by the bench
+    device, because the reset low (512 us, limit 480) has 6.25 % of margin. Before R173 it was 486 us and 2 % fast was
+    refused."""
+    got = [await onewire_clock_off(dut, div) for div in (99, 98, 95)]
+    assert got == [True] * 3, got
+    got = await onewire_clock_off(dut, 93)
+    assert isinstance(got, str) and "476.2 us low pulse is neither a slot nor a reset" in got, got
+
+
+@cocotb.test()
+async def test_onewire_clock_slow(dut):
+    """R167, R173 (RTL): the same session with the master's clock 1 and 5 % slow."""
+    got = [await onewire_clock_off(dut, div) for div in (101, 105)]
+    assert got == [True] * 2, got
 
 
 @cocotb.test()
