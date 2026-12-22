@@ -1190,6 +1190,9 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Steps (budget 4):** (1) paper count, then the program on the model; (2) the RTL against `I2cMaster`, address match and
   mismatch, write, read, repeated START, a late host; (3) margins: SCL rate, from reset, STOP and START close together;
   (4) `.pio` file and documents.
+- **Progress:** steps 1-2 (R193): passes on the RTL in 24 words, the host comparing the address while SCL is held; so "address
+  compared on the chip" in the hypothesis is not met, since it needs a branch on the second line. Steps 3-4 (R194): margins and
+  documents. **T1's list is done**; the R198 review closes it.
 - **Exit / park rule:** no RTL change. If it does not fit, or START cannot be told from data, after 2 steps: write the limit
   into the datasheet with what was measured, as for Wiegand.
 - **Inherits:** the 1-Wire device (R169: answer inside the slot, the host interprets), SPI slave (R029), L20, L22, L25.

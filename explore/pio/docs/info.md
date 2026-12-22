@@ -193,7 +193,7 @@ bit:
 ```
 
 [programming.md](https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/docs/programming.md) shows how to write one for a new protocol, from its timing table to a run on the
-reference model. More examples (UART receiver, UART in both directions at once, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
+reference model. More examples (UART receiver, UART in both directions at once, SPI master in any mode, I2C master with clock stretching, I2C target, WS2812, a full CAN 2.0A
 receiver with destuffing, resynchronisation and ACK in 64 instructions, and protocols written only after the
 instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
@@ -218,7 +218,7 @@ character display, a 1-Wire bus master, and others).
 | SPI master, modes 0-3 | 11 |
 | SPI slave, modes 0-3 | 14 (CPHA 0), 11 (CPHA 1) |
 | I2C master (START, repeated START, STOP, ACK, clock stretching) | 23 |
-| I2C target (the addressed device): START, STOP, repeated START and every bit on the chip, SCL held low while the host compares the address and chooses the data | 24 |
+| I2C target (the addressed device): START, STOP, repeated START and every bit on the chip, the host compares the address and chooses the data. SCL is held in every bit and until the host has answered each word, other devices' frames included: masters at 100 and 400 kHz work if they support clock stretching, at a lower real rate, and a host that stops answering stops the bus | 24 |
 | 1-Wire master | 21 |
 | WS2812 LED chain | 9 |
 | NEC infrared transmitter | 22 |
@@ -245,7 +245,7 @@ Measured, not guessed: each limit below was met by a real protocol and is record
 
 | Limit | What it rules out | What was measured |
 |---|---|---|
-| **One pin-branch source.** `JMP PIN` tests one pin (the JMP pin), and only for 1; `WAIT` blocks on any pin with no timeout | a protocol that signals by *which* of two lines moved (Wiegand: a 0 is a pulse on DATA0, a 1 on DATA1) | out of reach on the chip: waiting for a DATA1 pulse hangs on a frame of 0s. A JMP condition on a second pin would fix it: an 18-word Wiegand panel reads H10301 cards exactly on the reference model with that condition added, but the chip does not have it, so this is not counted as a pass. Sampling both lines (`in pins, 2`) and decoding on the host would work for any slow protocol, so it is not counted either |
+| **One pin-branch source.** `JMP PIN` tests one pin (the JMP pin), and only for 1; `WAIT` blocks on any pin with no timeout | a protocol that signals by *which* of two lines moved (Wiegand: a 0 is a pulse on DATA0, a 1 on DATA1) | out of reach on the chip: waiting for a DATA1 pulse hangs on a frame of 0s. A JMP condition on a second pin would fix it: an 18-word Wiegand panel reads H10301 cards exactly on the reference model with that condition added, but the chip does not have it, so this is not counted as a pass. Sampling both lines (`in pins, 2`) and decoding on the host would work for any slow protocol, so it is not counted either. An I2C target must watch two lines as well, and works (24 words): SDA matters only around SCL's edges, so two samples per clock and a timeout replace watching it. It needs a master that keeps SDA for at least 5 clocks (83 ns) after SCL falls; the I2C specification asks 300 ns |
 | **No division.** The engine counts, but cannot divide one length by another | lengths measured in a unit the sender sets (SENT: the tick comes from each sync pulse) | the chip timestamps every falling edge (12 words) and the host divides: SENT passes host-assisted. Lengths with fixed thresholds stay on the chip (Manchester receive, Modbus RTU's 1.5- and 3.5-character silences) |
 | **No XOR.** No exclusive-or, so no CRC on the chip | checking a CRC before acting on a frame | the host checks Modbus's CRC-16, HDLC's FCS-16 and SENT's CRC-4; the 64-word CAN receiver ACKs a frame before anyone has checked its CRC. NRZI, which is an XOR of two samples, is decoded by the program counter instead: one copy of the bit code per line level |
 | **Two counters, 64 words.** X and Y are the only counters | protocols that need a third counter at once | a counter can be traded for words: the full CAN receiver unrolls its edge search and uses 64 of 64 words; the HDLC receiver pushes the run length it already counts instead of packing octets (39 words) |
@@ -262,7 +262,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 180 tests (all kinds together take 45 to 60 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 183 tests (all kinds together take 45 to 60 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

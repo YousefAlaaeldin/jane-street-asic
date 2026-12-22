@@ -8517,6 +8517,7 @@ I2CT_STOP = 0x0FFFF000
 
 
 def i2ct_word(*pulls):
+    assert 1 <= len(pulls) <= 13, "14 clocks of 1s read like the mark for a STOP"
     return (len(pulls) - 1) | sum(b << (5 + i) for i, b in enumerate(pulls))
 
 
@@ -8590,7 +8591,7 @@ class I2cTargetHost:
         return [1 - ((v >> i) & 1) for i in range(7, -1, -1)]
 
 
-async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0):
+async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0, **master_kw):
     """Bus, chip and host loop. Returns the bench master and a function that ends the bus and the host."""
     host = await reset(dut)
     sda = OpenDrainLine(dut.clk, pullers=[design_puller(out_bit(dut, "uio_out", 0), out_bit(dut, "uio_oe", 0))],
@@ -8608,7 +8609,7 @@ async def i2ct_setup(dut, tgt, half, hold=18, idle=240, host_delay=0):
     wanted = [0]
     tasks.append(cocotb.start_soon(delayed_sda()))
     master = I2cMaster(dut.clk, lambda v: wanted.__setitem__(0, v), lambda v: scl.pull("master", v), sda.level, scl.level,
-                       half_period=half)
+                       half_period=half, **master_kw)
     text = program_text("i2c_target.pio")
     words = pa.assemble_text(text, {"IDLE": idle})[0]
     await load(host, words, base=0, count=2, out_base=0, out_count=1, in_base=0, in_right=False, side_base=1, side_count=1,
@@ -8653,3 +8654,93 @@ async def test_i2c_target(dut):
     assert tgt.log == [A(0x50, "W", True)] + [("write", v) for v in (0x10, 0xDE, 0xAD, 0x00, 0xFF)] + ["stop"] + \
         [A(0x50, "W", True), ("write", 0x10), "restart", A(0x50, "R", True)] + [("read", True)] * 3 + [("read", False), "stop"] + \
         [A(0x51, "W", False), "stop"] + [A(0x50, "W", True), ("write", 0x12), "restart", A(0x50, "R", True), ("read", False), "stop"], tgt.log
+
+
+async def i2ct_monitor(dut, faults, low):
+    """What the chip itself does to the bus: it moves SDA only while SCL is low, at least 300 ns after SCL fell, and sets
+    it at least 250 ns (standard mode; fast mode asks 100) before it lets SCL rise. `low` collects how long it holds SCL."""
+    scl = lambda: int(dut.uio_in.value) >> 1 & 1
+    mine = lambda i: int(dut.uio_oe.value) >> i & 1
+    t = fell = moved = held = 0
+    sda, s = mine(0), scl()
+    while True:
+        await FallingEdge(dut.clk)
+        t += 1
+        if scl() != s:
+            s = scl()
+            if s == 0:
+                fell = t
+            elif t - moved < 15:
+                faults.append(f"SDA set {t - moved} clocks before SCL rose")
+        if mine(0) != sda:
+            sda, moved = mine(0), t
+            if s or t - fell < 18:
+                faults.append(f"SDA moved with SCL {'high' if s else f'low for {t - fell} clocks'}")
+        if mine(1):
+            held += 1
+        elif held:
+            low.append(held)
+            held = 0
+
+
+async def i2ct_case(dut, half, idle, gap=300, **kw):
+    """One write and one read back with a repeated START; returns None, or what went wrong."""
+    tgt = I2cTargetHost()
+    m, end = await i2ct_setup(dut, tgt, half=half, idle=idle, **kw)
+    faults, low = [], []
+    mon = cocotb.start_soon(i2ct_monitor(dut, faults, low))
+    try:
+        got = await m.write(0x50, [0x10, 0xA5, 0x00, 0xFF])
+        await ClockCycles(dut.clk, gap)
+        back = await m.write_read(0x50, [0x10], 3)
+    except AssertionError as e:
+        return str(e)
+    finally:
+        mon.cancel()
+        end()
+    i2ct_case.low = low
+    if faults:
+        return faults[0]
+    if got != [True] * 5 or back != ([True] * 3, [0xA5, 0x00, 0xFF]):
+        return f"{got} {back}"
+
+
+async def i2ct_cases(dut, cases):
+    for tag, kw in cases.items():
+        err = await i2ct_case(dut, **kw)
+        assert err is None, (tag, err)
+        dut._log.info(f"I2C target {tag}: SCL held {min(i2ct_case.low)} to {max(i2ct_case.low)} clocks at a time")
+
+
+@cocotb.test()
+async def test_i2c_target_100khz(dut):
+    """T1 (R194): standard mode: a master with its phases as specified, 30 % shorter and 30 % longer, START right after STOP,
+    and SDA kept only 5 clocks after SCL falls. The chip's own edges are watched throughout."""
+    await i2ct_cases(dut, {
+        "100 kHz": dict(half=300, idle=240), "short": dict(half=210, idle=240), "long": dict(half=390, idle=240),
+        "back to back": dict(half=300, idle=240, gap=1), "SDA kept 5": dict(half=300, idle=240, hold=5)})
+
+
+@cocotb.test()
+async def test_i2c_target_400khz(dut):
+    """T1 (R194): fast mode, with IDLE 50 and the shortest bus free time (78 clocks), and a host 8000 clocks late with every
+    answer: SCL waits for it."""
+    await i2ct_cases(dut, {
+        "400 kHz": dict(half=75, idle=50, gap=78), "short": dict(half=53, idle=50, gap=78),
+        "long": dict(half=97, idle=50, gap=78), "late host": dict(half=75, idle=50, host_delay=8000)})
+    assert max(i2ct_case.low) > 8000
+
+
+@cocotb.test()
+async def test_i2c_target_limits(dut):
+    """T1 (R194): what the program text warns of is seen to happen: an IDLE shorter than a bit's high phase, one longer than
+    STOP to START, a master that keeps SDA for no time after SCL falls, and one that does not support clock stretching. And
+    why a word covers at most 13 clocks: all 1s stay clear of the mark at 13 and not at 14."""
+    for n, clash in ((13, False), (14, True)):
+        assert (((1 << 2 * n) - 1) & I2CT_STOP == I2CT_STOP) == clash, n
+    for tag, kw in {"IDLE below a bit": dict(half=300, idle=100), "IDLE beyond STOP to START": dict(half=75, idle=240, gap=1),
+                    "SDA not kept": dict(half=300, idle=240, hold=0),
+                    "no clock stretching": dict(half=300, idle=240, honor_stretch=False)}.items():
+        err = await i2ct_case(dut, **kw)
+        dut._log.info(f"I2C target, {tag}: {err}")
+        assert err is not None, tag

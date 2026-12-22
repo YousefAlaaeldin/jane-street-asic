@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R194 · 2026-12-23 01:29 · WORK · T1 steps 3 and 4: margins of the I2C target, and what R193's text got wrong
+**Hypothesis:** The target holds at both standard bus speeds with masters 30 % off, and never moves SDA at a wrong time.
+**Did:** INBOX empty; CI: `gds` green through e6d2c86 (R185), eight still going, none red. Three tests with a monitor on the chip's
+own edges; datasheet, README, a technique row in the guide; DIRECTIONS.
+**Measured:** 100 kHz (IDLE 240) and 400 kHz (IDLE 50), each with the master's phases as specified, 30 % shorter and 30 % longer; START
+right after STOP at 100 kHz, 78 clocks after it at 400; SDA kept only 5 clocks by the master; a host 8000 clocks late with every
+answer: all right. The chip moves SDA only with SCL low, at least 18 clocks after it fell and 15 before it rises. Seen to fail,
+as the text says: IDLE below a bit's high phase, IDLE beyond STOP to START, SDA not kept, a master without clock stretching.
+**R193's text corrected, no word of the program changed:** (1) it allowed 16 clocks per word, but 14 clocks of 1s read exactly like
+the mark for a STOP: the limit is 13, now asserted; my host never used more than 9, so no test could show it. (2) It did not say
+that SCL is held in every bit (about 36 clocks) and until the host answers each word, in other devices' frames too: masters
+must support stretching, the real rate is lower than the clock, and a host that stops answering stops the bus.
+Both were pointed out by a second reader of the work, not found by a test.
+`promote.sh --full`: **183/183** in the promoted tree, D0 3/3, `promote_ok=1`. The two corrections came after that run; with them the
+nine affected tests 9/9, the GL subset, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked; T1's four steps are done, with the address compared by the host and not on the chip.
+**Lesson:** candidate C47: a test's own host stays inside the range its author needed; test a documented limit at its edge.
+**Inbox:** none open.
+**Next:** R195, small: the target through the shipped host library.
+
+---
+
 ## R193 · 2026-12-23 01:21 · WORK · T1 steps 1 and 2: the chip as an I2C target
 **Hypothesis:** D1 can be the addressed device on an I2C bus within 64 words, though it can branch on only one pin.
 **Did:** INBOX empty; CI: nothing red. **Paper first:** a target must see SDA move while SCL is high, and JMP PIN tests one pin. Branch
