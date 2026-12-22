@@ -1,5 +1,6 @@
 ; SPI slave, modes 1 (CPOL 0) and 3 (CPOL 1): MISO moves on the leading edge. MSB first, 8-bit words. 11 words.
 ; Pins, registers and host words as in spi_slave_cpha0.pio. SCK half period: at least 6 clocks.
+.config set=3:1 out=3:1:left in=0:left
 .define CPOL 0
 .define LEAD 1 - CPOL         ; SCK level after the leading edge
 

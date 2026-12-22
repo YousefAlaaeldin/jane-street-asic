@@ -7,6 +7,7 @@
 ; 6 data nibbles and the CRC-4 (12-27 ticks each), and checks the CRC and the 1/64 sync rule.
 ; Both X-- jumps target the next instruction, so X passing 0 (where JMP X-- falls through) changes nothing.
 
+.config in=0:left jmp=0
     set x, 0
     jmp x--, idle             ; X = 0 -> 0xFFFF (falls through either way)
 idle:

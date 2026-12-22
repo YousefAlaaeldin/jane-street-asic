@@ -10,6 +10,7 @@
 ; (1800 clocks at 60 MHz) with the fastest master. 0x0000FFFF = the master sent a reset: start over with the ROM command.
 ; Times: sample 30 us after the edge (allowed 15-60), a sent 0 lasts 30 us (15-60), presence 30 us after the reset for
 ; 120 us (15-60, 60-240). Clock tolerance (R170): 5 %.
+.config set=0:1 out=0:1 in=0 jmp=0 div=15
         set pins, 0
         set pindirs, 0
 byte:   pull                    ; the first byte after the start or a reset

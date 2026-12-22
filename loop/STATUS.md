@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R187 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R188 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,21 +8,21 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | **H1, the host's side** (from the R186 review): a tested host library and register settings that tools can read, so any program runs in a few lines of Python. F1 (full-duplex UART) and W1 (the write-up) are done; B9 (held-out models) is paused: the primitives left are known limits of the frozen ISA |
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **169/169** (R185, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R185); formal: 3 property groups in the suite |
-| Programs as text | 28 `.pio` files, each checked word for word against its builder or a frozen word list |
+| Tests | `src/` (D0) 3/3; explore/pio **173/173** (R188, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R188); formal: 3 property groups in the suite |
+| Programs as text | 28 `.pio` files, each checked word for word against its builder or a frozen word list, with its register settings as a `.config` line |
 | CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest: 95ed3a5, R184), none red |
 
 ## Last runs
+- R188 (work): register settings as a `.config` line in all 28 program files, enforced in every test that loads one; 173/173.
 - R187 (work): host library `tools/protoemu.py`, tested on the RTL; three careless hosts seen to fail.
 - R186 (review): F1 closed, H1 opened; L31, L32.
 - R185 (work): second cold read: operand encodings, host-port timing and a FIFO flush added to the datasheet; a second model fault fixed.
 - R184 (work): D2's suite repeated, 64/64; session ended.
 - R183 (work): the documents say what F1 measured, in place of "unlikely to fit"; whole suite 164/164 in the promoted tree.
 - R182 (work): full-duplex UART margins: +-3.5 % at every phase; limits written down.
-- R179 (work): cold read by a fresh reader: the reference model's pin-count codes fixed, SPI slave listings, documentation gaps closed; 160/160.
 
 ## Next up
-1. R188: H1 step 2, register settings as a line tools can read in each `.pio` file.
+1. R189: H1 step 3, one chip switched between protocols without a reset.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

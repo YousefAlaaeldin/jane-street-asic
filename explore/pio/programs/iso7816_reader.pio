@@ -17,6 +17,7 @@
 ; RX words: a character is ISR[31:22] = parity, data 7..0, start bit (low 22 bits 0); a timeout is 0xFFFF0000
 ; (bit 22 set). Parity is kept in the program counter (copies E: even 1s so far, O: odd); a character whose parity
 ; is wrong (O after the parity bit) gets the error signal: I/O low from 10.5 etu for 1 etu. The host drops it.
+.config set=0:3 out=0:1 in=0 side=1:1 jmp=0 div=8
 .define YB 184          ; one etu: 3 + 4 * (YB + 1) + 1 = 744 instructions = 372 card clocks
 .define YS 91           ; start edge seen -> start-bit sample: 8 + 4 * YS = 372 instructions (half an etu)
 init:   set pins, 0         side 0      ; RST low

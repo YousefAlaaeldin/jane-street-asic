@@ -4,6 +4,7 @@
 ; Host: one TX word per LED, 0x00GGRRBB; bits go out MSB first; the line stays low while the host is late.
 ; Every bit: high for T1 clocks, then the bit's value for T2, then low for T3 + 1 (the loop JMP):
 ; 0 = 24 high / 51 low, 1 = 48 high / 27 low, 75 clocks per bit.
+.config out=0:1:left
 .define T1 24
 .define T2 24
 .define T3 26

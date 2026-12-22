@@ -13,6 +13,7 @@
 ; itself, up to the block with EOM, so the host still writes them all.
 ; The trailing numbers are ticks from the bit's falling edge. Clock tolerance (R160): 4 %; 1 % when arbitration is
 ; decided as late as the 4th address bit.
+.config set=0:1 out=0:1:left div=600
         set pins, 0
 frame:  pull
         out x, 16

@@ -7,6 +7,7 @@
 ; Durations in ticks: leader mark 1024, frame space 512, repeat space 258, bit mark 64, 0 space 64, 1 space 192,
 ; stop mark 64. Y counts the 32 bits; no wait needs a loop.
 
+.config set=0:8 div=527
     set pindirs, 1
     set pins, 0               ; idle: space
 control:

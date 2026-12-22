@@ -5,6 +5,7 @@
 ; start code), [8:1] the slot value. While the TX FIFO is empty the line stays at mark.
 ; Every bit is one instruction's 240 clocks (4 us at 60 MHz): start bit SET [238] + SET Y, data bits OUT [238] + JMP,
 ; two stop bits SET [255] + JMP [223] (480). Break: 22 x 256 + 2 = 5634 clocks (93.9 us); mark after break 768.
+.config set=0:1 out=0:1
 .define BREAK_ITERS 22        ; 18 gives a 77 us break (too short: a negative test)
 .define STOP_DELAY 223        ; 0 gives 257-clock stop bits (about 1 bit: a negative test)
 

@@ -3,6 +3,7 @@
 ; Registers: SET window pins 0-2 (base 0, count 3); OUT window pin 1, 1 pin, shift left; in_base 3, IN shifts left;
 ; side-set 1 pin at pin 0 (values); CLKDIV 0.
 ; Host: one TX word per byte in [7:0]; one RX word back per byte, in [7:0].
+.config set=0:3 out=1:1:left in=3:left side=0:1
 .define MODE 0                ; SPI mode 0-3
 .define HALF 4                ; clocks per SCK half period (>= 3: MISO reaches IN 3 clocks after it changes)
 .define CPOL MODE // 2

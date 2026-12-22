@@ -12,6 +12,7 @@
 ; (JMP X-- falls through: X = 0xFFFF) enters a second window pair, where an edge is a flag and none a seventh 1.
 ; Senders from 7 % fast to 6 % slow decode, also after an idle line with one opening flag (R141, R142; D 1 only
 ; to 1 % slow, DH 13 only to 5 % slow after idle).
+.config in=0 jmp=0 div=20
 .define N 14                  ; polls per bit window
 .define D 12                  ; from an edge to the new bit's center (13 ticks with the IN)
 .define DH 14                 ; from the hunt's edge to the bit's center (R142: 13 lost frames after idle)

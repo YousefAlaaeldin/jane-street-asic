@@ -11,6 +11,7 @@
 ; Access: [31] 0, [30:15] busy polls allowed - 1 (a poll is 126 clocks, 2.1 us: 3000 polls are 6.3 ms, clear takes
 ; 1.52), [14] RS, [13] 1 = read, [12:5] the byte to write.
 ; RX words: a byte read is [7:0]; 0xFFFF = the display stayed busy (that access was not made). A write gives no word.
+.config set=0:7 out=0:4:left in=0:left side=5:2 jmp=3
         set pins, 0             side 0
         set pindirs, 0x70       side 0          ; RS, RW, E driven; D4-D7 released
 disp:   pull                    side 0

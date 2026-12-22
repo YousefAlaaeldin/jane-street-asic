@@ -11,6 +11,7 @@
 ; FAULT never leaves data queued; SWCLK stays low meanwhile.
 ; Every SWCLK cycle is a low phase (SWDIO changes, or the target's bit is sampled at its start) and a high phase (the
 ; target samples on the rise), H clocks each.
+.config set=0:2 out=1:1 in=1 side=0:1 jmp=0
 .define H 4                   ; clocks per SWCLK phase, >= 3 (6 clocks per cycle: 10 MHz)
 .define NO_RELEASE 0          ; 1 keeps driving SWDIO into the ACK (a negative test)
 

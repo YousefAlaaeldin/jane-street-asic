@@ -6,6 +6,7 @@
 ; for a write [16] = 0 (TA's second bit) and [15:0] the data. One RX word back per frame: after a read bit 16 is TA
 ; as the PHY drove it (0) and [15:0] the data; after a write an empty word (the frame is done).
 ; MDC is H clocks low and H high; MDIO changes as MDC falls (H clocks of setup and of hold).
+.config set=0:2 out=1:1:left in=1:left side=0:1
 .define H 12                  ; 12: 2.5 MHz MDC, the clause 22 maximum, at 60 MHz (no margin: use 13 if the clock may run fast)
 .define PREAMBLE 32           ; MDC cycles with MDIO 1
 .define RELEASE 1             ; 0 drives MDIO through a read (a negative test)

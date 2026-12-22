@@ -7,6 +7,7 @@
 ; Every bit clock is 2H clocks: SD changes as SCK falls, SCK rises H clocks later. WS changes with the LSB of the word
 ; before the one it selects, so each word's MSB comes one bit clock after the WS change. The first frame is pulled
 ; before any SCK edge, then two lead bit clocks (WS 1, WS 0), so the first left MSB also follows a WS change.
+.config set=0:3 out=2:1:left side=0:2
 .define H 20                  ; clocks per half bit clock (3-256): 20 is 1.5 MHz SCK at 60 MHz
 .define LJ 0                  ; 1: WS changes with the MSB (left-justified, a negative test)
 .define WS_L 0b10 - 0b10 * LJ ; WS during the left word's LSB slot

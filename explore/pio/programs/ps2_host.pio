@@ -9,6 +9,7 @@
 ;   send:    bit 0 = 1, bits 1-10 = data LSB first, parity, stop, each inverted (1 pulls DATA low). CLK stays low
 ;            at least 121 us, DATA goes low, CLK is released; each bit goes out after CLK falls. One RX word back:
 ;            bit 0 is the device's acknowledge (0 = acknowledged).
+.config set=0:2 out=1:1 in=1 div=60
 .define RTS 120               ; extra ticks CLK stays low before a send (request to send: at least 100 us)
 
     set pins, 0

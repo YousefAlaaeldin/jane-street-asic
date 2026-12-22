@@ -10,6 +10,7 @@
 ; (3 ticks a poll, N2) up to t3.5. Each stage has its own entry into the character code, timed like the WAIT path.
 ; Y is the late flag while a character is received; X counts its bits and is 0xFFFF after it (JMP X-- falls through
 ; at 0 and decrements), which makes the marker words.
+.config in=0 jmp=0 div=125
 .define N1 210                ; stage 1 polls: t1.5
 .define N2 182                ; stage 2 polls: t3.5
 .define EARLY 3               ; ticks before the bit middles

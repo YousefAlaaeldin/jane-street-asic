@@ -9,6 +9,7 @@
 ;   reset: bit 0 = 0: 5 TCK cycles with TMS 1 (Test-Logic-Reset from anywhere), then Run-Test/Idle.
 ; Between commands TCK stays low with TMS 0, so the TAP waits in Run-Test/Idle. Every TCK phase is H clocks; TDI
 ; changes as TCK falls and TDO is read by the instruction that raises TCK (a margin of H - 3 clocks for the target).
+.config set=0:3 out=2:1 in=3 side=0:2
 .define H 4                   ; clocks per TCK phase, >= 4
 .define NO_EXIT 0             ; 1 sends the last bit with TMS 0 (a negative test)
 .define LT 0b10 - 0b10 * NO_EXIT  ; side value for the last bit's low phase

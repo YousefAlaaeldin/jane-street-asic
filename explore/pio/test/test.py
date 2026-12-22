@@ -54,14 +54,31 @@ def pins(dut):
     return int(dut.uio_out.value), int(dut.uio_oe.value)
 
 
+def check_config_line(program, regs):
+    """R188: a test that loads the words of a program file must load the registers that file's .config line gives; only
+    the clock divider may differ (rate sweeps, scaled time). So the line says what the tests have shown to work."""
+    if not check_config_line.known:
+        for f in _os.listdir(PROGRAMS_DIR):
+            if f.endswith(".pio"):
+                text = program_text(f)
+                key = tuple(pa.assemble_text(text)[0])
+                assert key not in check_config_line.known, f
+                check_config_line.known[key] = f, pa.config_registers(text)
+    f, want = check_config_line.known.get(tuple(program), (None, None))
+    assert f is None or list(regs[:6]) == want[:6], f"{f}: the test loads {regs}, its .config line gives {want}"
+
+
+check_config_line.known = {}
+
+
 async def load(host, program, base=0, count=8, out_base=0, out_count=8, shift_right=True, in_base=0, in_right=True,
                side_base=0, side_count=0, side_dirs=False, jmp_pin=0, clkdiv=0, fifo=()):
+    regs = [pa.setcfg(base, count), pa.setcfg(out_base, out_count), int(shift_right) | (int(in_right) << 1), in_base,
+            pa.sidecfg(side_base, side_count, side_dirs), jmp_pin, clkdiv & 0xFF, clkdiv >> 8]
+    check_config_line(program, regs)
     await host.transfer(pa.write_reg(0, 0))  # stop
     await host.transfer(pa.write_imem(program))
-    await host.transfer(pa.write_reg(1, pa.setcfg(base, count), pa.setcfg(out_base, out_count),
-                                     int(shift_right) | (int(in_right) << 1), in_base,
-                                     pa.sidecfg(side_base, side_count, side_dirs), jmp_pin,
-                                     clkdiv & 0xFF, clkdiv >> 8))
+    await host.transfer(pa.write_reg(1, *regs))
     if fifo:
         await host.transfer(pa.write_fifo(*fifo))
 
@@ -7945,6 +7962,69 @@ async def test_owd_silent(dut):
         assert int(dut.uio_oe.value) == 0, k
         if k == 10_000:
             await host.transfer(pa.write_fifo(0))
+
+
+# R188: registers 1-8 of every program file, as recorded from the frames the RTL tests sent (R188's journal entry), except
+# two dividers: CEC's tests run in scaled time (4 instead of 600), and Modbus's mostly at 96000 baud (25; 125 at 19200).
+PROGRAM_REGISTERS = {
+    "can_rx_full.pio": "10 10 03 01 90 00 08 00",
+    "can_tx.pio": "10 10 03 01 00 00 10 00",
+    "cec_initiator.pio": "10 10 02 00 00 00 58 02",
+    "dmx_tx.pio": "10 10 03 00 00 00 00 00",
+    "hd44780.pio": "70 40 00 00 25 03 00 00",
+    "hdlc_rx.pio": "80 80 03 00 00 00 14 00",
+    "i2c_master.pio": "10 10 00 00 91 00 00 00",
+    "i2s.pio": "30 12 02 00 20 00 00 00",
+    "iso7816_reader.pio": "30 10 03 00 11 00 08 00",
+    "jtag_host.pio": "30 12 03 03 20 00 00 00",
+    "manchester_rx.pio": "80 80 03 00 00 00 00 00",
+    "manchester_tx.pio": "80 10 03 00 00 00 00 00",
+    "manchester_tx_encoded.pio": "80 10 03 00 00 00 00 00",
+    "mdio.pio": "20 11 00 01 10 00 00 00",
+    "modbus_rx.pio": "80 80 03 00 00 00 7d 00",
+    "nec_tx.pio": "80 80 03 00 00 00 0f 02",
+    "onewire.pio": "10 10 03 00 00 00 3c 00",
+    "onewire_device.pio": "10 10 03 00 00 00 0f 00",
+    "ps2_host.pio": "20 11 03 01 00 00 3c 00",
+    "sent_rx.pio": "80 80 01 00 00 00 00 00",
+    "spi_master.pio": "30 11 00 03 10 00 00 00",
+    "spi_slave_cpha0.pio": "13 13 00 00 00 00 00 00",
+    "spi_slave_cpha1.pio": "13 13 00 00 00 00 00 00",
+    "swd_host.pio": "20 11 03 01 10 00 00 00",
+    "uart_duplex.pio": "11 11 03 00 00 00 0d 00",
+    "uart_rx.pio": "80 80 03 00 00 00 00 00",
+    "uart_tx.pio": "80 10 03 00 00 00 00 00",
+    "ws2812.pio": "80 10 02 00 00 00 00 00",
+}
+
+
+@cocotb.test()
+async def test_program_config_lines(dut):
+    """R188: every program file's .config line gives the recorded registers; the line adds no word; d1asm.py prints it as a
+    frame; mistakes are refused with a reason. load() checks the same line in every test that loads a file's words."""
+    import subprocess, sys
+    files = sorted(f for f in _os.listdir(PROGRAMS_DIR) if f.endswith(".pio"))
+    assert files == sorted(PROGRAM_REGISTERS)
+    for f, regs in PROGRAM_REGISTERS.items():
+        assert bytes(pa.config_registers(program_text(f))).hex(" ") == regs, f
+    repo_tools()
+    tool = _os.path.join(_os.path.dirname(protoemu.__file__), "d1asm.py")
+    r = subprocess.run([sys.executable, tool, "--registers", _os.path.join(PROGRAMS_DIR, "uart_duplex.pio")],
+                       capture_output=True, text=True)
+    assert r.stdout == "02 01 " + PROGRAM_REGISTERS["uart_duplex.pio"] + "\n", (r.stdout, r.stderr)
+    cr = pa.config_registers
+    assert cr("nop") is None and cr(".config") == [0x80, 0x80, 3, 0, 0, 0, 0, 0]
+    assert cr(".define B 521\n.config div=B//13 side=6:2:dirs in=7:left", {"B": 26000})[4:] == [0xA6, 0, 0xD0, 0x07]
+    assert pa.assemble_text(".config set=0:1\nset x, 1") == ([set_(X, 1)], {})
+    for bad, why in [("set=0", "takes 2"), ("set=0:9", "out of range"), ("div=65536", "out of range"), ("clk=3", "bad or repeated"),
+                     ("jmp=1 jmp=2", "bad or repeated"), ("in=8", "out of range"), ("in=0:up", "takes 1"), ("side=0:3", "out of range"),
+                     ("div=N", "unknown name"), ("set=0:1:left", "takes 2"), ("\n.config", "twice")]:
+        try:
+            cr(".config " + bad)
+        except pa.AsmError as e:
+            assert why in str(e), (bad, str(e))
+        else:
+            assert False, f"accepted {bad!r}"
 
 
 # ---- H1 (R187): the host library, tools/protoemu.py, run as a host would run it, against the RTL ----

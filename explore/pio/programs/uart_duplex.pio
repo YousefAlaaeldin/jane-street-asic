@@ -11,6 +11,7 @@
 ; 3 ticks longer; every other bit is exactly 40 ticks. Received rate: 3.5 % fast to 3.5 % slow at any phase. A low shorter
 ; than a bit is not filtered: if a look falls in it, it arrives as 0xFF. After a stop bit of 0 the line, still low, starts
 ; a false character: reception is right again once the line has been idle for one character.
+.config set=1:1 out=1:1 in=0 jmp=0 div=13
 .define LAST 29               ; 30 bits per TX word: three characters
     set pins, 1               ; idle high before driving
     set pindirs, 1

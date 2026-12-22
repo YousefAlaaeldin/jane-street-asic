@@ -5,6 +5,7 @@
 ; Every half bit is exactly CPB / 2 clocks on every path: the delays absorb the instructions between pin moves, and
 ; the 8th bit of a byte has its own copy whose delays absorb the byte boundary. After a frame the line idles low for
 ; 2 bits so a receiver sees the frame end.
+.config out=0:1
 .define CPB 40                ; clocks per bit, even, 18-126 (2 x CPB must fit the 8-bit delay)
 .define H CPB // 2
 .define ZERO_EXTRA 0          ; extra clocks in a 0's first half (a negative test)

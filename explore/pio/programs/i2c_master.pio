@@ -6,6 +6,7 @@
 ; Host: one TX word per byte: [31] START (or repeated START) before the byte, [30:22] 9 bits to put on SDA as
 ; pull-low bits (8 data bits inverted, then the ACK bit: 0 = release for the slave's ACK, 1 = master ACK),
 ; [21] STOP after the byte. One RX word back per byte: the 9 SDA bits as read, (byte << 1) | ack.
+.config set=0:1 out=0:1:left in=0:left side=1:1:dirs
 .define HALF 4                ; clocks per SCL half period
 .define H HALF - 1
 

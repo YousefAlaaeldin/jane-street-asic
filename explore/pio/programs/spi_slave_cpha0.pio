@@ -4,6 +4,7 @@
 ; Host: queue one TX word per byte it expects, the reply in the top byte (reply << 24); the first before the frame.
 ; One RX word per byte received, in [7:0]. A frame must be a whole number of bytes. MISO is not driven until CS_N first
 ; falls and is not released between frames. SCK half period: at least 7 clocks.
+.config set=3:1 out=3:1:left in=0:left
 .define CPOL 0
 .define LEAD 1 - CPOL         ; SCK level after the leading edge
 

@@ -6,6 +6,7 @@
 ; of the frame (poll for the rise for half a bit, 2 clocks a poll, else back to waiting for a frame). Every mid-bit
 ; edge re-times the next sample, so the sender's clock is recovered from the data. Down to 28 clocks per bit; the
 ; compensated variant (R039, 15 words, down to 10) stays a builder in the tests.
+.config in=0 jmp=0
 .define CPB 120               ; clocks per bit (500 kbit/s at 60 MHz)
 .define D (3 * CPB) // 4 - 4  ; from the edge to 3/4 bit, less the instructions on the way
 

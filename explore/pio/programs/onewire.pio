@@ -6,6 +6,7 @@
 ; pulls low). A read is a write of 0xFF: every slot pulls low for 3 us, then releases (bit 1) or keeps pulling
 ; (bit 0) until 65 us, sampling the line at 10 us. One RX word back per action: after a reset bit 31 is the line
 ; 70 us after release (0 = a device answered); after a byte [31:24] are the 8 sampled bits.
+.config set=0:1 out=0:1 in=0 div=60
 .define RELEASE 65            ; us from a slot's start to the release of a written 0
 
 idle:

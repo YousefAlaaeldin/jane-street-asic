@@ -3,6 +3,7 @@
 ; CLKDIV 0 (full rate).
 ; Host: one TX word per byte, in bits [7:0].
 ; Each bit is three instructions, because one delay reaches only 256 clocks.
+.config out=0:1
 .define CPB 521               ; clocks per bit: 115200 baud at 60 MHz
 .define A 256
 .define B 256

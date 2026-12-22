@@ -238,6 +238,7 @@ class Engine:
 #   wait 0|1 pin index      index is relative to INCFG's base (mod 8)
 #   nop                     a reserved opcode (15), not a MOV
 #   .word value             any raw 24-bit word (fields with no name, e.g. JMP cond 6-7, reserved opcodes 7-14)
+#   .config NAME=.. ...     the registers the program needs (R188): no word, see config_registers below
 #   .define NAME value      a constant for later expressions; a value passed in `defines` (or -D on the command
 #                           line) replaces the text's, so a file's .define lines are its defaults
 # Comments start with ';' (or '//' at the start of a line: inside a line '//' is integer division). Expressions: integers (0x.., 0b..), names (labels and .define constants),
@@ -342,6 +343,8 @@ def assemble_text(src: str, defines: dict | None = None):
             if parts[1] not in given:                          # the caller's value wins (like -D)
                 names[parts[1]] = _eval(parts[2], names, where)   # constants see earlier constants only
             continue
+        if body.lower().startswith(".config"):
+            continue                                              # config_registers reads it
         lines.append((no, body))
     if len(lines) > DEPTH:
         raise AsmError(f"{len(lines)} words: program memory holds {DEPTH}")
@@ -354,6 +357,54 @@ def assemble_text(src: str, defines: dict | None = None):
         except AssertionError:
             raise AsmError(f"{where}: field out of range: {body!r}") from None
     return words, labels
+
+
+# The .config line: the values of registers 1-8, in names. Fields are separated by spaces, values are expressions
+# without spaces, and a register that is not named keeps its reset value:
+#   set=BASE:COUNT   out=BASE:COUNT[:left|right]   in=BASE[:left|right]   side=BASE:COUNT[:pins|dirs]   jmp=PIN   div=N
+_CONFIG = {"set": (2, ()), "out": (2, ("left", "right")), "in": (1, ("left", "right")), "side": (2, ("pins", "dirs")),
+           "jmp": (1, ()), "div": (1, ())}
+
+
+def config_registers(src: str, defines: dict | None = None):
+    """The values of registers 1-8 that program text asks for in its .config line, or None if it has none."""
+    names, found = dict(defines or {}), None
+    for no, raw in enumerate(src.splitlines(), 1):
+        where = f"line {no}"
+        _, body = _split_line(raw)
+        if body.lower().startswith(".define"):
+            parts = body.split(None, 2)
+            if len(parts) == 3 and parts[1] not in (defines or {}):
+                names[parts[1]] = _eval(parts[2], names, where)
+        if not body.lower().startswith(".config"):
+            continue
+        if found is not None:
+            raise AsmError(f"{where}: .config given twice")
+        found = {}
+        for field in body.split()[1:]:
+            key, eq, rest = field.partition("=")
+            key = key.lower()
+            if not eq or key not in _CONFIG or key in found:
+                raise AsmError(f"{where}: .config: bad or repeated field {field!r} (one of {', '.join(_CONFIG)})")
+            n, words = _CONFIG[key]
+            vals = rest.split(":")
+            word = vals.pop().lower() if words and vals[-1].lower() in words else None
+            if len(vals) != n:
+                raise AsmError(f"{where}: .config: {key} takes {n} number(s)")
+            found[key] = [_eval(v, names, where) for v in vals], word
+    if found is None:
+        return None
+    num = lambda k, default: found[k][0] if k in found else default
+    word = lambda k, default: (found[k][1] if k in found else None) or default
+    div, jmp_pin, in_base = num("div", [0])[0], num("jmp", [0])[0], num("in", [0])[0]
+    try:
+        assert 0 <= div < 1 << 16 and 0 <= jmp_pin < 8 and 0 <= in_base < 8
+        side = num("side", [0, 0])
+        return [setcfg(*num("set", [0, 8])), setcfg(*num("out", [0, 8])),
+                int(word("out", "right") == "right") | int(word("in", "right") == "right") << 1, in_base,
+                sidecfg(*side, word("side", "pins") == "dirs"), jmp_pin, div & 0xFF, div >> 8]
+    except AssertionError:
+        raise AsmError(".config: value out of range") from None
 
 
 def _assemble_one(body: str, names: dict, where: str) -> int:

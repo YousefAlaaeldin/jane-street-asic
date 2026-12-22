@@ -157,7 +157,9 @@ a count n of 32 is written as 0. Ignored bits have no effect; write 0.
 ### Programs as text
 
 Programs are written in a PIO-like text and assembled by `tools/d1asm.py` (`--frame` prints the WRITE_IMEM bytes):
-one instruction per line, `[label:] mnemonic operands [side N] [[delay]]`, with `.define` constants and expressions.
+one instruction per line, `[label:] mnemonic operands [side N] [[delay]]`, with `.define` constants and expressions. A `.config` line holds the program's register settings, for example
+`.config set=0:3 out=1:1:left in=3:left side=0:1 div=8` (base:count, shift direction; `side=..:dirs` for directions; `jmp=` the JMP
+pin; what is not named keeps its reset value), and `--registers` prints it as a WRITE_REG frame.
 The syntax looks like RP2040 PIO on purpose, but the meaning is this chip's (8-bit delays, side-set set up by
 register, blocking `pull` and `push`, no `mov`, `irq` or `.wrap`). Numbers may be written `0x..` or `0b..`; expressions take `+ - * // %` and
 parentheses; `//` divides, so comments start with `;`; `.word value` places any raw 24-bit word. On the command line
@@ -194,8 +196,8 @@ host that branches on the target's ACK (29), a JTAG host that walks the TAP itse
 a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
 that ends frames on silence (29), an HDLC receiver on an NRZI line (39), a smart card reader (ISO 7816-3 T=0, 59),
 an HDMI CEC initiator with bus arbitration (43), an HD44780 display controller (41), a 1-Wire device (24) and
-a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
-the register settings and the host's word format.
+a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file has
+its register settings in its `.config` line, and its header explains them and the host's word format.
 
 ### What has been shown to work
 
@@ -254,7 +256,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 172 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 173 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

@@ -8,6 +8,7 @@
 ; and read back from the bus by JMP PIN, which picks the next copy, so Y alone counts the run of equal bits and the
 ; 5th equal bit falls through JMP Y-- into a stuff bit. Every path from one bit's edge to the next is 30 ticks
 ; (the stuff bits and the word boundary included), written as "= 30" sums below.
+.config set=0:1 out=0:1 in=1 div=16
 .define GAP 84                ; ACK delimiter, EOF and intermission: the next SOF comes exactly after 3 bits
 
     set pins, 1               ; recessive first, then drive (no dominant glitch at start)

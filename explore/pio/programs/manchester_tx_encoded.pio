@@ -4,6 +4,7 @@
 ; host's padding (idle low). While the TX FIFO is empty PULL waits with the line at the padding's level.
 ; Every half bit is one OUT with its delay; the 32nd of a word has its own copy, 3 clocks shorter, which absorbs
 ; JMP, PULL and SET X. Exact down to 8 clocks per bit.
+.config out=0:1
 .define CPB 40                ; clocks per bit, even, 8-514
 .define H CPB // 2
 .define HALF_EXTRA 0          ; extra clocks per half bit (a negative test)

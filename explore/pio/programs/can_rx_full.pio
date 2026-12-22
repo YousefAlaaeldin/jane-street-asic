@@ -3,6 +3,7 @@
 ; shifts right, JMP pin 0 (counted from in_base: RX);
 ; side-set 1 pin (pin 0) on directions: side 1 drives the bus dominant (open drain, value 0).
 ; Times in ticks are relative to the sample of the bit being handled.
+.config set=0:1 out=0:1 in=1 side=0:1:dirs div=8
 .define T 60                  ; ticks per bit
 .define S 8                   ; poll spacing
 .define IDLE_POLLS 140        ; 420 ticks (7 bits) of recessive bus, polled every 3 ticks

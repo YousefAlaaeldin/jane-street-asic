@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R188 · 2026-12-23 00:43 · WORK · H1 step 2: register settings as data in every program file
+**Hypothesis:** If each `.pio` file carries its registers in a form tools can read, and the tests are made to load the same
+values, the settings can no longer drift from what was shown to work.
+**Did:** INBOX empty; CI: nothing red. A `.config` line in all 28 program files, for example `.config set=0:3 out=1:1:left in=3:left
+side=0:1 div=8`; `pioasm.config_registers`; `d1asm.py --registers` prints the frame. No instruction word changed. The
+values were not copied from the comments: a temporary copy of the suite logged every load, and each file's words had been
+loaded with one set of registers, the divider aside. `load()` now refuses a program file's words with any other registers,
+in every test; `test_program_config_lines` holds the recorded values. Two dividers are the real-time ones instead of the
+tests' (CEC 600, scaled to 4 in the tests; Modbus 125, 19200 baud).
+**Measured:** `promote.sh --full`: **173/173** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`. A wrong OUT base planted in
+`uart_tx.pio` fails the new test and the UART test. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R189, H1 step 3: whole sessions with only the library and the program files, without a reset between protocols.
+
+---
+
 ## R187 · 2026-12-23 00:29 · WORK · H1 step 1: a host library, tested against the RTL
 **Hypothesis:** A host written as plain Python over `xfer(bytes) -> bytes` can be run unchanged against the RTL, and each trap
 R185's reader met can be shown to bite a host that ignores it.
