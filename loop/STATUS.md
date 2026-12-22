@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R184 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R185 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,11 +8,12 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | **F1, full-duplex UART on one engine** (from the R180 review): its three steps are done (R181-R183): both directions at once in 60 words, no RTL change, received rate +-3.5 %. **W1**, the write-up, is done (R175-R179): README, datasheet, architecture, programming guide and verification, drafted in `explore/pio/docs/`, installed by `tools/promote.sh`. **B9** (held-out models) is paused after model 8: the primitives left are known limits of the frozen ISA |
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pio **164/164** (R183, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R183); formal: 3 property groups in the suite |
+| Tests | `src/` (D0) 3/3; explore/pio **169/169** (R185, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R185); formal: 3 property groups in the suite |
 | Programs as text | 28 `.pio` files, each checked word for word against its builder or a frozen word list |
-| CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest `gds`: b151e90, R164); 18 `gds` runs still going, none red |
+| CI on `main` | `test`, `docs` and `gds` green on every run that has finished (newest: 95ed3a5, R184), none red |
 
 ## Last runs
+- R185 (work): second cold read: operand encodings, host-port timing and a FIFO flush added to the datasheet; a second model fault fixed.
 - R184 (work): D2's suite repeated, 64/64; session ended.
 - R183 (work): the documents say what F1 measured, in place of "unlikely to fit"; whole suite 164/164 in the promoted tree.
 - R182 (work): full-duplex UART margins: +-3.5 % at every phase; limits written down.
@@ -23,7 +24,7 @@
 - R177 (work): `docs/verification.md`; the promotion checklist's freeze check could never have come out empty: fixed.
 
 ## Next up
-1. R185: a second cold read of the promoted tree by a fresh session. R186 review: close F1, then decide
+1. R186 review: close F1, then decide
    between a ninth held-out model and polishing for Converge.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 

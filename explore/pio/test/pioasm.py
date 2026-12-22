@@ -160,10 +160,9 @@ class Engine:
             return
         self.delay = delay
         self.pc = (self.pc + 1) % DEPTH
-        sel, n = arg >> 5, (arg & 0x1F) or 32
+        sel, n = (arg >> 5) & 7, (arg & 0x1F) or 32   # as the RTL: OUT and IN ignore [9:8] (R185)
         mask_n = (1 << n) - 1
         if op == OP_JMP:
-            sel &= 7  # cond is [7:5]; [8] is target bit 5 (R098)
             take = {ALWAYS: True, X_ZERO: self.x == 0, X_DEC: self.x != 0,
                     Y_ZERO: self.y == 0, Y_DEC: self.y != 0,
                     PIN: (self._rot(t) >> self.jmp_pin) & 1 == 1}.get(sel, False)

@@ -32,7 +32,7 @@ clock cycles you can work out from the listing.
 Inside the engine: a 6-bit program counter, two 16-bit scratch registers X and Y, a 32-bit output shift register
 (OSR, filled from the TX FIFO by `PULL`) and a 32-bit input shift register (ISR, emptied into the RX FIFO by `PUSH`).
 Built in the IHP flow it meets 60 MHz with 3.6 ns of setup slack, in 15765 cells (23 % of the 8x4-tile core), and
-passes its gate-level test subset. [architecture.md](architecture.md) has the block diagram, the reasons for each choice
+passes its gate-level test subset. [architecture.md](https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/docs/architecture.md) has the block diagram, the reasons for each choice
 and what it cost.
 
 ### Pins
@@ -41,7 +41,7 @@ and what it cost.
 |---|---|
 | `ui_in[0]`, `ui_in[1]`, `ui_in[2]` | host SPI SCK, MOSI, CS_N (SPI mode 0, MSB first, SCK at most clk/8) |
 | `uo_out[0]` | host SPI MISO: the status byte during the first byte of every frame, then data or 0 |
-| `uio[7:0]` | engine pins: `uio_out` = values, `uio_oe` = directions (1 = drive). Open drain = keep the value 0 and switch the direction. Inputs pass a 2-flip-flop synchroniser: a pin the engine drives and reads back is seen by `IN` 3 clocks after the instruction that drove it |
+| `uio[7:0]` | engine pins: `uio_out` = values, `uio_oe` = directions (1 = drive). Open drain = keep the value 0 and switch the direction. Inputs pass a 2-flip-flop synchroniser: `IN`, `WAIT` and `JMP PIN` see a pin as it was 2 clocks earlier, and one the engine drives itself 3 clocks after the instruction that drove it |
 
 `ui_in[7:3]` and `uo_out[7:1]` are unused.
 
@@ -52,29 +52,52 @@ and what it cost.
 | `0x01` WRITE_IMEM | address, then 3 bytes per instruction (big-endian) | writes instructions; the address auto-increments |
 | `0x02` WRITE_REG | index, then 1 byte per register | writes registers; the index auto-increments |
 | `0x03` WRITE_FIFO | 4 bytes per 32-bit word (big-endian) | pushes words into the 4-deep TX FIFO; a word sent while it is full is dropped |
-| `0x04` READ_FIFO | clock 4 bytes per word | MISO returns RX FIFO words, MSB first (0 when empty); a word is removed when its first bit is clocked, so stopping at a word boundary loses nothing |
+| `0x04` READ_FIFO | clock 4 bytes per word | MISO returns RX FIFO words, MSB first (0 when empty); a word is chosen at the SCK fall before its first bit and removed when that bit is clocked, so stopping at a word boundary loses nothing |
 | any other, e.g. `0x00` | | nothing; use it to read the status byte |
+
+**Timing, in chip clocks.** SCK low and high for at least 4 each; CS_N low at least 4 before the first SCK rise, high
+again no sooner than 4 after the last one, and high for at least 4 between frames. MISO changes up to 3 clocks after SCK
+(or, for the first bit, CS_N) falls, since those pins pass a synchroniser. At clk/8 that leaves one clock, 16.7 ns, for the
+pads, the board and the host's own setup time, which no simulation here covers: when reading, start at clk/16 or slower.
+
+The status byte is taken when CS_N falls, so polling takes a new frame each time. **Poll in one frame and read in the next.**
+In a READ_FIFO frame whose own status byte says the RX FIFO is empty, a word that arrived a moment later may still be
+returned and removed; and a 0 read from an empty FIFO looks like a word of 0. There is no RX level: bit 5 promises one
+word, bit 6 four.
+
+**Whole units only.** A register, instruction or FIFO word is written when its last bit arrives, not when CS_N rises, and
+the next status byte counts it; one cut short by CS_N is dropped. Program addresses use the low 6 bits; writes to
+registers above 8 do nothing. The FIFOs can be written and read while the engine is stopped.
 
 Status byte (MISO during the first byte of every frame): bit 0 TX FIFO full, bit 1 TX FIFO empty, `[4:2]` TX FIFO
 level (0-4), bit 5 RX FIFO not empty, bit 6 RX FIFO full, bit 7 engine running.
 
 | Register | Bits |
 |---|---|
-| 0 CTRL | bit 0: run the engine. Writing 1 after 0 restarts it at address 0; 0 freezes it (pins keep their values). A restart clears only the program counter and a running delay: X, Y, OSR, ISR, the FIFOs and the pins keep what they had, until reset |
+| 0 CTRL | bit 0: run the engine. 0 stops it, with the pins as they are; writing 1 after 0 starts it again from address 0 (it cannot resume), with the divider at the start of its count; writing 1 while it runs does nothing. A restart clears only the program counter and a running delay: X, Y, OSR, ISR, the FIFOs and the pins keep what they had, until reset |
 | 1 SETCFG | `[2:0]` SET pin base, `[7:4]` SET pin count (1-8, 0 = 8). Reset: base 0, count 8 |
 | 2 OUTCFG | `[2:0]` OUT pin base, `[7:4]` OUT pin count, as SETCFG |
 | 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset 1); 0 = left, from the MSB end. Bit 1: IN shifts right, new bits entering at the MSB end (reset 1); 0 = left, entering at the LSB end |
 | 4 INCFG | `[2:0]` IN pin base: that pin is bit 0 of what `IN PINS` reads, then upward, wrapping past pin 7 |
 | 5 SIDECFG | `[2:0]` side-set pin base, `[5:4]` side-set pin count (0 = off, 1, 2), bit 7: side-set drives pin directions instead of values |
 | 6 JMPCFG | `[2:0]` the pin `JMP PIN` tests, counted from the IN base |
-| 7 CLKDIV_LO, 8 CLKDIV_HI | 16-bit clock divider: 0 or 1 = the engine acts every clock; N = every Nth clock, so each instruction takes (1 + delay) x N clocks |
+| 7 CLKDIV_LO, 8 CLKDIV_HI | 16-bit clock divider: 0 or 1 = the engine acts every clock; N = every Nth clock, so each instruction takes (1 + delay) x N clocks. Pins are tested and FIFOs used only on those clocks, `WAIT` included |
+
+After reset the registers without a value above are 0, and all eight engine pins are inputs with the value 0. Reset is
+Tiny Tapeout's `rst_n` (low), the clock its `clk`. Every pin window and pin index wraps past pin 7 to pin 0. Changing a
+window register moves no pin until an instruction uses it.
+
+**Emptying the FIFOs without a reset.** Before a different program, stop the engine, turn side-set off (`02 05 00`), load
+and start this one, which discards TX words, the ISR's content included:
+`01 00 40 00 60 20 00 00 00 00 01` (`in null, 32`, then `pull` and `jmp 1`). When the status byte says the TX FIFO is empty, stop
+the engine and read RX words until bit 5 is 0. The pins do not move; X and Y keep their values.
 
 ### Instruction set (24 bits)
 
 `[23:20]` opcode, `[19:12]` delay (0-255 extra clocks), `[11:10]` side-set, `[9:0]` operand. When SIDECFG enables
 side-set pins, every instruction also drives them with its side-set bits, already while it waits, so a program can
 move a clock pin in the same instruction that shifts data. `PULL` from an empty TX FIFO, `PUSH` to a full RX FIFO
-and `WAIT` hold the program until they can complete; their delay starts afterwards. An instruction written without
+and `WAIT` hold the program until they can complete; from that clock on they take 1 + delay clocks like any other. An instruction written without
 `side` drives the side-set pins to 0; it does not leave them alone.
 
 | Opcode | Text | Effect |
@@ -88,8 +111,48 @@ and `WAIT` hold the program until they can complete; their delay starts afterwar
 | 6 WAIT | `wait 0\|1 pin index` | wait until input pin (IN base + index) has that level |
 | 7-15 | `nop` (15) | no-op, 1 + delay clocks |
 
+**Whole windows.** `SET` and `OUT` to pins or directions write every pin of their window (SETCFG, OUTCFG), whatever n
+is: `out pins, 1` through a window of 8 also drives the other seven to 0. Give a window the pins the program means to
+drive, and no more (the UART example below can leave the SET window at 8, because it uses no other pin). If side-set and `SET` or `OUT` reach the same pin in one instruction, side-set wins.
+
+**Widths.** X and Y have 16 bits: `OUT` to them keeps the low 16 of its n bits, and `IN` from them gives 0 above bit 15.
+`IN PINS` has 8 pins to give, and 0 above bit 7.
+
+**Order.** The bits of one `IN` or `OUT` are never reversed: the window's first pin is the lowest bit, whichever way the
+register shifts. Shifting right, eight `in pins, 1` leave the first bit in ISR bit 24 and the last in bit 31;
+`in null, 24` after them moves the byte to bits 7-0.
+
 A loop of `JMP x--` runs X + 1 times; `JMP PIN` in a loop with `JMP x--` is a wait with a timeout. A program that
 runs past address 63 continues at 0.
+
+### Encoding
+
+What the assembler does, for a host that builds words itself. Word = opcode << 20 | delay << 12 | side << 10 | operand;
+a count n of 32 is written as 0. Ignored bits have no effect; write 0.
+
+| Opcode | Operand bits |
+|---|---|
+| 0 JMP | `[7:5]` condition: 0 `always`, 1 `!x`, 2 `x--`, 3 `!y`, 4 `y--`, 5 `pin`, 6-7 never jump. Target address: bit 5 in `[8]`, bits 4-0 in `[4:0]`; ignored: `[9]` |
+| 1 SET | `[9:8]` destination: 0 `pins`, 1 `pindirs`, 2 `x`, 3 `y`. `[7:0]` value |
+| 2 PULL | none; ignored: `[9:0]` |
+| 3 OUT | `[7:5]` destination: 0 `pins`, 1 `pindirs`, 2 `x`, 3 `y`, 4 `null` (5-7 do the same as 4). `[4:0]` n; ignored: `[9:8]` |
+| 4 IN | `[7:5]` source: 0 `pins`, 1 `x`, 2 `y`, 3 `null` (4-7 do the same as 3). `[4:0]` n; ignored: `[9:8]` |
+| 5 PUSH | none; ignored: `[9:0]` |
+| 6 WAIT | `[7]` level, `[2:0]` pin index; ignored: `[9:8]` and `[6:3]` |
+
+| Text | Word |
+|---|---|
+| `jmp 0` | `000000` |
+| `jmp x--, 37` | `000145` |
+| `set pindirs, 1` | `100101` |
+| `set y, 255 [3]` | `1033ff` |
+| `pull side 1` | `200400` |
+| `out pins, 1 [255]` | `3ff001` |
+| `out x, 32` | `300040` |
+| `in pins, 8` | `400008` |
+| `push` | `500000` |
+| `wait 1 pin 2 side 2 [1]` | `601882` |
+| `nop [9]` | `f09000` |
 
 ### Programs as text
 
@@ -122,7 +185,7 @@ bit:
     jmp next [REST - 3]
 ```
 
-[programming.md](programming.md) shows how to write one for a new protocol, from its timing table to a run on the
+[programming.md](https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/docs/programming.md) shows how to write one for a new protocol, from its timing table to a run on the
 reference model. More examples (UART receiver, UART in both directions at once, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
 receiver with destuffing, resynchronisation and ACK in 64 instructions, and protocols written only after the
 instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
@@ -183,7 +246,7 @@ Measured, not guessed: each limit below was met by a real protocol and is record
 
 ### How it is verified
 
-[verification.md](verification.md) has the full account: the rules, what each check found, and what is not covered.
+[verification.md](https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/docs/verification.md) has the full account: the rules, what each check found, and what is not covered.
 
 Four kinds of checking. The random tests and the formal proofs were each seen to fail on faults planted in a copy
 of the design (17 planted faults: 16 caught; the other one behaves exactly like the original). The gate-level run
@@ -191,7 +254,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 164 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 169 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |
@@ -202,7 +265,7 @@ the steps below do.
 
 ## How to test
 
-The host can be any SPI master (mode 0, SCK at most clk/8: 7.5 MHz with the 60 MHz clock); the demo board's RP2350
+The host can be any SPI master (mode 0, SCK at most clk/8, 7.5 MHz with the 60 MHz clock; start slower, see "Timing"); the demo board's RP2350
 drives `ui_in` and reads `uo_out`. Example: send "Hi" as UART at 115200 baud on `uio[0]`.
 
 1. Run the chip at 60 MHz and reset it.

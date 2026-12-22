@@ -2,7 +2,8 @@
 """Check the documents a reader starts from (R172). Run from the root of the tree to check; tools/promote.sh runs it in
 the promoted tree. Prints each problem, then docs_ok=1 or 0.
 
-- every relative link in README.md and docs/*.md leads to a file or folder that exists;
+- every relative link in README.md and docs/*.md leads to a file or folder that exists, and so does every link into this
+  repository on GitHub; docs/info.md has no relative links, since Tiny Tapeout shows it on its own site (R185);
 - every `path/file.ext` named in backticks in those files exists;
 - every source file info.yaml lists exists in src/, and every src/*.v is listed;
 - the UART frame the documented assembler command prints is the one shown in docs/info.md;
@@ -15,6 +16,7 @@ import subprocess
 import sys
 
 DOCS = ("README.md", *sorted("docs/" + f for f in os.listdir("docs") if f.endswith(".md")))
+REPO = "https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/"
 STALE = ("milestone", "uart_tx.v", "explore/pio", "draft", "README.promoted")
 
 bad = []
@@ -26,6 +28,11 @@ for doc in DOCS:
     for t in links:
         if not os.path.exists(os.path.join(here, t.split("#")[0])):
             bad.append(f"{doc}: broken link {t}")
+    if doc == "docs/info.md":
+        bad += [f"{doc}: relative link {t}" for t in links]
+    for t in re.findall(re.escape(REPO) + r"([^)\s#]+)", text):
+        if not os.path.exists(t):
+            bad.append(f"{doc}: no such file in the repository {t}")
     for t in re.findall(r"`(?:python )?((?:[\w.-]+/)+[\w.-]*)`", text):
         if not os.path.exists(t):
             bad.append(f"{doc}: no such path {t}")

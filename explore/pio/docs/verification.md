@@ -38,6 +38,8 @@ that come back.
 | Directed | Does this program speak this protocol, at the edges of its timing as well as in the middle? | `test/test.py` |
 | Random programs | Does the RTL equal the model for programs nobody would write? 2000 random 64-word programs, no mismatch; 40 in every run (R100) | `test_random_programs_differential` |
 | Random host traffic | Does the host port survive full and empty FIFOs, frames cut mid-word, restarts? 3000 frames, no mismatch; 300 in every run (R101) | `test_random_host_frames` |
+| Raw words | Do operand bits the datasheet calls ignored really do nothing? 20 random programs with those bits set at random (R185) | `test_random_ignored_bits` |
+| Host-port timing | Does the port work at the shortest times the datasheet gives? (R185) | `test_host_port_shortest_timing` |
 | Race sweep | A word pushed while the host reads an empty FIFO comes out exactly once, whichever clock it lands on (R101) | `test_read_empty_push_race` |
 | Formal | Is it true for every input sequence, not only the ones tried? | [formal/](../formal/) |
 | Gate level | Does the placed and routed netlist still behave like the RTL? 14 of 14 (R099) | `GL_TESTS` in `test/Makefile` |
@@ -69,6 +71,7 @@ documentation (R117). The faults were in programs, and nearly all in programs th
 | A CAN receiver that never recovered from a late host, and pulled the bus outside its slot | a host that is late on purpose | R105-R107 |
 | An HDLC receiver that lost frames after an idle line | sweeping the sender's rate with the least idle the standard allows | R142 |
 | A CEC initiator that started too early when its clock ran 1 % fast | running the two ends on different clocks | R160 |
+| Two places where the engine's *model* read a word or register differently from the RTL (odd pin-count codes, ignored operand bits); the encoder never makes either, so no test had met them | reading the model against the RTL, then testing raw codes | R179, R185 |
 | An open-drain check in the bench that could not fire in the case it was written for | reading the check, then testing that case | R078 |
 
 These led to habits now applied to every program: check from reset, with a late partner, with a late host, and with the

@@ -68,7 +68,7 @@ significant bit first, so OUT shifts left:
 
 | Register | Value | Meaning |
 |---|---|---|
-| 1 SETCFG | `0x80` | SET window from pin 0, 8 pins (only pin 0's direction is ever set) |
+| 1 SETCFG | `0x80` | SET window from pin 0, 8 pins: `set pindirs, 1` makes pin 0 an output and the other seven inputs, which nothing else here uses |
 | 2 OUTCFG | `0x10` | OUT window: pin 0, 1 pin |
 | 3 SHIFTCFG | `0x02` | OUT shifts left |
 | 4-8 | 0 | no input, no side-set, no divider |
@@ -159,6 +159,8 @@ Each of these comes from a real fault met while writing these programs, several 
 
 - **Set the value before the direction.** `set pins, 1` then `set pindirs, 1`. The other order drives a low for one
   clock, which a UART receiver takes for a start bit.
+- **Give a window only its own pins.** `SET` and `OUT` write every pin of their window: with a window of 8, `set pins, 1`
+  also puts 0 on the other seven, chip selects included.
 - **Count the synchroniser.** `wait` sees an edge 2 clocks late, and a pin the program just drove is read back
   3 clocks later. A line you have just released still reads low: wait a fixed time before testing it.
 - **Leave a margin on both sides.** Run it with the other end's clock 1 % fast and 1 % slow. A wait programmed at

@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R185 · 2026-12-23 00:26 · WORK · C0: second cold read, by a reader with only the datasheet
+**Hypothesis:** R179's reader had the source beside the documents, so what is missing from the datasheet alone did not show;
+a reader who must write the host side and encode words by hand from it will have to guess there.
+**Did:** INBOX empty; CI: every run green through 95ed3a5 (R184), read with curl. First my own read of the datasheet against the
+RTL, then a fresh agent given only the datasheet: a host driver, a 9600-baud receiver encoded by hand, its sample times.
+- **A second fault in the reference model (C43's kind):** OUT and IN ignore operand bits [9:8] on the RTL; `pioasm.Engine` read
+  them as part of the destination. The encoder never sets them, so 2000 random programs could not show it. Fixed; new
+  `test_random_ignored_bits` failed on the old model.
+- **The datasheet had no operand encodings at all**, only opcodes. New section, checked by `test_info_md_encoding`.
+- **Host port:** the shortest times (`test_host_port_shortest_timing`); that clk/8 leaves one clock for pads and board, which no
+  simulation covers; that a READ_FIFO frame whose status byte says "empty" can still return and remove a word (known to R101's
+  race test, never written down): poll in one frame, read in the next; partial units, no RX level, writes while stopped.
+- **Emptying the FIFOs without a reset** was not described: a 3-word program, `test_flush_without_reset`.
+- SET and OUT write their whole window (the guide said otherwise for WS2812), bit order, widths, reset values, divider and WAIT,
+  stop is final. Links in info.md now absolute, since Tiny Tapeout shows it on its own site; `check_docs.py` checks them.
+**Measured:** the reader's 12 words were valid as written; on the RTL they receive every byte at 2 % fast, exact and 2 % slow,
+and sample where the reader calculated (`test_uart_rx_from_datasheet_alone`). 5 planted faults in the new tests, 5 caught.
+`promote.sh --full`: **169/169** (was 164; wall 400 s), D0 3/3, `docs_ok=1`, `promote_ok=1`. `src/` 3/3; `git diff c09d6df --
+explore/pio/src` empty.
+**Result:** worked. Not known: whether Tiny Tapeout's docs build accepts the new info.md; only CI can say.
+**Lesson:** C43 has its second case: for the review.
+**Inbox:** none open.
+**Next:** R186, review (multiple of 6). A serial run of the promoted suite, as CI's `test` job will do it, is still going.
+
+---
+
 ## R184 · 2026-12-22 22:15 · WORK · spare: D2's suite, and the session's end
 **Hypothesis:** The parked design still passes, since nothing it uses has changed but the bench, which only grew.
 **Did:** INBOX empty; CI: nothing red. `loop/ptest.sh explore/pru/test 14`. STATUS. No other change.

@@ -4187,6 +4187,188 @@ async def test_random_programs_differential(dut):
 ALWAYS_ = pa.ALWAYS
 
 
+def ignored_bits(w):
+    """The operand bits of word w that the datasheet calls ignored: JMP [9]; OUT and IN [9:8]; WAIT [9:8] and [6:3];
+    all ten of PULL, PUSH and the no-ops; none of SET."""
+    op = w >> 20
+    return {pa.OP_JMP: 0x200, pa.OP_SET: 0, pa.OP_OUT: 0x300, pa.OP_IN: 0x300, pa.OP_WAIT: 0x378}.get(op, 0x3FF)
+
+
+@cocotb.test()
+async def test_random_ignored_bits(dut):
+    """R185: a raw word (.word, or a host that builds words itself) can set operand bits no mnemonic sets. Random
+    programs with random values in those bits: the RTL equals the model clock for clock, and the model gives the trace
+    and RX words of the same program with the bits at 0, so they really are ignored."""
+    rng = random.Random(185)
+    host = await reset(dut)
+    cov, cycles, hit = set(), 600, set()
+    for k in range(20):
+        clean, cfg = random_program(rng), random_config(rng)
+        raw = [w | (rng.getrandbits(10) & ignored_bits(w)) for w in clean]
+        stim = random_stimulus(rng, cycles + 200)
+        err = await random_differential(dut, host, raw, cfg, stim, cycles, cov)
+        assert err is None, (k, err)
+        a, b = (pa.Engine(p, pins_in=lambda t: stim[t] if t < len(stim) else 0, **cfg) for p in (raw, clean))
+        for t in range(cycles):
+            pc = a.pc
+            a.step(), b.step()
+            assert (a.pins_out, a.pins_oe, a.rx) == (b.pins_out, b.pins_oe, b.rx), (k, t)
+            if raw[pc] != clean[pc]:
+                hit.add(raw[pc] >> 20)
+    assert {pa.OP_JMP, pa.OP_PULL, pa.OP_OUT, pa.OP_IN, pa.OP_PUSH, pa.OP_WAIT} <= hit, hit
+
+
+@cocotb.test()
+async def test_host_port_shortest_timing(dut):
+    """R185: the host-port times the datasheet gives, at their limits: SCK 4 clocks low and 4 high, CS_N low 4 clocks
+    before the first SCK rise, high again 4 clocks after the last one, and high for 4 clocks between frames; MISO is
+    right 3 clocks after the SCK (or CS_N) edge that changes it. Read a clock earlier, it is seen to be wrong."""
+    await reset(dut)
+    sck, mosi, cs = (in_bit(dut, "ui_in", i) for i in range(3))
+    miso = out_bit(dut, "uo_out", 0)
+
+    async def frame(data, read_after):
+        got, bits = [], [(b >> i) & 1 for b in data for i in range(7, -1, -1)]
+        cs(0)
+        for b in bits:   # the clock is low here, CS_N or SCK having just fallen
+            mosi(b)
+            await ClockCycles(dut.clk, read_after, rising=False)
+            got.append(miso())
+            await ClockCycles(dut.clk, 4 - read_after, rising=False)
+            sck(1)
+            await ClockCycles(dut.clk, 4, rising=False)
+            sck(0)
+        cs(1)
+        await ClockCycles(dut.clk, 4, rising=False)
+        return [int("".join(map(str, got[i:i + 8])), 2) for i in range(0, len(got), 8)]
+
+    async def session(read_after):
+        words = [0xA5C30F96, 0x5A3CF069, 0x80000001]
+        await FallingEdge(dut.clk)
+        for f in (pa.write_reg(0, 0), pa.write_imem(ECHO), pa.write_reg(1, 0x80, 0x80, 3, 0, 0, 0, 0, 0), pa.write_reg(0, 1),
+                  pa.write_fifo(*words)):
+            await frame(f, read_after)
+        await ClockCycles(dut.clk, 100, rising=False)
+        st = (await frame([0x00], read_after))[0]
+        back = await frame(pa.read_fifo(3), read_after)
+        return st == 0xA2 and back[0] == 0xA2 and pa.words_from_read(back) == words
+
+    assert await session(3)
+    assert not await session(2), "MISO is already right 2 clocks after the edge: the datasheet's 3 is not the limit"
+
+
+FLUSH = [in_(SRC_ZEROS, 32), pull(), jmp(1)]   # the datasheet's program that empties the TX FIFO and the ISR
+
+
+async def flush(dut, host):
+    """The datasheet's "Emptying the FIFOs without a reset", frame by frame."""
+    await host.transfer(pa.write_reg(0, 0))
+    await host.transfer(pa.write_reg(5, 0))
+    await host.transfer(pa.write_imem(FLUSH))
+    await host.transfer(pa.write_reg(0, 1))
+    while not await status(host) & 0x02:
+        pass
+    await host.transfer(pa.write_reg(0, 0))
+    while await status(host) & 0x20:
+        await read_words(host, 1)
+
+
+@cocotb.test()
+async def test_flush_without_reset(dut):
+    """R185: the datasheet's way to empty the FIFOs: a program with side-set stopped with 4 words in each FIFO and bits
+    in the ISR; after the flush both FIFOs and the ISR are empty and no pin has moved. Its frames are the ones shown."""
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "docs", "info.md")
+    with open(path, encoding="utf-8") as f:
+        doc = f.read()
+    for fr in (pa.write_reg(5, 0), pa.write_imem(FLUSH)):
+        assert "`" + " ".join(f"{b:02x}" for b in fr) + "`" in doc
+    host = await reset(dut)
+    prog = [set_(PINDIRS, 0xFF, side=1), set_(PINS, 0xA4, side=1), pull(side=1), out(X, 16, side=1), in_(SRC_X, 16, side=1),
+            push(side=1), jmp(2, side=1)]
+    await load(host, prog, side_count=1)
+    await start(host)
+    for k in range(9):    # 4 end in the RX FIFO, one is held at PUSH in the ISR, 4 stay in the TX FIFO
+        await host.transfer(pa.write_fifo(0x1111 * (k + 1)))
+        await ClockCycles(dut.clk, 60)
+    assert await status(host) == 0x80 | 0x40 | 0x20 | 4 << 2 | 1
+    seen, before = set(), pins(dut)
+    assert before == (0xA5, 0xFF)
+
+    async def watch():
+        while True:
+            await FallingEdge(dut.clk)
+            seen.add(pins(dut))
+    w = cocotb.start_soon(watch())
+    await flush(dut, host)
+    assert await status(host) == 0x02 and seen == {before}, (hex(await status(host)), seen)
+    w.cancel()
+    await load(host, [push(), jmp(1)])   # the ISR, seen from outside
+    await start(host)
+    await ClockCycles(dut.clk, 20)
+    assert await status(host) & 0x60 == 0x20 and await read_words(host, 1) == [0]
+
+
+@cocotb.test()
+async def test_uart_rx_from_datasheet_alone(dut):
+    """R185: a 9600-baud receiver on pin 3 written, and encoded by hand, by a reader who had only the datasheet. The words
+    and registers are theirs, unchanged. It receives every byte from senders 2 % fast to 2 % slow, and each bit is sampled
+    where they worked out from the text: the level at the pin 9350 + 6250 k clocks after the start edge, plus 0 to 25."""
+    words = [0x100100, 0x600080, 0x67B000, 0x0000A2, 0x1F8207, 0x4F8001, 0x000045, 0x0000A9, 0x000001, 0x400078, 0x500000,
+             0x000001]
+    regs = [0x13, 0x13, 0x03, 0x03, 0x00, 0x00, 0x19, 0x00]
+    for cpb in (6125, 6250, 6375):
+        host = await reset(dut)
+        src = UartSource(dut.clk, in_bit(dut, "uio_in", 3), cpb)
+        for fr in (pa.write_reg(0, 0), pa.write_imem(words), pa.write_reg(1, *regs), pa.write_reg(0, 1)):
+            await host.transfer(fr)
+        await ClockCycles(dut.clk, 100)
+        for b in (0x55, 0x00, 0xFF, 0xC1):
+            await src.send(b)
+        await ClockCycles(dut.clk, 100)
+        assert await read_words(host, 4) == [0x55, 0x00, 0xFF, 0xC1], cpb
+    # sample times, on the model (equal to the RTL): the line is 1 only in clock `at` after the start edge at the pin
+    for phase in (0, 7, 24):
+        for k in (0, 7):
+            got = []
+            for at in range(9340 + 6250 * k, 9385 + 6250 * k):
+                edge = 5000 + phase
+                # start bit and data all 0 but for that clock, then the stop bit
+                wire = lambda t: 0 if edge <= t < edge + 9 * 6250 and t != edge + at else 8
+                eng = pa.Engine(words, base=3, count=1, out_base=3, out_count=1, in_base=3, clkdiv=25, pins_in=lambda t: wire(t - 2))
+                for _ in range(edge + 62500):
+                    eng.step()
+                if eng.rx and eng.rx[0] == 1 << k:
+                    got.append(at)
+            assert len(got) == 1 and 9350 + 6250 * k <= got[0] <= 9375 + 6250 * k, (phase, k, got)
+
+
+@cocotb.test()
+async def test_info_md_encoding(dut):
+    """R185: the datasheet's encoding tables are the encoder's: every code with a name, the ignored bits, and each
+    example word (assembled and disassembled)."""
+    import re
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "docs", "info.md")
+    with open(path, encoding="utf-8") as f:
+        sec = f.read().split("### Encoding\n", 1)[1].split("\n### ", 1)[0]
+    rows = {m[0]: m[1] for m in re.findall(r"^\| (\d) [A-Z]+ \| (.*) \|$", sec, re.M)}
+    codes = lambda op: {name: int(c) for c, name in re.findall(r"(\d) `([^`]+)`", rows[str(op)])}
+    assert codes(pa.OP_JMP) == {"always": pa.ALWAYS, **pa._JMP_CONDS}
+    assert codes(pa.OP_SET) == pa._SET_DESTS
+    assert codes(pa.OP_OUT) == pa._OUT_DESTS
+    assert codes(pa.OP_IN) == pa._IN_SRCS
+    for op in range(7):
+        said = 0
+        for hi, lo in re.findall(r"\[(\d)(?::(\d))?\]", rows[str(op)].split("ignored:")[1] if "ignored:" in rows[str(op)] else ""):
+            lo = int(lo or hi)
+            said |= ((1 << (int(hi) - lo + 1)) - 1) << lo
+        assert said == ignored_bits(op << 20), (op, hex(said))
+    examples = re.findall(r"^\| `([^`]+)` \| `([0-9a-f]{6})` \|", sec, re.M)
+    assert len(examples) >= 8 and {int(w, 16) >> 20 for _, w in examples} >= set(range(7)), examples
+    for text, word in examples:
+        assert pa.assemble_text(text)[0] == [int(word, 16)], (text, word)
+        assert pa.assemble_text(pa.disassemble_word(int(word, 16)))[0] == [int(word, 16)]
+
+
 # ---- V1 (R101): random host-port frame sequences against a transaction-level model ----
 # The engine runs an echo program (each TX word goes, unchanged, into the RX FIFO), so the TX FIFO, the engine and
 # the RX FIFO form one queue of up to 9 words (4 + 1 held at a stalled PUSH + 4). Frames are random: TX writes
