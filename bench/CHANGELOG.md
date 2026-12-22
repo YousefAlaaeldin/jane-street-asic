@@ -406,3 +406,20 @@
   fail), BF always 0 (3), line wrap missing (1), data taken at E's rise (4), busy ignored (1), no wrong data before
   the delay (2), address counter stuck (2), waits ignored (1), contention ignored (1). Review-run addition
   (GUARDRAILS rule 5).
+- 2026-12-22 (R168 review): the nineteenth held-out model, `onewire_host.py`: a 1-Wire bus master that judges the design
+  as the **device** (B9's model 8). R004's `onewire.OneWireSlave` has the design as the master; this is the other role,
+  and it is a separate protocol task: nothing of the master's program can be reused. Chosen because no held-out has the
+  design as the addressed device of a bus with commands. `OneWireHost` judges the design's own drive (not the line):
+  presence start and length, a sent 0's start and end, pulls where none belong. Source: a DS18B20 datasheet text
+  (https://cdn.shopify.com/s/files/1/1509/1638/files/DS18B20_KY-001_datasheet.pdf, a vendor's copy of the text;
+  analog.com and mouser.com did not answer), section "1-Wire Signaling": reset at least 480 us, presence after 15-60 us
+  for 60-240 us, slots of at least 60 us with 1 us of recovery, a written 1 released within 15 us, a written 0 held at
+  least 60 us, the device samples 15-60 us after the edge, a read slot opened by at least 1 us of low, data valid 15 us
+  after the edge, a sent 0 released by the end of the slot; Read Scratchpad 9 bytes, Write Scratchpad 3 bytes, LSB
+  first. **Model choices, not sourced from it:** the slow corner (reset 960 us, slots of 120 us, a 0 of 119 us; 120 us is
+  R004's limit), the samples at 12, 13 and 14.5 us, and the rule that a sent 0 must start before the master lets go
+  (otherwise the line would show a glitch), and a pull in the first 60 us of a reset is allowed (a reset opens like a
+  slot, so a device that owes a 0 pulls before it can know). Self-tests (3): `test_owh_sessions` (nominal, fast and slow master),
+  `test_owh_wire_timing` (by hand), `test_owh_violations` (10 broken devices). Mutation checks (not committed), 8 of 8
+  caught: presence lower and upper limits, hold lower and upper limits, bit order, late start ignored, write-slot
+  pulls ignored, read data stuck at 1. Review-run addition (GUARDRAILS rule 5).

@@ -67,7 +67,8 @@ Consequences **[belief, from the table]**:
 
 ## Primitives every protocol is built from [belief]
 1. **Drive a pin**: set a level, possibly several pins in the same cycle (SPI clock and data together). A *parallel*
-   bus (four or eight data pins, turned round for a read) is untested by any held-out: model 7 (R162). A clock pin
+   bus turned round for reads (HD44780, 4 data pins and 3 control pins) is chip-handled in 41 words: OUT window on the
+   data, side-set on strobe and direction, SET for the rest **[evidence: R163, R164]**. A clock pin
    must be able to move in the same instruction that shifts data without disturbing other pins: side-set
    **[evidence: R010, R011; L12]**.
 2. **Release a pin**: open-drain behaviour for I2C, 1-Wire, PS/2: drive low or let it float (use `uio_oe`). The
@@ -103,7 +104,9 @@ Consequences **[belief, from the table]**:
    between seeing an edge and moving a reply pin set the speed limit: D1's SPI slave needs a half period of 7 clocks
    (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
    after an edge also tolerates a master that changes data on that edge (L19). Both designs follow the PS/2
-   keyboard's clock in both directions **[evidence: R034, R035]**; at one instruction per clock a released line reads
+   keyboard's clock in both directions **[evidence: R034, R035]**; being the *addressed device* of a bus with commands
+   (1-Wire: answer within 1 us of the master's edge, the host too slow to decide inside a slot) is untested: model 8
+   (R168); at one instruction per clock a released line reads
    stale for the synchroniser's depth (L20).
 10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Manchester is done in software on both
     designs: receiving down to 10 clocks per bit, transmitting down to 18 with one byte per word (every half bit

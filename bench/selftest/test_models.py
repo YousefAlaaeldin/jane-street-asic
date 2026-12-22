@@ -28,6 +28,7 @@ from bench.protocols.modbus import ModbusMaster, ModbusReceiver, char_bits as mb
 from bench.protocols.wiegand import WiegandPanel, WiegandReader, h10301_bits, h10301_decode
 from bench.protocols.sent import SentReceiver, SentSensor, crc4 as sent_crc4, frame_ticks as sent_frame_ticks
 from bench.protocols.cec import CecBus, CecInitiator, header as cec_header, block_bits as cec_block_bits
+from bench.protocols.onewire_host import OneWireHost, NOMINAL as OWH_NOMINAL, FAST as OWH_FAST, SLOW as OWH_SLOW
 from bench.protocols.hd44780 import Lcd, LcdHost, LcdWires
 from bench.protocols.iso7816 import Reader as IsoReader, SmartCard, DEFAULT_ATR as ISO_ATR, char_bits as iso_char_bits, parity as iso_parity
 from bench.protocols.can import CanReceiver, CanSender, crc15 as can_crc15, frame_bits as can_frame_bits, stuff as can_stuff
@@ -2970,3 +2971,103 @@ async def test_lcd_power_on(dut):
     await h._pulse(0, 0, 2)
     await lcd_done(dut, lcd)
     assert lcd.violations == ["power-on step 1: 0x2 instead of 0x3"], lcd.violations
+
+
+# ---- 1-Wire with the design as the device (R168) ----
+
+async def owh_setup(dut, timing=OWH_NOMINAL, us=4, **slave_attrs):
+    """The design's stand-in is R004's OneWireSlave ("ow"); attributes set after construction can break it."""
+    await start(dut)
+    line = OpenDrainLine(dut.clk)
+    slave = OneWireSlave(dut.clk, line, us, hold_us=15)
+    slave.hold = 30                     # past the master's latest sample, as real devices do
+    for k, v in slave_attrs.items():
+        setattr(slave, k, v)
+    host = OneWireHost(dut.clk, line, lambda: line._models.get("ow", 0), us, timing)
+    task = cocotb.start_soon(slave.serve(timeout_cycles=60_000 * us, idle_us=3000))
+    await ClockCycles(dut.clk, 4)
+    return host, slave, task, line
+
+
+@cocotb.test(timeout_time=30, timeout_unit="ms")
+async def test_owh_sessions(dut):
+    """At the nominal and at both corner timings: ROM read, 8 bytes written and read back with their CRC, no violation."""
+    data = [0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x80, 0x55, 0xAA]
+    for timing in (OWH_NOMINAL, OWH_FAST, OWH_SLOW):
+        host, slave, task, _ = await owh_setup(dut, timing)
+        assert await host.reset()
+        await host.write(0x33)
+        assert list(await host.read(8)) == slave.rom
+        assert await host.reset()
+        await host.write(0xCC, 0x4E, *data)
+        assert await host.reset()
+        await host.write(0xCC, 0xBE)
+        assert list(await host.read(9)) == data + [crc8(data)], timing
+        await host.idle(100)
+        assert host.violations == [], (timing, host.violations)
+        task.cancel()
+
+
+@cocotb.test(timeout_time=30, timeout_unit="ms")
+async def test_owh_wire_timing(dut):
+    """By hand at 4 clocks per us: a reset is low 2000 clocks; a written 0x01 is one low of 24 clocks and seven of
+    260, 300 clocks (70 + 5 us) from fall to fall. With nobody on the line there is no presence and 0xFF is read."""
+    await start(dut)
+    line = OpenDrainLine(dut.clk)
+    host = OneWireHost(dut.clk, line, lambda: 0, 4)
+    levels = []
+
+    async def record():
+        while True:
+            await FallingEdge(dut.clk)
+            levels.append(line.level())
+    rec = cocotb.start_soon(record())
+    assert not await host.reset()
+    await host.write(0x01)
+    assert await host.read(1) == b"\xff"
+    rec.cancel()
+    levels = [1] + levels
+    falls = [k for k in range(1, len(levels)) if levels[k - 1] and not levels[k]]
+    lows = [levels.index(1, f) - f for f in falls]
+    want = [2000, 24] + [260] * 7 + [12] * 8
+    assert len(lows) == len(want) and all(abs(a - b) <= 1 for a, b in zip(lows, want)), lows
+    gaps = [b - a for a, b in zip(falls[1:], falls[2:])]
+    assert all(abs(g - 300) <= 1 for g in gaps), gaps
+    assert host.violations == []
+
+
+@cocotb.test(timeout_time=30, timeout_unit="ms")
+async def test_owh_violations(dut):
+    """Each broken device is reported as itself: presence too early, late, short and long, a 0 held too short or too
+    long, a 0 that starts late, a pull in a write slot, during a reset and outside any slot."""
+    for attrs, what in (({"presence_delay": 10}, "presence starts"), ({"presence_delay": 70}, "presence starts"),
+                        ({"presence_len": 50}, "presence lasts"), ({"presence_len": 250}, "presence lasts"),
+                        ({"hold": 13}, "a sent 0 ends"), ({"hold": 62}, "a sent 0 lasts")):
+        host, slave, task, _ = await owh_setup(dut, **attrs)
+        slave.rom = make_rom(0x28, 0)
+        await host.reset()
+        await host.write(0x33)
+        await host.read(1)
+        assert len(host.violations) == 1 and host.violations[0].startswith(what), (attrs, host.violations)
+        task.cancel()
+
+    async def driven(at_us, len_us, op):
+        """A design that pulls once, `at_us` after the operation starts."""
+        await start(dut)
+        line, drive = OpenDrainLine(dut.clk), [0]
+        host = OneWireHost(dut.clk, line, lambda: drive[0], 4)
+
+        async def pull():
+            await ClockCycles(dut.clk, round(at_us * 4))
+            for v, n in ((1, len_us), (0, 0)):
+                drive[0] = v
+                line.pull("design", v)
+                await ClockCycles(dut.clk, round(n * 4) + 1)
+        cocotb.start_soon(pull())
+        await op(host)
+        return host.violations
+    assert await driven(5, 20, lambda h: h.read(1)) == ["a sent 0 starts after the master let go"]
+    assert await driven(10, 20, lambda h: h.write(0xFF)) == ["pulls in a write slot"]
+    assert await driven(100, 20, lambda h: h.reset()) == ["pulls during the reset pulse"]
+    assert await driven(1, 55, lambda h: h.reset()) == []         # a 0 it owed: a reset opens like any slot
+    assert await driven(10, 20, lambda h: h.idle(50)) == ["pulls outside any slot"]

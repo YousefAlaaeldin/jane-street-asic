@@ -17,6 +17,33 @@ Template:
 
 ---
 
+## R168 · 2026-12-22 21:14 · REVIEW · B9: model 7 closed, model 8 (the design as a 1-Wire device) written
+**Hypothesis:** Nearly every held-out so far puts the design in charge of the bus or lets it only listen. If it can be
+the *addressed device* of a bus with commands, "protocol emulator" covers emulating a chip and not only talking to one.
+**Why a review now:** 168 is a multiple of 6.
+**Did:** INBOX empty. CI: `test` and `docs` green on the finished runs of this session, gds runs still in progress, none
+red. Read R162-R167. `bench/protocols/onewire_host.py` with 3 self-tests, its numbers read in a DS18B20 datasheet text.
+FUNDAMENTALS item 1 has the parallel bus's result, item 9b names the device role as untested. DIRECTIONS: model 7
+closed; model 8's split, steps, budget and exit. LESSONS unchanged: no candidate since
+R162.
+**Order of work, said plainly:** while R167's suite ran, a first program for the device was drafted and tried against the
+draft model, before this review was committed. The try changed the model once: it flagged any pull during a reset, but
+a device that owes a 0 pulls as soon as the line falls and cannot know yet that a reset has begun; the judge now allows
+it for the length of a slot (60 us), with a self-test on both sides. The rule follows from the protocol and not from this
+program (every device does it), and no other check was loosened. So the split and steps below were written with the
+program's shape known, not before it.
+**Decision: continue.** Model 7 closed as passed: 3 work steps of 4. Since R162: held-out 16 -> 17, the promotion
+rehearsal repeated (143/143), one listing found on its limit (MDIO's H).
+**Time against phases:** 9 days of Explore left; model 8 fits, then one or two more at one per review.
+**Measured:** `bench/selftest` **99/99** (96 + 3); 8 of 8 mutations of the new model caught. `src/` 3/3;
+`git diff c09d6df -- explore/pio/src` empty. The held-out count stays 17.
+**Result:** done.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R169, model 8 step 1: the paper count.
+
+---
+
 ## R167 · 2026-12-22 21:13 · WORK · B9: the older transmitters with their partner's clock 1 % off
 **Hypothesis:** R160 and R163 each met a limit exactly on the same day, so an older program probably does too, unseen
 because its bench ran both sides on one clock (L7).

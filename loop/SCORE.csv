@@ -166,3 +166,4 @@ R164,2026-12-22,d7a7d69,B9,explore/pio,6,6,,17,,,,,,,,"HD44780 margins: E cycle 
 R165,2026-12-22,b151e90,B9,explore/pio,143,143,,17,,,,,,,,hd44780.pio listing against 41 frozen words; datasheet; full suite 599 s with ptest.sh
 R166,2026-12-22,fb8cfc5,B9,explore/pio,143,143,,17,,,,,,,,"promotion rehearsal --full with ptest.sh: 143/143, D0 3/3, 12524 cells, promote_ok=1"
 R167,2026-12-22,f04b3ff,B9,explore/pio,146,146,,17,,,,,,,,"clock 1 % off: WS2812, DMX, NEC, 1-Wire pass; 1-Wire refused at 2 % fast; MDIO H 12 = 400 ns exactly, H 13 passes; full suite 528 s"
+R168,2026-12-22,678f723,B9,bench,99,99,,17,,,,,,,,"review: model 7 closed; model 8 written (1-Wire device role), 8 of 8 mutations caught; src 3/3"

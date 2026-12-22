@@ -1124,6 +1124,22 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   27), read delay to 24 clocks, a display 3 times slower, one that stays busy (0xFFFF, nothing written), from reset.
 - **Progress:** model 7, step 4 (R165): `programs/hd44780.pio`, checked against its 41 frozen words; datasheet rows;
   full suite 143/143. Model 7's list is done.
+- **R168 review: continue; model 7 closed, model 8 written.** Model 7 (HD44780) passed in R163 (chip-handled, 41 words),
+  margins in R164, listing in R165: 3 work steps against a budget of 4. **Model 8: 1-Wire with the design as the device**
+  (`bench/protocols/onewire_host.py`), a DS18B20-like thermometer. Its primitive: be addressed. The design owns no edge
+  that starts anything; it tells a 1, a 0 and a reset apart by length at any moment, answers a reset with presence, and
+  must pull a 0 within 1 us of the master's edge, which no host can do for it. One line, no division (fixed
+  thresholds), no XOR (the scratchpad's CRC is the host's). Rejected again: I2C target (two-line decisions, C35).
+- **Model 8, what counts (L22; written after a first draft of the program, see R168's journal entry):** *chip-handled* means the chip recognises a reset at any
+  moment and answers it with presence, receives and sends whole bytes slot by slot, and never pulls in a slot that is
+  not its turn. The host decides what a received command means and supplies the bytes to send; it has the time from
+  the last bit of a command to the next slot (at the fast corner about 30 us). If the host is needed inside a slot, the
+  pass is host-assisted. If the protocol needs the bytes queued before the command is known, that is allowed, but
+  said.
+- **Steps for model 8 (budget 4 work steps):** (1) paper count (L18), with the reset-at-any-moment question first; (2) the
+  program on D1, model first (L21), then RTL = model: read ROM, write and read the scratchpad, a reset in the middle of
+  a read; (3) margins: the FAST and SLOW masters, clock 1 % off (L7), a late host, from reset (L25); (4) the `.pio`
+  listing and the datasheet. Exit as B8. R174 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
