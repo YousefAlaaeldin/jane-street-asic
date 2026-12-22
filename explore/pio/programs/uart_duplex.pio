@@ -1,0 +1,78 @@
+; UART, 8N1, sending and receiving at the same time on the one engine (R181). 60 words.
+; 40 ticks per bit: CLKDIV 13 at 60 MHz = 520 clocks, 115385 baud. Pin 0 RX (in_base 0, JMP pin 0), pin 1 TX (SET and
+; OUT window pin 1, 1 pin); OUT and IN shift right; no side-set.
+; Host, sending: one TX word per 30 bits, bit 0 first: three characters, each 0x200 | byte << 1 (start 0, data, stop 1), or
+; 0x3FF for no character. The words must keep coming, also while there is nothing to send (one per 15600 clocks): PULL
+; waits, and with it the receiver. Host, receiving: one RX word per character: [30:23] the byte, [31] the stop bit as
+; sampled (0 = framing error).
+; How: every pass of a bit loop sends one bit. There are five copies: `idle` also looks for a start edge four times a bit,
+; and l0-l3 receive, one for each quarter of a bit in which the edge was seen, so the program counter holds the phase.
+; X counts the sent word's bits, Y the received character's. PULL falls after a word's last bit, a stop bit, which it makes
+; 3 ticks longer; every other bit is exactly 40 ticks.
+.define LAST 29               ; 30 bits per TX word: three characters
+    set pins, 1               ; idle high before driving
+    set pindirs, 1
+    pull
+    set x, LAST
+idle:
+    out pins, 1 [1]           ; tick 0
+    jmp pin, p1 [9]           ; polls at ticks 2, 12, 22, 32
+    jmp r0
+p1: jmp pin, p2 [9]
+    jmp r1
+p2: jmp pin, p3 [9]
+    jmp r2
+p3: jmp pin, p4 [2]
+    jmp r3
+p4: jmp x--, idle [4]
+fill:
+    pull
+    set x, LAST
+    jmp idle
+; start seen at tick 2: samples at tick 17
+l0: out pins, 1 [16]
+    in pins, 1
+    jmp y--, m0
+    push [1]
+    jmp p2
+r0: set y, 8 [5]
+m0: jmp x--, l0 [20]
+    pull
+    set x, LAST
+    jmp l0
+; seen at 12: samples at 27
+l1: out pins, 1 [26]
+    in pins, 1
+    jmp y--, m1
+    push [1]
+    jmp p3
+r1: set y, 8 [5]
+m1: jmp x--, l1 [10]
+    pull
+    set x, LAST
+    jmp l1
+; seen at 22: samples at 36
+l2: out pins, 1 [35]
+    in pins, 1
+    jmp y--, m2
+    push
+    jmp x--, idle
+    jmp fill
+r2: set y, 8 [4]
+m2: jmp x--, l2 [1]
+    pull
+    set x, LAST
+    jmp l2
+; seen at 32: samples at 7, the start bit's middle first
+l3: out pins, 1 [6]
+    in pins, 1
+    jmp y--, m3
+    push [1]
+    jmp p1
+m3: jmp x--, l3 [30]
+f3: pull
+    set x, LAST
+    jmp l3
+r3: set y, 9
+    jmp x--, l3 [2]
+    jmp f3

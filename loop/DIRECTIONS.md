@@ -1192,6 +1192,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Steps (budget 3):** (1) the program and its tests on the model and the RTL, with the bench's `UartSink` and
   `UartSource` running at once; (2) margins: rate against phase, glitch, a late host, from reset (L25); (3) the
   listing in the datasheet, and the "one thread" limit and the architecture page corrected.
+- **Progress:** step 1 (R181): passes on the RTL, 60 words, both ways at once, sent bits exactly 520 clocks. A denser sweep
+  (26 phases) puts the received rate at +-2.5 %: a sender 3 % fast fails at 2 phases, so R180's +-3 % was too coarse.
 - **Exit / park rule:** no RTL change; if the RTL run needs more than 64 words or a stretched bit, write it up as a limit.
 
 ## W1 write-up: the documents a judge reads, drafted before Converge

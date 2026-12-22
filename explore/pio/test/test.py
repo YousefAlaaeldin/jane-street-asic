@@ -5052,7 +5052,7 @@ def asm_builder_programs():
         "hdlc_rx": hdlc_rx_program(),
         "iso7816_reader": iso_reader_words(),
         "cec_initiator": list(CEC_WORDS), "hd44780": list(LCD_WORDS),
-        "onewire_device": list(OWD_WORDS),
+        "onewire_device": list(OWD_WORDS), "uart_duplex": list(DUPLEX_WORDS),
     }
     for m in range(4):
         progs[f"spi_master_{m}"] = spi_master_program(m, 4)
@@ -5119,6 +5119,7 @@ PROGRAM_FILE_CASES = [
     *[("spi_master.pio", {"MODE": m, "HALF": h}, lambda m=m, h=h: spi_master_program(m, h))
       for m in range(4) for h in (3, 4, 9)],
     ("spi_master.pio", {}, lambda: spi_master_program(0, 4)),
+    ("uart_duplex.pio", {}, lambda: list(DUPLEX_WORDS)),   # R181: frozen words
     # R179: the SPI slave, one file per clock phase
     *[(f"spi_slave_cpha{m & 1}.pio", {"CPOL": m >> 1}, lambda m=m: spi_slave_program(m)) for m in range(4)],
     ("spi_slave_cpha0.pio", {}, lambda: spi_slave_program(0)),
@@ -7319,6 +7320,141 @@ async def test_mdio_period_margin(dut):
         w.cancel()
         assert words == [0, 0x01E1], (h, [hex(x) for x in words])
         assert min(b - a for a, b in zip(rises, rises[1:])) == 2 * h, h
+
+
+# ---- R181 (F1): full-duplex UART on the one engine (no RTL change) ----
+
+DUPLEX_WORDS = [0x100001, 0x100101, 0x200000, 0x10021d, 0x301001, 0x0090a7, 0x000016, 0x0090a9, 0x000100, 0x0090ab,
+               0x00010b, 0x0020ad, 0x000119, 0x004044, 0x200000, 0x10021d, 0x000004, 0x310001, 0x400001, 0x000097,
+               0x501000, 0x000009, 0x105308, 0x014051, 0x200000, 0x10021d, 0x000011, 0x31a001, 0x400001, 0x000181,
+               0x501000, 0x00000b, 0x105308, 0x00a05b, 0x200000, 0x10021d, 0x00001b, 0x323001, 0x400001, 0x00018c,
+               0x500000, 0x000044, 0x00000e, 0x104308, 0x001145, 0x200000, 0x10021d, 0x000105, 0x306001, 0x400001,
+               0x000195, 0x501000, 0x000007, 0x01e150, 0x200000, 0x10021d, 0x000110, 0x100309, 0x002150, 0x000116]
+DUPLEX_CPB = 520
+DUPLEX_CFG = dict(base=1, count=1, out_base=1, out_count=1, clkdiv=13)
+
+
+def duplex_word(chars):
+    """Three characters (None = idle) as one TX word: start, data and stop bits, bit 0 first."""
+    assert len(chars) == 3
+    return sum((0x3FF if c is None else 0x200 | c << 1) << (10 * i) for i, c in enumerate(chars))
+
+
+def duplex_words(data):
+    data = list(data) + [None] * (-len(data) % 3)
+    return [duplex_word(data[i:i + 3]) for i in range(0, len(data), 3)]
+
+
+def duplex_rx(words):
+    """(byte, stop bit) of each RX word."""
+    return [((w >> 23) & 0xFF, w >> 31) for w in words]
+
+
+def duplex_tx_check(levels, data, cpb=DUPLEX_CPB):
+    """The TX pin clock by clock, from its first 1: the characters sent, each bit exactly `cpb` clocks from its start
+    edge on, whatever the receiver did meanwhile. Returns the shortest and longest stop-and-idle after a character."""
+    i, starts = 0, []
+    for c in data:
+        while levels[i]:
+            i += 1
+        want = [0] * cpb + [c >> k & 1 for k in range(8) for _ in range(cpb)] + [1] * cpb
+        assert levels[i:i + len(want)] == want, (len(starts), hex(c))
+        starts.append(i)
+        i += len(want)
+    gaps = [b - a - 9 * cpb for a, b in zip(starts, starts[1:])]
+    return min(gaps), max(gaps)
+
+
+def duplex_model(rx, tx, cpb=DUPLEX_CPB, offset=0, gap=0, prog=None):
+    """The program on the reference model, `rx` arriving at `cpb` clocks per bit from clock 1000 + offset while `tx` goes
+    out: (RX words decoded, TX levels from the first 1)."""
+    line, _ = uart_line([(b, 1) for b in rx], cpb, gap=gap, lead=1000 + offset)
+    n = max(len(line), len(tx) * 11 * DUPLEX_CPB) + 12 * DUPLEX_CPB
+    feed = duplex_words(tx) + [duplex_word([None] * 3)] * (n // (30 * DUPLEX_CPB) + 2)
+    eng = pa.Engine(prog or DUPLEX_WORDS, **DUPLEX_CFG, fifo=feed,
+                    pins_in=lambda t: line[t - 2] if 2 <= t < len(line) + 2 else 1)
+    got, levels = [], []
+    for _ in range(n):
+        eng.step()
+        levels.append(eng.pins_out >> 1 & 1)
+        while eng.rx:
+            got.append(eng.rx.pop(0))
+    return duplex_rx(got), levels[levels.index(1):]
+
+
+@cocotb.test()
+async def test_uart_duplex_model(dut):
+    """R181 (F1, model): 60 words send and receive 8N1 at once. Nine random characters each way, the received ones
+    starting at 13 phases against the sent bits: every byte and stop bit right, every sent bit exactly 520 clocks, the
+    stop bit before a PULL 39 clocks longer. Planted faults, each caught: receive copy l1 sampling a third of a bit late;
+    a PULL after 29 bits, which cuts a stop bit into the next word."""
+    rng = random.Random(181)
+    for offset in range(0, DUPLEX_CPB, 40):
+        rx, tx = ([rng.randrange(256) for _ in range(9)] for _ in range(2))
+        got, levels = duplex_model(rx, tx, offset=offset)
+        assert got == [(b, 1) for b in rx], (offset, got, rx)
+        assert duplex_tx_check(levels, tx) == (DUPLEX_CPB, DUPLEX_CPB + 39), offset
+    text = program_text("uart_duplex.pio")
+    for old, new in (("l1: out pins, 1 [26]", "l1: out pins, 1 [39]"), (".define LAST 29", ".define LAST 28")):
+        assert text.count(old) == 1, old
+        bad = 0
+        for offset in range(0, DUPLEX_CPB, 40):
+            got, levels = duplex_model(rx, tx, offset=offset, prog=pa.assemble_text(text.replace(old, new))[0])
+            try:
+                duplex_tx_check(levels, tx)
+                bad += got != [(b, 1) for b in rx]
+            except (AssertionError, IndexError):
+                bad += 1
+        assert bad, f"not caught: {new}"
+
+
+@cocotb.test()
+async def test_uart_duplex(dut):
+    """R181 (F1, RTL): the host streams words over SPI and reads the received characters, while the bench's UartSource
+    sends 12 characters to the chip back to back and its UartSink decodes the 15 the chip sends, both at once at 521
+    clocks per bit (115200). Both directions are right, and every sent bit is exactly 520 clocks."""
+    rng = random.Random(1181)
+    rx, tx = [rng.randrange(256) for _ in range(12)], [rng.randrange(256) for _ in range(15)]
+    host = await reset(dut)
+    src = UartSource(dut.clk, in_bit(dut, "uio_in", 0), UART_CPB)
+    sink = UartSink(dut.clk, lambda: int(dut.uio_out.value) >> 1 & int(dut.uio_oe.value) >> 1 & 1, UART_CPB)
+    feed, got, seen, levels = duplex_words(tx), [], [], []
+    await load(host, DUPLEX_WORDS, fifo=feed[:3], **DUPLEX_CFG)
+    del feed[:3]
+    await start(host)
+    while not int(dut.uio_oe.value) >> 1 & 1:
+        await FallingEdge(dut.clk)
+
+    async def watch():
+        while True:
+            levels.append(int(dut.uio_out.value) >> 1 & 1)
+            await FallingEdge(dut.clk)
+
+    async def send():
+        await ClockCycles(dut.clk, 700)
+        for b in rx:
+            await src.send(b)
+
+    async def receive():
+        for _ in tx:
+            seen.append(await sink.receive(timeout_cycles=20 * UART_CPB))
+    tasks = [cocotb.start_soon(c()) for c in (watch, send, receive)]
+    for _ in range(400):
+        st = await status(host)
+        if st & 0x20:
+            got += await read_words(host, 1)
+        elif not st & 0x01:
+            await host.transfer(pa.write_fifo(feed.pop(0) if feed else duplex_word([None] * 3)))
+        else:
+            await ClockCycles(dut.clk, 200)
+        if len(got) == len(rx) and tasks[1].done() and tasks[2].done():
+            break
+    assert duplex_rx(got) == [(b, 1) for b in rx], [hex(w) for w in got]
+    await tasks[2]
+    assert seen == tx, seen
+    await ClockCycles(dut.clk, UART_CPB)   # the sink returns in the last stop bit's middle; see all of it
+    tasks[0].cancel()
+    assert duplex_tx_check(levels, tx) == (DUPLEX_CPB, DUPLEX_CPB + 39)
 
 
 # ---- R169 (B9 model 8, steps 1-2): 1-Wire with the design as the device (no RTL change) ----

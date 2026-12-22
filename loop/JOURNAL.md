@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R181 · 2026-12-22 22:03 · WORK · F1 step 1: full-duplex UART on the RTL
+**Hypothesis:** The 60-word program that works on the model works on the RTL with an independent sender and receiver
+running at once, because the RTL equals the model and the host has 15600 clocks per word.
+**Did:** INBOX empty; CI last read in R179's step, none red. `programs/uart_duplex.pio`; frozen words `DUPLEX_WORDS`;
+`test_uart_duplex_model` (13 phases, nine random characters each way, two planted faults) and `test_uart_duplex` (RTL: the
+bench's `UartSource` sends 12 characters back to back while its `UartSink` decodes 15 from the chip, the host streaming
+over SPI). README row; 162 tests.
+**Measured:** RTL: both directions right; every sent bit exactly 520 clocks, the stop bit before a PULL 39 clocks longer
+(3 ticks), nothing else stretched. Planted faults caught, 2 of 2. The first RTL run failed on the harness: the recording
+stopped in the middle of the last stop bit; it now runs one bit longer, the check is the same. **R180 corrected:** at
+26 phases with harder data, a sender 3 % fast fails at 2 of them and 4 % slow at 2; clean from 2.5 % fast to 3.5 % slow.
+The affected tests 5/5; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the other 157 tests (160/160
+in R179; no shared code changed).
+**Result:** worked. Two independent timed jobs fit on the one engine; the documents still say "unlikely" (step 3).
+**Lesson:** none new (L7: a sweep as coarse as the program's own grid can miss the bad phases).
+**Inbox:** none open.
+**Next:** R182, F1 step 2: margins.
+
+---
+
 ## R180 · 2026-12-22 22:01 · REVIEW · W1 closed; F1 (full-duplex UART on one engine) opened
 **Hypothesis:** The best use of the remaining Explore days is the limits the documents now state without evidence.
 **Why a review now:** 180 is a multiple of 6.
