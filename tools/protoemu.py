@@ -34,6 +34,7 @@ class Status:
 class Chip:
     DEPTH = 64                                   # instructions
     FIFO = 4                                     # words, each way
+    RELEASE = (0x100100, 0x100000, 0x000002)     # set pindirs, 0 / set pins, 0 / here: jmp here
     FLUSH = (0x400060, 0x200000, 0x000001)       # in null, 32 / again: pull / jmp again
 
     def __init__(self, xfer, polls=10000):
@@ -125,8 +126,17 @@ class Chip:
         while self.receive_ready():
             pass
 
-    def run(self, words, registers, first=()):
-        """Replace whatever was running: empty the FIFOs, load, set registers 1-8, queue up to 4 `first` words (for a
+    def release(self):
+        """Make all eight pins inputs with the value 0, as after a reset. Leaves the engine stopped and registers 1-8 at
+        their reset values."""
+        self.load(self.RELEASE)
+        self.write_registers(1, [0x80, 0x80, 3, 0, 0, 0, 0, 0])
+        self.start()
+        self.stop()
+
+    def run(self, words, registers, first=(), keep_pins=False):
+        """Replace whatever was running: empty the FIFOs, release the pins (an open-drain program switches directions
+        and counts on values of 0, which the last program may have changed; keep_pins=True leaves them driven), load, set registers 1-8, queue up to 4 `first` words (for a
         program that must not wait at its start), start."""
         registers, first = list(registers), list(first)
         if len(registers) != 8:
@@ -134,6 +144,8 @@ class Chip:
         if len(first) > self.FIFO:
             raise ValueError("the FIFO holds 4 words")
         self.flush()
+        if not keep_pins:
+            self.release()
         self.load(words)
         self.write_registers(1, registers)
         self.send(first)

@@ -180,3 +180,4 @@ R184,2026-12-22,fd6e8af,D2,explore/pru,64,64,,,,,,,,,,parked design's suite repe
 R185,2026-12-23,95ed3a5,C0,explore/pio,169,169,,17,12524,2207,,,,,,"second cold read; whole suite in the promoted tree, promote_ok=1; cells are the promoted src/"
 R187,2026-12-23,94218e7,H1,explore/pio,4,4,,17,,,,,,,,"host library on the RTL; affected tests only, of 172"
 R188,2026-12-23,b09b5b6,H1,explore/pio,173,173,,17,12524,2207,,,,,,"register settings in every program file; whole suite in the promoted tree, promote_ok=1"
+R189,2026-12-23,d64db58,H1,explore/pio,175,175,,17,12524,2207,,,,,,"five protocols in a row after one reset, library and program files only; whole suite in the promoted tree"

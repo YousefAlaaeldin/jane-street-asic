@@ -104,6 +104,7 @@ instruction per line: `[label:] mnemonic operands [side N] [[delay]]`.
 | `nop` | reserved opcode 15 |
 | `.word value` | any raw word (fields with no name: JMP cond 6-7, OUT dest 5-7, IN source 4-7, opcodes 7-14) |
 | `.define NAME value` | a constant |
+| `.config set=0:3 out=1:1:left in=3:left side=0:1:dirs jmp=0 div=8` | no word: the program's registers 1-8 (R188), read by `pioasm.config_registers` and `d1asm.py --registers`; a field left out keeps its reset value |
 
 Targets, values, delays and side-sets are expressions: numbers, labels, constants, `+ - * // %` and parentheses
 (`jmp y--, O + 2`, `out x, 32 [T - 6]`). Comments start with `;` (`//` only at the start of a line: inside one it

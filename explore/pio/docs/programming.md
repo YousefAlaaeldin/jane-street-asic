@@ -138,6 +138,26 @@ chip's pins write `pins_in=lambda t: wire(t - 2)`.
 stop (`02 00 00`), load, registers, start (`02 00 01`), data. Read the status byte before writing: a word sent to a
 full FIFO is dropped.
 
+`tools/protoemu.py` does all of this, and what a second program needs after the first: empty FIFOs and released pins. It needs
+one function from you, `xfer(data)`, which sends the bytes in one SPI frame and returns the bytes that came back:
+
+```python
+import sys
+sys.path[:0] = ["test", "tools"]
+import pioasm as pa
+from protoemu import Chip
+
+text = open("programs/uart_tx.pio").read()
+chip = Chip(xfer)
+chip.run(pa.assemble_text(text)[0], pa.config_registers(text))
+chip.send(b"Hi")
+```
+
+The registers come from the program's `.config` line; write one in yours. `chip.receive(n)` waits for n words. The library also
+compiles with MicroPython's compiler, for the demo board, but has not been tried on one; the assembler does not run there, so give the board the words
+and registers that `tools/d1asm.py` prints. In simulation one session ran SPI, UART, I2C, WS2812 and UART again on the same pins
+after a single reset, each against a model of its partner.
+
 ## Techniques
 
 | To do this | Write |

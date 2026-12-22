@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R189 · 2026-12-23 00:51 · WORK · H1 steps 3 and 4: one chip, one reset, five protocols; the documents
+**Hypothesis:** The library and the program files alone are enough to switch one chip between protocols without a reset.
+**Did:** INBOX empty; CI: nothing red. `test_switching_protocols`: SPI, UART, I2C (11 bytes, repeated START), WS2812 and UART again
+on the same pins, one reset at the start, each against its bench partner, everything read from the files. The guide's
+"Load and run" gained a host example that a test runs as printed. Installed `mpy-cross` 1.29.0 in the venv (rule 9):
+`tools/protoemu.py` compiles for MicroPython; `pioasm.py` does not, so a board needs words and registers made on a PC.
+**A trap found by thinking the switch through:** the pins keep their values. `i2c_master`, `onewire` and `can_rx_full` count on
+the 0 a reset gives, so after a UART (idle high on SDA's pin) the I2C program would drive the open-drain bus high. The library's
+`run()` now releases the pins first; the datasheet says so; a host that does not is caught by the bench's open-drain check.
+I first blamed SPI's last bit: wrong, SPI's program clears MOSI after every byte, and the careless host passed.
+**Measured:** all five sessions right; `promote.sh --full`: **175/175** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`.
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not tried on a board.
+**Result:** worked; H1's four steps are done.
+**Lesson:** candidate C44: a program tested only from reset hides what it takes from reset; run each one after another program.
+Only the five here have been.
+**Inbox:** none open.
+**Next:** R190, V3: a systematic mutation sweep of the RTL, since the "17 planted faults" were chosen by hand.
+
+---
+
 ## R188 · 2026-12-23 00:43 · WORK · H1 step 2: register settings as data in every program file
 **Hypothesis:** If each `.pio` file carries its registers in a form tools can read, and the tests are made to load the same
 values, the settings can no longer drift from what was shown to work.

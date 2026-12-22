@@ -92,6 +92,10 @@ and start this one, which discards TX words, the ISR's content included:
 `01 00 40 00 60 20 00 00 00 00 01` (`in null, 32`, then `pull` and `jmp 1`). When the status byte says the TX FIFO is empty, stop
 the engine and read RX words until bit 5 is 0. The pins do not move; X and Y keep their values.
 
+**The pins keep their values too.** Open-drain programs switch directions and count on the value 0 that reset gives; after a
+program that left a pin at 1 they would drive the line high. Between programs, `set pindirs, 0` then `set pins, 0` with the reset
+register values gives the pins back as reset leaves them. `tools/protoemu.py`, the host library, does both steps in `run()`.
+
 ### Instruction set (24 bits)
 
 `[23:20]` opcode, `[19:12]` delay (0-255 extra clocks), `[11:10]` side-set, `[9:0]` operand. When SIDECFG enables
@@ -256,7 +260,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 173 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 175 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

@@ -1190,6 +1190,10 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   host pins, each trap with a case that fails without its care. (2) Register settings as a line in each `.pio` that a tool can
   read, each checked against the settings its tests load; `d1asm.py` prints them as a frame. (3) Two or three whole sessions
   using only the library and a program file, against the bench's partners, switching protocol without a reset. (4) Documents.
+- **Progress:** step 1 (R187): `tools/protoemu.py`, three tests on the RTL, three careless hosts seen to fail. Step 2 (R188):
+  `.config` lines in all 28 files, enforced by `load()`. Steps 3-4 (R189): five programs in a row after one reset, each against
+  its partner; pins must be released between programs; the guide has a tested host example. **H1's list is done**; the R192
+  review closes it.
 - **Done when:** the four steps are in the promoted tree and the suite passes there, or 2026-12-31.
 - **Exit / park rule:** no RTL change and no change to a program's words; not claimed to work on a real board, since none
   has been tried.

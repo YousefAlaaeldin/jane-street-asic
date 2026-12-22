@@ -8182,3 +8182,140 @@ async def test_host_library_run_replaces(dut):
         assert e.done == 0
     else:
         assert False, f"expected a program stuck behind the old words, got {got}"
+
+
+# ---- H1 step 3 (R189): one chip, one reset, one protocol after another, from the program files and the library alone ----
+
+def file_program(name, **defines):
+    """What a host has: a program file -> (words, registers)."""
+    text = program_text(name)
+    return pa.assemble_text(text, defines)[0], pa.config_registers(text, defines)
+
+
+async def switching_session(dut, cls):
+    """SPI, UART, I2C, WS2812 and UART again on the same pins without a reset between them, each against its bench partner."""
+    host = await reset(dut)
+    o = lambda i: out_bit(dut, "uio_out", i)
+
+    faults = []
+
+    async def guard(coro):
+        """A partner's complaint is kept for the host's thread instead of ending the test at once."""
+        try:
+            return await coro
+        except (AssertionError, TimeoutError) as e:
+            faults.append(e)
+
+    def begin(make):
+        """Start a partner's coroutine from the host's thread; returns a function that waits for its result."""
+        @resume
+        async def go():
+            return cocotb.start_soon(guard(make()))
+
+        @resume
+        async def end(task):
+            return await task
+        task = go()
+
+        def result():
+            got = end(task)
+            if faults:
+                raise faults[0]
+            return got
+        return result
+
+    async def uart_receive(n):
+        sink = UartSink(dut.clk, o(0), 521)
+        return [await sink.receive(timeout_cycles=40_000) for _ in range(n)]
+
+    async def spi_serve(replies):
+        slave = SpiSlave(dut.clk, o(0), o(1), o(2), in_bit(dut, "uio_in", 3), mode=0)
+        return [(await slave.transaction([b], timeout_cycles=20_000))[0] for b in replies]
+
+    async def i2c_serve():
+        lines = [OpenDrainLine(dut.clk, pullers=[design_puller(o(i), out_bit(dut, "uio_oe", i))],
+                               observers=[in_bit(dut, "uio_in", i)]) for i in (0, 1)]
+        for ln in lines:
+            cocotb.start_soon(guard(ln.run()))
+        log = await I2cSlave(dut.clk, *lines, address=0x50).serve(stops=2, timeout_cycles=60_000)
+        for ln in lines:
+            ln.stop()
+        return log
+
+    async def led_serve():
+        return await Ws2812Chain(dut.clk, o(0), mhz=60, n=2).serve(timeout_cycles=20_000)
+
+    @bridge
+    def session():
+        chip = chip_on(host, cls, polls=400)
+
+        def uart(text):
+            chip.run(*file_program("uart_tx.pio"))
+            got = begin(lambda: uart_receive(len(text)))
+            chip.send(text)
+            assert bytes(got()) == text
+
+        chip.run(*file_program("spi_master.pio"))
+        got = begin(lambda: spi_serve([0x5A, 0xC3, 0xFF]))
+        chip.send([0xA5, 0x3C, 0x03])
+        assert chip.receive(3) == [0x5A, 0xC3, 0xFF] and got() == [0xA5, 0x3C, 0x03]
+
+        uart(b"Hello")                                  # leaves pin 0, the I2C bus's SDA, driven to 1
+        chip.run(*file_program("i2c_master.pio"))     # it releases both lines and waits: the bus is attached now
+        log = begin(i2c_serve)
+        rx = []
+        for w in I2C_SPEC_WORDS:
+            chip.send([w])
+            rx += chip.receive(1)
+        assert log() == I2C_SPEC_LOG                  # first: the bus names the reason when something is wrong
+        assert bytes_of(rx[8:]) == [0xDE, 0xAD, 0xBE]
+
+        chip.run(*file_program("ws2812.pio"))
+        frames = begin(led_serve)
+        chip.send([0x00FF0180, 0x00020304])            # 0x00GGRRBB
+        assert frames() == [[(1, 255, 128), (3, 2, 4)]]
+        uart(b"again")
+    await session()
+
+
+@cocotb.test()
+async def test_switching_protocols(dut):
+    """R189: the library and the program files alone: five programs in a row after a single reset, each partner satisfied.
+    A host that does not release the pins between programs drives the I2C bus high, because the UART's idle line, SDA's pin,
+    stays at the value 1."""
+    await switching_session(dut, protoemu.Chip)
+
+    class Careless(protoemu.Chip):
+        def release(self):
+            pass
+    try:
+        await switching_session(dut, Careless)
+    except AssertionError as e:
+        assert "open-drain pin driven high" in str(e), str(e)
+    else:
+        assert False, "the value the UART left on SDA's pin did not matter"
+
+
+@cocotb.test()
+async def test_programming_md_host_example(dut):
+    """R189: the programming guide's host example, run as printed with an xfer that reaches the RTL, sends "Hi"."""
+    import re
+    design = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(design, "docs", "programming.md"), encoding="utf-8") as f:
+        example = next(b for b in re.findall(r"```python\n(.*?)```", f.read(), re.S) if "protoemu" in b)
+    host = await reset(dut)
+    sink = UartSink(dut.clk, lambda: 1 if not int(dut.uio_oe.value) & 1 else int(dut.uio_out.value) & 1, 521)
+    first = cocotb.start_soon(sink.receive(timeout_cycles=60_000))
+
+    @bridge
+    def run():
+        import sys
+        path, here = list(sys.path), _os.getcwd()
+        _os.chdir(design)
+        try:
+            exec(example, {"xfer": chip_on(host).xfer})
+        finally:
+            sys.path[:] = path
+            _os.chdir(here)
+    await run()
+    assert [await first, await sink.receive(timeout_cycles=60_000)] == list(b"Hi")

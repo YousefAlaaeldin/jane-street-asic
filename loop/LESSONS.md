@@ -256,6 +256,10 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
 
 ## Candidates (from work runs, to be judged in the next review)
 
+- **C44 (R189). A program tested only from reset hides what it takes from reset.** D1's I2C, 1-Wire and CAN receive programs count
+  on output values of 0 that no instruction of theirs sets; run after a UART, I2C drove the open-drain bus high. Run each program
+  after another one that leaves everything at its worst. *Evidence: R189 (one design; five programs run in a row).
+  Confidence: low.*
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
