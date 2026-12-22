@@ -17,6 +17,31 @@ Template:
 
 ---
 
+## R179 · 2026-12-22 22:01 · WORK · W1 step 4: a cold read of the promoted tree
+**Hypothesis:** If someone who has never seen the design tries to write a program from the documents alone, the places
+where they guess are the faults that my own checks cannot see.
+**Did:** INBOX empty; CI: nothing red, `gds` green through d7a7d69 (R163). The README's commands were run in the promoted
+tree. Then a fresh agent, given only a copy of that tree, compared the documents with the source and wrote two programs of
+its own (a 25 % square wave, a quadrature output): both right, slowed only by the model's undocumented arguments. Each of its
+findings was checked against the RTL before acting:
+- **A fault in the reference model:** a pin count of 0 or 9-15 means 8 pins on the RTL (and 0 = 8 in the datasheet) but no or
+  too many pins in `pioasm.Engine`; no test could see it, since the encoder refuses those codes. The model now follows the
+  RTL, side count 3 included; new `test_window_count_codes` compares both on 12 combinations and fails on the old model.
+- **The SPI slave had no listing**, although the datasheet lists it: `spi_slave_cpha0.pio` (14) and `spi_slave_cpha1.pio` (11),
+  equal to the builder in all four modes.
+- **Datasheet:** `x--` counts down whether or not it jumps; a missing `side` drives 0; what a restart keeps (X, Y, OSR, ISR,
+  FIFOs, pins); number forms, `.word`, `-D`, `-d`. **Guide:** the model's arguments against the registers, inputs and received
+  words, long waits, numbers over 255. **README:** `make` does not fail when a test does; how to see it.
+**Measured:** `promote.sh --full`: **160/160** in the promoted tree (394 s), D0 3/3, `docs_ok=1`, 12524 cells,
+`promote_ok=1`. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. The files are the RTL's; only the model changed.
+**Result:** worked: W1's four steps are done.
+**Lesson:** candidate C43: an encoder that refuses unusual codes hides from every test how the model and the RTL treat
+them; write the raw register once for each code the hardware can hold.
+**Inbox:** none open.
+**Next:** R180, review.
+
+---
+
 ## R178 · 2026-12-22 21:51 · WORK · W1 step 3: the architecture page
 **Hypothesis:** If the choices are told with their measured cost and the rejected alternative beside them, the design
 reads as decided and not as copied from the PIO.

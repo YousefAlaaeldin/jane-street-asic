@@ -172,3 +172,4 @@ R170,2026-12-22,2096fc0,B9,explore/pio,3,3,,18,,,,,,,,"1-Wire device margins: cl
 R171,2026-12-22,8b0e4c4,B9,explore/pio,151,151,,17,,,,,,,,onewire_device.pio listing; RTL test runs the whole session; count corrected 18 to 17 (one protocol counts once; R169 and R170 rows are one too high); full suite 534 s
 R173,2026-12-22,d3abdec,B9,explore/pio,9,9,,17,,,,,,,,"1-Wire master reset low and quiet time 512 us: clock 5 % fast and slow pass (was 1 %), 7 % fast refused; 9 affected tests run of 152"
 R175,2026-12-22,7bf3eef,W1,explore/pio,158,158,,17,,,,,,,,"full suite 331 s (534 s in R171): smart card tests split per session, no assertion removed; no RTL change"
+R179,2026-12-22,6e90a3f,W1,explore/pio,160,160,,17,12524,2207,,,,,,"whole suite in the promoted tree (promote.sh --full), promote_ok=1, docs_ok=1; model's pin-count codes fixed; cells are the promoted src/"

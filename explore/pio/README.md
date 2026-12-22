@@ -118,7 +118,7 @@ builder program, 2000 random programs and 50000 random words exactly.
 edge timestamper of R121), `can_tx.pio` (30), `mdio.pio` (26) and `i2s.pio` (17) (R124), `onewire.pio` (21),
 `nec_tx.pio` (22), `ps2_host.pio` (26) and `dmx_tx.pio` (17) (R125), `manchester_rx.pio` (14),
 `manchester_tx.pio` (29) and `manchester_tx_encoded.pio` (8) (R129), `swd_host.pio` (29) and `jtag_host.pio` (26)
-(R130), `modbus_rx.pio` (29, R137), `hdlc_rx.pio` (39, R142), `iso7816_reader.pio` (59, R154), `cec_initiator.pio` (43, R161), `hd44780.pio` (41, R165), `onewire_device.pio` (24, R171): every held-out program has a listing. Their negative variants that change only a number are `.define`
+(R130), `modbus_rx.pio` (29, R137), `hdlc_rx.pio` (39, R142), `iso7816_reader.pio` (59, R154), `cec_initiator.pio` (43, R161), `hd44780.pio` (41, R165), `onewire_device.pio` (24, R171): every held-out program has a listing; and the SPI slave, `spi_slave_cpha0.pio` (14) and `spi_slave_cpha1.pio` (11) (R179). Their negative variants that change only a number are `.define`
 values (`GAP`, `PREAMBLE`, `H`, `RELEASE`, `LJ`, `RTS`, `BREAK_ITERS`, `STOP_DELAY`, `CPB`, `ZERO_EXTRA`, `HALF_EXTRA`,
 `NO_RELEASE`, `NO_EXIT`, `EARLY` / `N1`: R134's Modbus program is `-D EARLY=0 -D N1=209`, HDLC's `D` / `DH` / `N`, and the ISO 7816 reader's `YB`); variants that reorder instructions stay builders in the tests. Each file's header gives the registers and the host's word format.
 `test_program_files` assembles every file there, with its defaults and with the parameters other tests use (`-D` /

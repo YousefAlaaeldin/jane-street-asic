@@ -1,0 +1,25 @@
+; SPI slave, modes 0 (CPOL 0) and 2 (CPOL 1): MISO is ready before the leading edge. MSB first, 8-bit words. 14 words.
+; Pins: 0 MOSI, 1 SCK, 2 CS_N (inputs), 3 MISO. Registers: SET and OUT window pin 3, 1 pin; OUT and IN shift left;
+; in_base 0; no side-set; CLKDIV 0.
+; Host: queue one TX word per byte it expects, the reply in the top byte (reply << 24); the first before the frame.
+; One RX word per byte received, in [7:0]. A frame must be a whole number of bytes. MISO is not driven until CS_N first
+; falls and is not released between frames. SCK half period: at least 7 clocks.
+.define CPOL 0
+.define LEAD 1 - CPOL         ; SCK level after the leading edge
+
+    pull                      ; first reply byte
+    wait 0 pin 2              ; CS_N low
+    set pindirs, 1            ; drive MISO only once selected
+    set x, 7
+bit:
+    out pins, 1               ; the next bit, before the leading edge
+again:
+    wait LEAD pin 1           ; leading edge
+    in pins, 1                ; sample MOSI
+    wait CPOL pin 1           ; trailing edge
+    jmp x--, bit
+    push                      ; before the PULL: an empty TX FIFO must not hold back the last byte
+    pull
+    out pins, 1               ; the next byte's first bit, then 7 more through the loop
+    set x, 7
+    jmp again

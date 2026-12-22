@@ -60,7 +60,7 @@ level (0-4), bit 5 RX FIFO not empty, bit 6 RX FIFO full, bit 7 engine running.
 
 | Register | Bits |
 |---|---|
-| 0 CTRL | bit 0: run the engine. Writing 1 after 0 restarts it at address 0; 0 freezes it (pins keep their values) |
+| 0 CTRL | bit 0: run the engine. Writing 1 after 0 restarts it at address 0; 0 freezes it (pins keep their values). A restart clears only the program counter and a running delay: X, Y, OSR, ISR, the FIFOs and the pins keep what they had, until reset |
 | 1 SETCFG | `[2:0]` SET pin base, `[7:4]` SET pin count (1-8, 0 = 8). Reset: base 0, count 8 |
 | 2 OUTCFG | `[2:0]` OUT pin base, `[7:4]` OUT pin count, as SETCFG |
 | 3 SHIFTCFG | bit 0: OUT shifts right, taking bits from the LSB end (reset 1); 0 = left, from the MSB end. Bit 1: IN shifts right, new bits entering at the MSB end (reset 1); 0 = left, entering at the LSB end |
@@ -74,11 +74,12 @@ level (0-4), bit 5 RX FIFO not empty, bit 6 RX FIFO full, bit 7 engine running.
 `[23:20]` opcode, `[19:12]` delay (0-255 extra clocks), `[11:10]` side-set, `[9:0]` operand. When SIDECFG enables
 side-set pins, every instruction also drives them with its side-set bits, already while it waits, so a program can
 move a clock pin in the same instruction that shifts data. `PULL` from an empty TX FIFO, `PUSH` to a full RX FIFO
-and `WAIT` hold the program until they can complete; their delay starts afterwards.
+and `WAIT` hold the program until they can complete; their delay starts afterwards. An instruction written without
+`side` drives the side-set pins to 0; it does not leave them alone.
 
 | Opcode | Text | Effect |
 |---|---|---|
-| 0 JMP | `jmp [cond,] target` | cond: always; `!x` (X == 0); `x--` (X != 0, then X is decremented); `!y`; `y--`; `pin` (the JMP pin is 1). Target: 6 bits, `{[8], [4:0]}` |
+| 0 JMP | `jmp [cond,] target` | cond: always; `!x` (X == 0); `x--` (X != 0; X is decremented whether or not it jumps, so it ends at 65535); `!y`; `y--`, the same for Y; `pin` (the JMP pin is 1). Target: 6 bits, `{[8], [4:0]}` |
 | 1 SET | `set pins\|pindirs\|x\|y, value` | pins or directions through the SET window, or X / Y = value (0-255) |
 | 2 PULL | `pull` | OSR = next TX FIFO word (waits while it is empty) |
 | 3 OUT | `out pins\|pindirs\|x\|y\|null, n` | shift n bits (1-32) out of the OSR to the OUT window's pins or directions, X, Y or nowhere |
@@ -95,7 +96,9 @@ runs past address 63 continues at 0.
 Programs are written in a PIO-like text and assembled by `tools/d1asm.py` (`--frame` prints the WRITE_IMEM bytes):
 one instruction per line, `[label:] mnemonic operands [side N] [[delay]]`, with `.define` constants and expressions.
 The syntax looks like RP2040 PIO on purpose, but the meaning is this chip's (8-bit delays, side-set set up by
-register, blocking `pull` and `push`, no `mov`, `irq` or `.wrap`). The UART transmitter, 13 instructions:
+register, blocking `pull` and `push`, no `mov`, `irq` or `.wrap`). Numbers may be written `0x..` or `0b..`; expressions take `+ - * // %` and
+parentheses; `//` divides, so comments start with `;`; `.word value` places any raw 24-bit word. On the command line
+`-D NAME=VALUE` replaces a file's `.define`, and `-d` turns hex words back into text. The UART transmitter, 13 instructions:
 
 ```
 .define CPB 521               ; clocks per bit: 115200 baud at 60 MHz
@@ -148,7 +151,7 @@ character display, a 1-Wire bus master, and others).
 | WS2812 LED chain | 9 |
 | NEC infrared transmitter | 22 |
 | PS/2 host | 26 |
-| Manchester transmit / receive | 29 / 14 |
+| Manchester transmit / receive | 29 / 14; transmit with the host coding the half bits: 8 |
 | SWD host (debug probe) | 29 |
 | JTAG host | 26 |
 | DMX512 transmitter | 17 |
@@ -187,7 +190,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 159 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 160 tests (all kinds together take about 45 minutes one after another, about 6 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

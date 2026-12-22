@@ -1,27 +1,29 @@
 # Status
 
-*Updated by run R172 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R179 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
 | Phase | **Explore** (until 2026-12-31). Converge 2027-01-01, deadline 2027-01-18 23:59 AoE (27 days left) |
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
-| Working on | **B9** (from R132): one held-out model per review until 12-31. Models 3 (Modbus RTU receiver, R134), 4 (HDLC on NRZI, R140) and 5 (ISO 7816-3 T=0 reader, R152, 59 words) are passed, chip-handled and closed. Model 6 (HDMI CEC initiator with bus arbitration) passed in R159, 43 words, closed. Model 7 (HD44780 display on a 4-bit parallel bus) passed in R163, 41 words, closed. **Model 8 (R168): 1-Wire with the design as the device** (answers resets, receives and sends bytes in the master's slots): passed in R169, chip-handled, 24 words; margins in R170 (clock +-5 %; the host must answer a byte within about 30 us). B8 done: SENT passed host-assisted, Wiegand tried (out of reach on the frozen ISA) |
-| Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device); Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140, ISO 7816-3 T=0 reader in R152, HDMI CEC initiator in R159, HD44780 display in R163; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
-| Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **151/151** (R171, 9 min with `loop/ptest.sh`); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, 143/143 (R166); formal: 3 property groups in the suite |
-| Programs as text | every held-out program and the designed examples: 25 `.pio` files checked word for word against the builders, the ISO reader, the CEC initiator, the display controller and the 1-Wire device against frozen word lists (R123-R171) |
-| CI on `main` | `gds` green through 00a3d1a (R157) and on a5f3e78 (R159); `test` and `docs` green on every later push that has finished; the later `gds` runs were still going at the session's end, none red |
+| Working on | **W1, the write-up** (from the R174 review): the documents a judge reads, drafted in `explore/pio/docs/` and installed by `tools/promote.sh`: README, datasheet, architecture, programming guide, verification. **B9** (held-out models) is paused after model 8: the primitives left are known limits of the frozen ISA |
+| Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
+| Tests | `src/` (D0) 3/3; explore/pio **160/160** (R179, in the promoted tree; 331-394 s with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R146); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R179); formal: 3 property groups in the suite |
+| Programs as text | 27 `.pio` files, each checked word for word against its builder or a frozen word list |
+| CI on `main` | `test` and `docs` green on every push that has finished; `gds` green on every run that has finished, newest d7a7d69 (R163), 16 still running, none red |
 
 ## Last runs
-- R172 (work): promoted README drafted, `tools/check_docs.py` checks links, sources, load frame and test count in the promoted tree; `promote_ok=1`.
-- R171 (work): `programs/onewire_device.pio` checked against its 24 frozen words; the device's RTL test now runs the whole session; held-out count corrected 18 -> 17 (a protocol counts once); full suite 151/151.
-- R170 (work): 1-Wire device margins: clock +-5 %, host answer within about 30 us, a reset in place of any slot, silent from reset.
-- R169 (work): 1-Wire with the design as the device **passed** on D1: 24 words, chip-handled, fast, nominal and slow master; RTL at the real rate (counted as an 18th held-out; corrected in R171).
-- R168 (review): model 7 closed; model 8 written (1-Wire with the design as the device, judged by a fast, nominal and slow master); self-tests 99/99.
-- R167 (work): older transmitters with the partner's clock 1 % off: all pass; MDIO's H 12 sits exactly on 400 ns (use 13 with a fast clock); full suite 146/146.
+- R179 (work): cold read by a fresh reader: the reference model's pin-count codes fixed, SPI slave listings, documentation gaps closed; 160/160.
+- R178 (work): `docs/architecture.md`: the blocks, the choices and what each cost, D1 against D2.
+- R177 (work): `docs/verification.md`; the promotion checklist's freeze check could never have come out empty: fixed.
+- R176 (work): `docs/programming.md`, a guide whose listing, frame and script are run by a test.
+- R175 (work): the longest tests split per session: full suite 158/158 in 331 s (534 s before).
+- R174 (review): B9 paused, W1 opened.
+- R173 (work): 1-Wire master's reset times 486 -> 512 us: clock tolerance 1 % -> 5 %.
+- R172 (work): README for the promoted tree, `tools/check_docs.py` in the rehearsal.
 
 ## Next up
-1. R173: 1-Wire master's reset low 486 -> 512 us. R174 review: the next held-out model, or stop adding models for the write-up.
+1. R180 review: W1's outcome; full-duplex UART on one engine as the next direction.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
@@ -33,6 +35,8 @@
   this session spent about 70 minutes waiting on a rebuild to learn it was transient.
 
 ## Questions for you
+- **The README's "How it was made" section** (`explore/pio/docs/README.promoted.md`) says that most of the work was done by
+  Claude in scheduled sessions, under your rules. It goes public at promotion. Is the wording what you want?
 - **Does a second role count?** The loop's rule is that a protocol counts once (Manchester, both directions). R169 passed
   1-Wire with the design as the *device* and first counted it as an 18th; R171 took that back to 17. Keep it so?
 - **Wiegand and the frozen ISA (R127-R128).** D1 cannot tell which of two lines pulsed without blocking. (a) A

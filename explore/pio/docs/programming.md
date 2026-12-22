@@ -115,6 +115,23 @@ word or per frame is where the timing goes wrong.
 For the hardware itself, `test/test.py` runs the RTL against models of the device on the other end; `ws2812_run` there
 is a short one to copy.
 
+The model's arguments are the registers under other names. Left out, they have the values after reset:
+
+| Register | `Engine(...)` arguments |
+|---|---|
+| 1 SETCFG | `base`, `count` |
+| 2 OUTCFG | `out_base`, `out_count` |
+| 3 SHIFTCFG | `shift_right`, `in_right` (True or False) |
+| 4 INCFG | `in_base` |
+| 5 SIDECFG | `side_base`, `side_count`, `side_dirs` (True: side-set moves directions) |
+| 6 JMPCFG | `jmp_pin` |
+| 7, 8 CLKDIV | `clkdiv`, the whole number |
+
+`fifo` is the list of words the host sends; unlike the chip's FIFO it may be longer than 4. Words the program pushes
+are in `eng.rx`; at 4 the program waits, so take them out with `eng.rx.pop(0)`. For an input, pass `pins_in`, a function
+that gives the 8 pins' levels in clock `t`. It is what the engine sees after the synchroniser, so for a signal `wire(t)` at the
+chip's pins write `pins_in=lambda t: wire(t - 2)`.
+
 ## 6. Load and run
 
 `python tools/d1asm.py --frame programs/ws2812.pio` prints the frame that loads the program. Then the order is always:
@@ -128,6 +145,8 @@ full FIFO is dropped.
 | Move a clock and data together | side-set: every instruction carries up to 2 extra pins (`programs/spi_master.pio`) |
 | Drive an open-drain line | keep the value 0 and switch the direction: `set pindirs, 1` pulls low, `0` releases (`programs/onewire.pio`) |
 | Wait for a pin with a timeout | `set x, N`, then a loop of `jmp pin` and `jmp x--`; `wait` has no timeout |
+| Wait longer than 256 ticks | raise the clock divider, chain `nop [255]`, or loop: `set x, N` then `jmp x--` to itself with a delay, (N + 1) x (1 + delay) ticks |
+| Load a number over 255 | send it from the host: `pull`, then `out x, 16` (`programs/iso7816_reader.pio`) |
 | Find a bit's middle in a stream without a clock | wait for an edge, then count to the middle; re-time on every edge (`programs/manchester_rx.pio`) |
 | Remember a bit without a register | have two copies of the code, one per value: the program counter is the memory (`programs/can_tx.pio`) |
 | Keep a clock running while doing something else | put it on side-set and flip it in every instruction; then use no `wait` and no delays (`programs/iso7816_reader.pio`) |
@@ -145,5 +164,5 @@ Each of these comes from a real fault met while writing these programs, several 
   exactly the minimum fails one of them.
 - **Let the host be late.** `pull` on an empty FIFO and `push` on a full one stop the program with the pins held. Check
   that the protocol survives that, or tell the host its deadline.
-- **Plan the way back from an error.** Stopping and starting resets the program counter, not the FIFOs: the next
-  program run finds the words the last one left.
+- **Plan the way back from an error.** Stopping and starting resets the program counter, not the FIFOs, X, Y or
+  the shift registers: the next run finds the words, and the half-filled ISR, that the last one left.

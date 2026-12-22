@@ -211,6 +211,29 @@ async def test_set_window_wraps(dut):
 
 
 @cocotb.test()
+async def test_window_count_codes(dut):
+    """R179: the count codes outside 1-8 (SET and OUT: 0 and 9-15 mean 8 pins; side-set: 3 means 2), written to the
+    registers directly: the RTL equals the model clock for clock, and the pins are the ones the datasheet says."""
+    prog = [set_(PINDIRS, 0xFF, side=1), pull(side=2), set_(PINS, 0xA5, side=1), out(PINS, 8, side=2), nop(side=3),
+            jmp(5, side=0)]
+    for code in (0, 8, 9, 15):
+        for side in (0, 2, 3):
+            host = await reset(dut)
+            await load(host, prog, fifo=[0x3C])
+            await host.transfer(pa.write_reg(1, code << 4, code << 4))
+            await host.transfer(pa.write_reg(5, side << 4))
+            cap = cocotb.start_soon(capture(dut, 260))
+            before = pins(dut)
+            await start(host)
+            rtl = await cap
+            eng = pa.Engine(prog, count=code, out_count=code, side_count=side, fifo=[0x3C])
+            ref = [before] + eng.trace(60)
+            r0, m0 = first_change(rtl), first_change(ref)
+            assert rtl[r0:r0 + 40] == ref[m0:m0 + 40], (code, side, rtl[r0:r0 + 8], ref[m0:m0 + 8])
+            assert rtl[r0 + 40] == ((0x3C, 0xFF) if side == 0 else (0x3C & ~3, 0xFF)), (code, side, rtl[r0 + 40])
+
+
+@cocotb.test()
 async def test_stop_reload_restart(dut):
     """Stopping freezes the pins and the program; a new program loaded while stopped runs from PC 0."""
     host = await reset(dut)
@@ -5096,6 +5119,10 @@ PROGRAM_FILE_CASES = [
     *[("spi_master.pio", {"MODE": m, "HALF": h}, lambda m=m, h=h: spi_master_program(m, h))
       for m in range(4) for h in (3, 4, 9)],
     ("spi_master.pio", {}, lambda: spi_master_program(0, 4)),
+    # R179: the SPI slave, one file per clock phase
+    *[(f"spi_slave_cpha{m & 1}.pio", {"CPOL": m >> 1}, lambda m=m: spi_slave_program(m)) for m in range(4)],
+    ("spi_slave_cpha0.pio", {}, lambda: spi_slave_program(0)),
+    ("spi_slave_cpha1.pio", {}, lambda: spi_slave_program(1)),
     *[("i2c_master.pio", {"HALF": h}, lambda h=h: i2c_master_program(h)) for h in (2, 4, 150)],
     ("i2c_master.pio", {}, lambda: i2c_master_program(4)),
     ("ws2812.pio", {}, lambda: ws2812_program()),

@@ -87,5 +87,5 @@ clocks 1 % apart.
 
 ## Run it
 
-`cd test && make` runs everything one test after another. `bash loop/ptest.sh test 14` runs the same tests 14 at a
+`cd test && make` runs everything one test after another; look at the summary, since `make` itself does not fail. `bash loop/ptest.sh test 14` runs the same tests 14 at a
 time, and counts a test with no result as a failure.

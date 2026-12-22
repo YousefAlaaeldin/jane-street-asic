@@ -110,6 +110,7 @@ class Engine:
     """Cycle-exact model of one engine. step() advances one clock; pins_out/pins_oe are the values after it.
 
     `pins_in(t)` gives the synchronised input pins the engine sees in clock t (t counts step() calls from 0).
+    Counts take the values the registers can hold, as on the RTL: a pin count of 0 or over 8 is 8, a side count of 3 is 2.
     """
 
     def __init__(self, program, base: int = 0, count: int = 8, out_base: int = 0, out_count: int = 8,
@@ -117,10 +118,10 @@ class Engine:
                  side_count: int = 0, side_dirs: bool = False, jmp_pin: int = 0, clkdiv: int = 0, fifo=(),
                  pins_in=None):
         self.imem = list(program) + [0] * (DEPTH - len(program))
-        self.base, self.count = base, count
-        self.out_base, self.out_count, self.shift_right = out_base, out_count, shift_right
+        self.base, self.count = base, count if 1 <= count <= 8 else 8
+        self.out_base, self.out_count, self.shift_right = out_base, out_count if 1 <= out_count <= 8 else 8, shift_right
         self.in_base, self.in_right = in_base, in_right
-        self.side_base, self.side_count, self.side_dirs = side_base, side_count, side_dirs
+        self.side_base, self.side_count, self.side_dirs = side_base, min(side_count, 2), side_dirs
         self.jmp_pin, self.div = jmp_pin, max(clkdiv, 1)
         self.fifo = list(fifo)
         self.rx: list[int] = []

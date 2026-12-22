@@ -59,9 +59,10 @@ Icarus Verilog, make and Python 3.11 on Linux (or WSL), in a path without spaces
 ```
 pip install -r test/requirements.txt
 cd test && make
+python -m cocotb_tools.check_results results.xml
 ```
 
-This runs the directed, random and formal tests one after another, which takes about 45 minutes.
+`make` ends without an error even when a test fails; the last line is the one that tells. This runs the directed, random and formal tests one after another, which takes about 45 minutes.
 `make GL_SUBSET=yes` runs the 14 tests that also run on the gate-level netlist, in seconds. GitHub Actions runs the
 tests, and the chip build with precheck and gate-level simulation, on every push.
 
