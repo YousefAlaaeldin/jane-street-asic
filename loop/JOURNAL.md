@@ -17,6 +17,28 @@ Template:
 
 ---
 
+## R174 · 2026-12-22 21:41 · REVIEW · B9 paused after model 8; W1 (the write-up) opened
+**Hypothesis:** The next hours are worth more on the documents than on an 18th held-out protocol.
+**Why a review now:** 174 is a multiple of 6.
+**Did:** INBOX empty. Read R168-R173. FUNDAMENTALS 9b: the device role has its measured result. DIRECTIONS: model 8 closed,
+B9 paused with the condition for resuming, W1 written with steps, budget and exit. LESSONS unchanged: no candidate since
+R168; R173 is a further case of L7's time programmed at its limit. PROTOCOL unchanged. No model written.
+**Decision: B9 paused, switch to W1.** Since R168: 1-Wire's device role passed (not counted), count corrected to 17, a
+promoted README and a document check, the 1-Wire master's margin 1 % -> 5 %. For another model: held-out protocols are the
+first score item. Against: the unreached primitives are all known limits of the frozen ISA, so the next one would repeat
+a primitive already shown; the write-up weighs heavily and is thin; and real builds are blocked while `gh` is logged out.
+**A measurement that shapes R175:** writing the waveform file costs nothing worth having (24.3 s with, 23.7 s without; 70.1
+and 68.2 s for a smart card test), so the suite's 9 minutes come from single long tests: the longest alone takes 534 s
+of the 534 s run, where the total work over 14 workers is 292 s.
+**Time against phases:** 9 days of Explore left; W1's 5 steps fit in one or two sessions.
+**Measured:** no design, test or bench change. `git diff c09d6df -- explore/pio/src` empty.
+**Result:** done.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R175, W1 step 0: split the longest tests.
+
+---
+
 ## R173 · 2026-12-22 21:39 · WORK · B9: 1-Wire master's reset times given a margin
 **Hypothesis:** If the reset low goes from 486 to 512 us (limit 480), the master works with a clock 5 % fast, at no
 cost in words, because only delays change; the quiet time after the reset (487 us, limit 480) must move with it, or it

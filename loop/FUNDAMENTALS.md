@@ -105,8 +105,9 @@ Consequences **[belief, from the table]**:
    (CPHA 0) or 6 (CPHA 1), against 5 / 4 for receiving alone **[evidence: R029]**. A slave that samples a few clocks
    after an edge also tolerates a master that changes data on that edge (L19). Both designs follow the PS/2
    keyboard's clock in both directions **[evidence: R034, R035]**; being the *addressed device* of a bus with commands
-   (1-Wire: answer within 1 us of the master's edge, the host too slow to decide inside a slot) is untested: model 8
-   (R168); at one instruction per clock a released line reads
+   (1-Wire: answer within 1 us of the master's edge) takes 24 words on D1, one loop for both directions, a reset told
+   from a slot by a timeout on the low; the host interprets commands and has about 30 us per byte to answer
+   **[evidence: R169, R170]**; at one instruction per clock a released line reads
    stale for the synchroniser's depth (L20).
 10. **Line coding** for fast protocols: NRZI, bit stuffing, Manchester, CRC. Manchester is done in software on both
     designs: receiving down to 10 clocks per bit, transmitting down to 18 with one byte per word (every half bit

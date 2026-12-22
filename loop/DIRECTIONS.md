@@ -1147,6 +1147,12 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   us, a reset in place of any of 24 slots, silent from reset.
 - **Progress:** model 8, step 4 (R171): `programs/onewire_device.pio`, checked against its 24 frozen words; datasheet
   rows; full suite 151/151. Model 8's list is done.
+- **R174 review: model 8 closed; B9 paused, no model 9 now.** Model 8 passed in R169 (chip-handled, 24 words), margins in
+  R170, listing in R171: 3 work steps against a budget of 4. R173 gave the 1-Wire master's reset times a margin (clock
+  tolerance 1 % -> 5 %). Why pause: seventeen protocols already cover every primitive in FUNDAMENTALS that the frozen
+  ISA can reach; the ones left reduce to known limits (two-line decisions, division, XOR, two independent timed jobs),
+  so an 18th adds a count and little information, while the documents a judge reads are one file. B9 resumes at a later
+  review if W1 is done before 2026-12-31, and then with a primitive not on that list.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.
@@ -1171,6 +1177,26 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Exit / park rule:** as B8: a model D1 cannot pass in 2 work steps is written up with its overflow on paper and
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
+
+## W1 write-up: the documents a judge reads, drafted before Converge
+- **Status:** active from the R174 review.
+- **Hypothesis:** if the architecture, the way to write a program and the verification are each explained in a document
+  whose every number, listing and link is checked by the suite or by `tools/check_docs.py`, then Converge and Freeze
+  only have to update them, and the flexibility already shown becomes visible to someone who reads for ten minutes.
+- **Why now:** the competition's list asks for architecture and ISA docs, example programs and a verification write-up,
+  and the write-up weighs heavily. Today there is one datasheet; how the design was chosen, how to write a program and how
+  the held-out rule was kept are only in the journal. Real builds cannot be started while `gh` is logged out, so RTL
+  experiments could not be judged anyway.
+- **Steps (budget 5 work steps):** (0) R175: split the suite's longest tests into independent ones, so a full run costs
+  5 minutes instead of 9; (1) `docs/programming.md`: from a protocol's timing to a program, worked on one real held-out
+  program, listing and numbers checked by a test; (2) `docs/verification.md`: the four kinds of checking, the held-out
+  rule and how it was kept, planted faults, what the checks found, what is not covered; (3) `docs/architecture.md`:
+  block diagram, why PIO-style and not the CPU-style D2, what each choice cost, measured; (4) a cold read: follow
+  every instruction from a fresh copy of the promoted tree.
+- **Where:** drafts in `explore/pio/docs/`, installed by `tools/promote.sh`; the root's documents keep describing `src/`.
+- **Done when:** the four steps are in the promoted tree with `docs_ok=1`, or 2026-12-31.
+- **Exit / park rule:** no RTL change; a claim that no test or journal entry supports is removed, not softened.
+- **Inherits:** C0 (`promote.sh`), R172's `tools/check_docs.py`, L7 (each new check is seen to fail).
 
 ## D3 timing table / event sequencer
 - **Status:** candidate
