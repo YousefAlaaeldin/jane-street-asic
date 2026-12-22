@@ -19,6 +19,7 @@ limits with what was measured.
 | To see | Read |
 |---|---|
 | Architecture, pins, host commands, instruction set, limits, verification, a first program step by step | [docs/info.md](docs/info.md) |
+| How to write a program for a new protocol, worked on one example | [docs/programming.md](docs/programming.md) |
 | The hardware: top module, engine, host port | [src/project.v](src/project.v), [src/pio_engine.v](src/pio_engine.v), [src/host_spi.v](src/host_spi.v) |
 | Example programs as text, one file per protocol, with register settings and host word formats | [programs/](programs/) |
 | The assembler and disassembler | [tools/d1asm.py](tools/d1asm.py) (command line), [test/pioasm.py](test/pioasm.py) (library, and the cycle-exact reference model) |

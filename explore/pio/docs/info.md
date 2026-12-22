@@ -118,7 +118,8 @@ bit:
     jmp next [REST - 3]
 ```
 
-More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
+[programming.md](programming.md) shows how to write one for a new protocol, from its timing table to a run on the
+reference model. More examples (UART receiver, SPI master in any mode, I2C master with clock stretching, WS2812, a full CAN 2.0A
 receiver with destuffing, resynchronisation and ACK in 64 instructions, and protocols written only after the
 instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (22), a PS/2 host (26), a DMX512
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
@@ -183,7 +184,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 158 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
+| Directed | every program above against a cycle-exact model of the engine (most pin for pin on every clock, some by the words or bytes they return), and against independent models of the device on the other end of the wire | most of the suite's 159 tests (all kinds together take about 45 minutes one after another, about 10 in parallel) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

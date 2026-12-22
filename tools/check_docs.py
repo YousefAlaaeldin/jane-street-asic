@@ -2,7 +2,7 @@
 """Check the documents a reader starts from (R172). Run from the root of the tree to check; tools/promote.sh runs it in
 the promoted tree. Prints each problem, then docs_ok=1 or 0.
 
-- every relative link in README.md and docs/info.md leads to a file or folder that exists;
+- every relative link in README.md and docs/*.md leads to a file or folder that exists;
 - every `path/file.ext` named in backticks in those files exists;
 - every source file info.yaml lists exists in src/, and every src/*.v is listed;
 - the UART frame the documented assembler command prints is the one shown in docs/info.md;
@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 
-DOCS = ("README.md", "docs/info.md")
+DOCS = ("README.md", *sorted("docs/" + f for f in os.listdir("docs") if f.endswith(".md")))
 STALE = ("milestone", "uart_tx.v", "explore/pio", "draft", "README.promoted")
 
 bad = []

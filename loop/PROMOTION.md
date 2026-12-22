@@ -27,6 +27,7 @@ promoted `src/` synthesises.
 | `formal/` | copied from `explore/pio/formal/` (R115-R118); `test/requirements.txt` gains `yowasp-yosys==0.71.0.0.post1285` | `test_formal_proofs` runs `formal/run.sh` from the repo root, so CI's `make` in `test/` proves the properties too (a few seconds); without yosys the test fails rather than skips. CI's `test` job runs `pip install -r test/requirements.txt` (checked in `test.yaml`, R120), so it gets yosys with no workflow change |
 | `info.yaml` | `source_files` = the three D1 files; pinout: `ui[0..2]` HOST_SCK, HOST_MOSI, HOST_CS_N, `uo[0]` HOST_MISO, `uio[0..7]` ENGINE_PIN0-7, the rest blank | the datasheet and the flow read these |
 | `docs/info.md` | replaced by `explore/pio/docs/info.md` (R113 draft) without its draft note; `test_info_md_examples` checks its UART listing and frames | judged heavily; describes D0 today |
+| `docs/programming.md` | copied from `explore/pio/docs/` (R176) | how to write a program, for a reader new to the chip; `test_programming_md_examples` runs what it shows |
 | `README.md` | replaced by `explore/pio/docs/README.promoted.md` (R172); `tools/check_docs.py` then checks every link, the source list, the documented load frame and the test count | first thing a judge reads; the old one describes D0 and how to create the repo |
 
 Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite

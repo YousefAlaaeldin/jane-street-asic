@@ -10,6 +10,7 @@
 #   test/      D1's test.py, pioasm.py and Makefile (PROJECT_SOURCES and PYTHONPATH for depth 1); tb.v is the same.
 #   programs/  D1's example programs as text (R112: explore/pio/programs/*.pio), which test/ reads as ../programs.
 #   formal/    D1's formal proofs (R115-R117), run by test_formal_proofs; test/requirements.txt gains yowasp-yosys.
+#   docs/programming.md  how to write a program (R176), checked by test_programming_md_examples.
 #   docs/info.md  the datasheet, from explore/pio/docs/info.md (R113) without its draft note.
 #   README.md  from explore/pio/docs/README.promoted.md (R172); step 4 checks every relative link and source file.
 #   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
@@ -53,6 +54,7 @@ assert n == 1, "draft note not found"
 open("docs/info.md", "w", encoding="utf-8").write(s)
 PY
 cp explore/pio/docs/README.promoted.md README.md
+cp explore/pio/docs/programming.md docs/
 sed -e 's#^export PYTHONPATH := $(PWD)/../../..:$(PWD):$(PYTHONPATH)#export PYTHONPATH := $(PWD)/..:$(PWD):$(PYTHONPATH)#' \
     -e 's#^\# D1 pio prototype tests.*#\# D1 (the PIO-style engine) tests. Run in WSL from the repo root:  bash loop/test.sh test#' \
     explore/pio/test/Makefile > test/Makefile
@@ -96,14 +98,14 @@ sys.exit(1 if fail or not cases else 0)
 PY
   # R112, R113: the program files and docs/info.md are found from the promoted test/ (../programs) and match the builders
   # R118: the formal proofs run from the promoted tree (formal/run.sh, src/)
-  (cd test && make COCOTB_TESTCASE=test_asm_text,test_program_files,test_info_md_examples,test_formal_proofs > .last_run_text.log 2>&1) || true
+  (cd test && make COCOTB_TESTCASE=test_asm_text,test_program_files,test_info_md_examples,test_programming_md_examples,test_formal_proofs > .last_run_text.log 2>&1) || true
   python3 - <<'PY' || ok=0
 import sys, xml.etree.ElementTree as ET
 r = ET.parse("test/results.xml").getroot()
 cases = list(r.iter("testcase"))
 fail = sum(1 for c in cases if c.find("failure") is not None or c.find("error") is not None)
 print(f"   program text and formal tests in the promoted test/: tests_pass={len(cases) - fail} tests_total={len(cases)}")
-sys.exit(1 if fail or len(cases) != 4 else 0)
+sys.exit(1 if fail or len(cases) != 5 else 0)
 PY
 fi
 bash loop/test.sh explore/d0/test | tail -1 || ok=0

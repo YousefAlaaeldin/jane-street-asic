@@ -5210,6 +5210,28 @@ async def test_info_md_examples(dut):
 
 
 @cocotb.test()
+async def test_programming_md_examples(dut):
+    """R176 (W1): the programming guide (docs/programming.md beside info.md) shows a program, its registers and a script
+    that runs it on the reference model: the listing gives the words of programs/ws2812.pio, the register frame is the
+    one the WS2812 tests load, and the script, run as printed from the folder that holds test/ and programs/, prints
+    the output shown."""
+    import re, subprocess, sys
+    design = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    with open(_os.path.join(design, "docs", "programming.md"), encoding="utf-8") as f:
+        doc = f.read()
+    listing = re.search(r"```\n(\.define.*?)```", doc, re.S).group(1)
+    ref = ws2812_program()
+    assert pa.assemble_text(listing)[0] == ref == pa.assemble_text(program_text("ws2812.pio"))[0]
+    # the registers ws2812_run loads: load(host, program, out_count=1, shift_right=False)
+    frame = pa.write_reg(1, pa.setcfg(0, 8), pa.setcfg(0, 1), 2, 0, pa.sidecfg(), 0, 0, 0)
+    assert "`" + " ".join(f"{x:02x}" for x in frame) + "`" in doc
+    script = re.search(r"```python\n(.*?)```", doc, re.S).group(1)
+    shown = re.search(r"It prints:\n\n```\n(.*?)```", doc, re.S).group(1)
+    r = subprocess.run([sys.executable, "-c", script], cwd=design, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout == shown, (r.stdout, r.stderr)
+
+
+@cocotb.test()
 async def test_formal_proofs(dut):
     """R118 (V2): the formal proofs (formal/*_props.sv next to src/ and test/) run with the suite, so an RTL change
     that breaks a proven property fails the suite. run.sh proves each file by induction with yowasp-yosys (a few

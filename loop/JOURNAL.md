@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R176 · 2026-12-22 21:48 · WORK · W1 step 1: a guide to writing a program
+**Hypothesis:** If one held-out program is worked from its timing table to a run the reader can repeat without a
+simulator, someone new to the chip can judge how reprogrammable it is, and a test can keep every listing honest.
+**Did:** INBOX empty. `explore/pio/docs/programming.md`: who does what (chip or host), timing into clocks, the WS2812
+program, its registers and frames, a script that runs it on the reference model with its output, the load order, a table
+of techniques each pointing to a program, and the faults to check for (L20, L25, L7, L29 in plain words).
+`test_programming_md_examples` checks listing, register frame and the script's printed output. `promote.sh` installs the
+guide; `tools/check_docs.py` now covers every file in `docs/`; README and datasheet link to it. 159 tests. Written while
+R175's suite ran in its own copy of the tree; committed after it.
+**Measured:** the new test passes; planted faults in the guide (a delay in the listing, a register byte, a number in the
+output, an argument in the script): 4 of 4 fail it, control passes. `promote.sh`: `docs_ok=1`, GL 14/14, text and formal
+5/5, D0 3/3, `promote_ok=1`. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the other 158 tests
+(158/158 minutes before; only a test was added).
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R177, W1 step 2: the verification write-up.
+
+---
+
 ## R175 · 2026-12-22 21:47 · WORK · W1 step 0: the suite's longest tests split
 **Hypothesis:** If the smart card tests that ran several independent sessions one after another become one test per
 session, the full parallel run drops from 534 s to about 320 s, because one test alone was the whole run's length.
