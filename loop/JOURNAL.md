@@ -17,6 +17,27 @@ Template:
 
 ---
 
+## R172 · 2026-12-22 21:35 · WORK · C0: what a judge reads, checked in the promoted tree
+**Hypothesis:** If the promoted tree's documents are checked by a script instead of by eye, stale text shows up now and
+not on promotion day, because the rehearsal has only ever tested RTL, programs and the datasheet's frames.
+**Did:** INBOX empty; CI: `test` and `docs` green on every push, `gds` green through 00a3d1a and on a5f3e78 (R159), the
+others still running, none red (`gh` still logged out). Found: (1) `promote.sh` never touched `README.md`, which would
+have shipped D0's pin table, a link to the moved `src/uart_tx.v`, a finished plan and instructions for creating the repo;
+(2) the datasheet said seventeen protocols and listed eighteen (the 1-Wire device role); (3) the full CAN receiver, 64
+words, was missing from its results table. New: `explore/pio/docs/README.promoted.md`, installed by `promote.sh`, and
+`tools/check_docs.py`, run there: links, paths, `info.yaml` sources, the load frame, the test count, leftover wording. The
+root README, `info.yaml` and `docs/info.md` still describe D0, as they should until promotion.
+**Measured:** `promote.sh` (GL subset): `docs_ok=1`, GL 14/14, text and formal 4/4, D0 3/3, 12524 cells, `promote_ok=1`.
+Planted faults in copies of that tree: a broken link, an unlisted source, a changed frame, a wrong test count, leftover
+wording: 5 of 5 caught, control clean. `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty. Not run: the whole suite
+(no program, test or RTL changed).
+**Result:** worked.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R173: 1-Wire master's reset low 486 -> 512 us.
+
+---
+
 ## R171 · 2026-12-22 21:31 · WORK · B9 model 8 (1-Wire device), step 4: the listing and the datasheet
 **Hypothesis:** as R154, R161 and R165: words frozen before the text moves, so the listing cannot drift.
 **Did:** INBOX empty; CI: every `test` and finished `docs` run of this session green; `gds` green on f6437ac and 00a3d1a,

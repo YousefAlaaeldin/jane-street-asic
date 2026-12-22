@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R171 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R172 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -10,19 +10,18 @@
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device); Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140, ISO 7816-3 T=0 reader in R152, HDMI CEC initiator in R159, HD44780 display in R163; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
 | Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **151/151** (R171, 9 min with `loop/ptest.sh`); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, 143/143 (R166); formal: 3 property groups in the suite |
 | Programs as text | every held-out program and the designed examples: 25 `.pio` files checked word for word against the builders, the ISO reader, the CEC initiator, the display controller and the 1-Wire device against frozen word lists (R123-R171) |
-| CI on `main` | `gds` green through 00a3d1a (R157); `test` and `docs` green on every later push that has finished; the later `gds` runs were still going at the session's end, none red |
+| CI on `main` | `gds` green through 00a3d1a (R157) and on a5f3e78 (R159); `test` and `docs` green on every later push that has finished; the later `gds` runs were still going at the session's end, none red |
 
 ## Last runs
+- R172 (work): promoted README drafted, `tools/check_docs.py` checks links, sources, load frame and test count in the promoted tree; `promote_ok=1`.
 - R171 (work): `programs/onewire_device.pio` checked against its 24 frozen words; the device's RTL test now runs the whole session; held-out count corrected 18 -> 17 (a protocol counts once); full suite 151/151.
 - R170 (work): 1-Wire device margins: clock +-5 %, host answer within about 30 us, a reset in place of any slot, silent from reset.
 - R169 (work): 1-Wire with the design as the device **passed** on D1: 24 words, chip-handled, fast, nominal and slow master; RTL at the real rate (counted as an 18th held-out; corrected in R171).
 - R168 (review): model 7 closed; model 8 written (1-Wire with the design as the device, judged by a fast, nominal and slow master); self-tests 99/99.
 - R167 (work): older transmitters with the partner's clock 1 % off: all pass; MDIO's H 12 sits exactly on 400 ns (use 13 with a fast clock); full suite 146/146.
-- R166 (work): promotion rehearsal repeated: 143/143 in the promoted tree, D0 3/3, `promote_ok=1`; `promote.sh --full` now runs in 10 minutes.
 
 ## Next up
-1. R172: read what a judge reads (README, datasheet draft, `info.yaml`) against the promoted tree. R173 spare: 1-Wire
-   master's reset low 486 -> 512 us. R174 review: the next held-out model, or stop adding models for the write-up.
+1. R173: 1-Wire master's reset low 486 -> 512 us. R174 review: the next held-out model, or stop adding models for the write-up.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

@@ -27,7 +27,7 @@ promoted `src/` synthesises.
 | `formal/` | copied from `explore/pio/formal/` (R115-R118); `test/requirements.txt` gains `yowasp-yosys==0.71.0.0.post1285` | `test_formal_proofs` runs `formal/run.sh` from the repo root, so CI's `make` in `test/` proves the properties too (a few seconds); without yosys the test fails rather than skips. CI's `test` job runs `pip install -r test/requirements.txt` (checked in `test.yaml`, R120), so it gets yosys with no workflow change |
 | `info.yaml` | `source_files` = the three D1 files; pinout: `ui[0..2]` HOST_SCK, HOST_MOSI, HOST_CS_N, `uo[0]` HOST_MISO, `uio[0..7]` ENGINE_PIN0-7, the rest blank | the datasheet and the flow read these |
 | `docs/info.md` | replaced by `explore/pio/docs/info.md` (R113 draft) without its draft note; `test_info_md_examples` checks its UART listing and frames | judged heavily; describes D0 today |
-| `README.md` | the top paragraph names D1 | first thing a judge reads |
+| `README.md` | replaced by `explore/pio/docs/README.promoted.md` (R172); `tools/check_docs.py` then checks every link, the source list, the documented load frame and the test count | first thing a judge reads; the old one describes D0 and how to create the repo |
 
 Not changed: `.github/workflows/` (Yousef's). `test.yaml` runs `make` in `test/`, so CI then runs D1's whole suite
 (about 45 minutes at local speed, R166, against D0's seconds). The GL job in `gds.yaml` runs `test/` with `GATES=yes`, and D1's Makefile
@@ -48,7 +48,8 @@ then takes only `GL_TESTS` (14 tests, R097), as `gds_explore` already does.
 
 ## Open for Converge (not decided here)
 
-- `explore/pio/` then duplicates `src/` and `test/`. Keep it frozen as the reference the journal points at, or
+- `tools/d1asm.py` reads `test/pioasm.py` once D1 is in `test/`, so it does not need `explore/pio/` (R172).
+  `explore/pio/` then duplicates `src/` and `test/`. Keep it frozen as the reference the journal points at, or
   replace it with a pointer; its tests run only locally, so CI time is not affected either way.
 - GUARDRAILS rule 6 names `<rtl dir>`; after promotion that is `src/`. Worth a line in STATUS for Yousef.
 

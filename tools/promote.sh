@@ -11,6 +11,7 @@
 #   programs/  D1's example programs as text (R112: explore/pio/programs/*.pio), which test/ reads as ../programs.
 #   formal/    D1's formal proofs (R115-R117), run by test_formal_proofs; test/requirements.txt gains yowasp-yosys.
 #   docs/info.md  the datasheet, from explore/pio/docs/info.md (R113) without its draft note.
+#   README.md  from explore/pio/docs/README.promoted.md (R172); step 4 checks every relative link and source file.
 #   explore/d0 D0's RTL and tests move here, so its 3 tests keep running (GUARDRAILS rule 1: no test is deleted).
 #   info.yaml  source_files and the pinout (host SPI on ui[0..2] / uo[0], engine pins on uio[0..7]).
 # Prints the steps, the test summary and the local area, then "promote_ok=1" if everything passed.
@@ -51,6 +52,7 @@ s, n = re.subn(r"\n\(R113 draft for D1\..*?describes src/\.\)\n", "\n", s, flags
 assert n == 1, "draft note not found"
 open("docs/info.md", "w", encoding="utf-8").write(s)
 PY
+cp explore/pio/docs/README.promoted.md README.md
 sed -e 's#^export PYTHONPATH := $(PWD)/../../..:$(PWD):$(PYTHONPATH)#export PYTHONPATH := $(PWD)/..:$(PWD):$(PYTHONPATH)#' \
     -e 's#^\# D1 pio prototype tests.*#\# D1 (the PIO-style engine) tests. Run in WSL from the repo root:  bash loop/test.sh test#' \
     explore/pio/test/Makefile > test/Makefile
@@ -75,8 +77,10 @@ print("   source_files:", ", ".join(srcs))
 PY
 grep -q 'module tt_um_yousefalaaeldin_protoemu' src/project.v || { echo "top module missing in src/project.v"; exit 1; }
 
-echo "4. tests"
+echo "4. documents and tests"
 ok=1
+# R172: what a judge follows must exist in this tree, and nothing may still describe D0 or the draft
+python3 tools/check_docs.py || ok=0
 if [ "$full" = "--full" ]; then
   bash loop/ptest.sh test 14 || ok=0
 else

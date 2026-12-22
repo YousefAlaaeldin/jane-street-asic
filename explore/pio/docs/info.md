@@ -19,9 +19,9 @@ infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX
 Modbus RTU receive (frames delimited by silence on the chip), HDLC receive on an NRZI line (flags, bit stuffing
 and aborts on the chip), an ISO 7816-3 T=0 smart card reader (it makes the card's clock while it times the data
 line in units of that clock), an HDMI CEC initiator (it shares the bus with other senders and withdraws inside the
-bit when one of them wins), an HD44780 character display on its 4-bit parallel bus, the device side of 1-Wire
-(the chip emulates a thermometer that a bus master addresses), and SENT receive (there the chip
-timestamps the edges and the host decodes them).
+bit when one of them wins), an HD44780 character display on its 4-bit parallel bus, and SENT receive (there the chip timestamps the edges and the
+host decodes them). The chip can also take the other side of 1-Wire, as the device a bus master addresses; that is a
+second role, not counted as another protocol.
 
 A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
 64 instructions, sets a few registers (which pins the program uses, shift directions, a clock divider), starts the
@@ -151,6 +151,7 @@ character display, a 1-Wire bus master, and others).
 | JTAG host | 26 |
 | DMX512 transmitter | 17 |
 | CAN 2.0A transmitter (bit stuffing, ACK read back) | 30 |
+| CAN 2.0A receiver, full: destuffing, resynchronisation, ACK, recovery after errors | 64 |
 | MDIO station (IEEE 802.3 clause 22) | 26 |
 | I2S controller (16-bit stereo) | 17 |
 | SENT receiver (SAE J2716): the chip timestamps every falling edge, the host decodes nibbles and CRC | 12 |
