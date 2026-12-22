@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R175 · 2026-12-22 21:47 · WORK · W1 step 0: the suite's longest tests split
+**Hypothesis:** If the smart card tests that ran several independent sessions one after another become one test per
+session, the full parallel run drops from 534 s to about 320 s, because one test alone was the whole run's length.
+**Did:** INBOX empty. In `explore/pio/test/test.py`, at existing session boundaries: the command session on the RTL and on
+the model each split from its run with both error directions; the margins into stalls and ATR delays, clock dividers, and
+host latency; the late card's sweep of 11 gaps into 6 and 5, with the long answer and the deaf host apart. Every
+assertion is kept with its values; no session was shortened or dropped. 152 -> 158 tests; the datasheet's count follows.
+**Measured:** **158/158 in 331 s** (`loop/ptest.sh`, 14 workers; 151 in 534 s in R171). The longest is now the command
+session compared with the model word for word, 331 s; the total work over 14 workers sets a floor near 290 s, so more
+splitting would gain little. This run also covers R173's changes in the whole suite. `src/` 3/3 (R174);
+`git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. A step that changes shared code now costs 5.5 minutes to check in full.
+**Lesson:** none new.
+**Inbox:** none open.
+**Next:** R176, W1 step 1: the programming guide.
+
+---
+
 ## R174 · 2026-12-22 21:41 · REVIEW · B9 paused after model 8; W1 (the write-up) opened
 **Hypothesis:** The next hours are worth more on the documents than on an 18th held-out protocol.
 **Why a review now:** 174 is a multiple of 6.

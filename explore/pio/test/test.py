@@ -6502,10 +6502,7 @@ async def test_iso7816_reader_commands_model(dut):
     """R152 (L21, model first): the 59-word reader (SEND added in 10 words) runs a whole T=0 session against the
     bench card at 3.75 MHz: activation, ATR, READ BINARY 4 bytes, UPDATE BINARY 2 bytes, READ back across the
     update, an unknown INS (SW 6D 00), with no violations (CLK never paused, characters 12 etu apart, the line
-    turned round after 12 etu) and no error signals. Then both error directions: the card sends T0 and a READ
-    data byte with a wrong parity bit once (the program signals, the card repeats), the card refuses the reader's
-    7th character once (the program reads the error signal at 11 etu, the host sends it again), and the host
-    sends P1 of the first header with a wrong parity bit once (the card signals, the host repeats)."""
+    turned round after 12 etu) and no error signals."""
     prog = iso_reader_program()
     assert len(prog) == 59 and iso_alternation_errors(prog) == []
     host = IsoT0Host(ISO_CMDS)
@@ -6514,6 +6511,15 @@ async def test_iso7816_reader_commands_model(dut):
     assert card.violations == [] and card.signalled == card.repeats == 0, (card.violations, card.signalled)
     assert host.signalled == host.repeats == 0 and host.strays == [], (host.signalled, host.repeats, host.strays)
     assert [e[0] for e in card.log] == ["atr", "read", "update", "read", "unknown"], card.log
+
+
+@cocotb.test()
+async def test_iso7816_reader_commands_errors_model(dut):
+    """R152 (model; a test of its own since R175): both error directions: the card sends T0 and a READ
+    data byte with a wrong parity bit once (the program signals, the card repeats), the card refuses the reader's
+    7th character once (the program reads the error signal at 11 etu, the host sends it again), and the host
+    sends P1 of the first header with a wrong parity bit once (the card signals, the host repeats)."""
+    prog = iso_reader_program()
     host = IsoT0Host(ISO_CMDS, bad_send=(2,))
     words, card = await iso_model_run(dut, host, max_clocks=40_000_000, bad_parity=(1, 7), nack=(6,))
     assert host.log == iso_expected(ISO_MEM0), host.log
@@ -6526,13 +6532,19 @@ async def test_iso7816_reader_commands_model(dut):
 async def test_iso7816_reader_commands(dut):
     """Held-out protocol ISO 7816-3 T=0, the design as the reader (R152): the whole session of the model test on
     the RTL, the host feeding script words over SPI: the same log, the RX words equal the model's word for word,
-    no violations; and the run with both error directions gives the same counts as on the model."""
+    no violations."""
     host = IsoT0Host(ISO_CMDS)
     words, card = await iso_rtl_run(dut, host, max_clocks=40_000_000)
     mhost = IsoT0Host(ISO_CMDS)
     model, _ = await iso_model_run(dut, mhost, max_clocks=40_000_000)
     assert host.log == iso_expected(ISO_MEM0) and card.violations == [], (host.log, card.violations)
     assert words == model, (len(words), len(model))
+
+
+@cocotb.test()
+async def test_iso7816_reader_commands_errors(dut):
+    """R152 (RTL; a test of its own since R175, so it runs beside the one above): the session with both error
+    directions gives the same counts as on the model."""
     host = IsoT0Host(ISO_CMDS, bad_send=(2,))
     words, card = await iso_rtl_run(dut, host, max_clocks=40_000_000, bad_parity=(1, 7), nack=(6,))
     assert host.log == iso_expected(ISO_MEM0) and card.violations == [], (host.log, card.violations)
@@ -6546,16 +6558,18 @@ async def test_iso7816_reader_commands(dut):
 async def test_iso7816_reader_margins_model(dut):
     """R153 (model): the two instructions where CLK can stop are exactly the dispatch PULL and the receive PUSH
     (both host-bound; everything else alternates, statically). ATR delays at both ends of 400-40000 card clocks
-    read the ATR with no violations. The program does not depend on the clock divider: CLKDIV 7 (4.29 MHz) and 30
-    (1.00 MHz) read the ATR with no violations, and the card flags CLKDIV 6 (5.0002 MHz at this harness's 60.0024
-    MHz) and 31 (0.968 MHz), which shows its 1-5 MHz check is live. A host that looks at the FIFOs only every
-    17000 clocks (under the 3-etu IDLE after a SEND, 17856) still runs ATR and a READ cleanly; every 24000 clocks
-    lets the dispatch PULL find the FIFO empty and the card sees CLK stop (the host bounds latency, C39)."""
+    read the ATR with no violations."""
     prog, labels = pa.assemble_text(ISO_READER_TEXT)
     assert iso_stall_points(prog) == [labels["disp"], labels["e8"] + 1], iso_stall_points(prog)
     for delay in (400, 40000):
         words, card = await iso_model_run(dut, iso_atr_script(), 4, atr_delay=delay)
         assert iso_decode(words) == (ISO_ATR, 0, 1) and card.violations == [], (delay, card.violations)
+
+@cocotb.test()
+async def test_iso7816_reader_clkdiv_model(dut):
+    """R153 (model; a test of its own since R175): the program does not depend on the clock divider: CLKDIV 7
+    (4.29 MHz) and 30 (1.00 MHz) read the ATR with no violations, and the card flags CLKDIV 6 (5.0002 MHz at this
+    harness's 60.0024 MHz) and 31 (0.968 MHz), which shows its 1-5 MHz check is live."""
     for div, flag in ((7, None), (30, None), (6, "CLK 5.000"), (31, "CLK 0.968")):
         words, card = await iso_model_run(dut, iso_atr_script(), 4, cfg={"clkdiv": div})
         assert iso_decode(words) == (ISO_ATR, 0, 1), (div, iso_decode(words))
@@ -6563,6 +6577,12 @@ async def test_iso7816_reader_margins_model(dut):
             assert card.violations == [], (div, card.violations)
         else:
             assert any(v.startswith(flag) for v in card.violations), (div, card.violations)
+
+@cocotb.test()
+async def test_iso7816_reader_host_latency_model(dut):
+    """R153 (model; a test of its own since R175): a host that looks at the FIFOs only every 17000 clocks (under the
+    3-etu IDLE after a SEND, 17856) still runs ATR and a READ cleanly; every 24000 clocks lets the dispatch PULL find
+    the FIFO empty and the card sees CLK stop (the host bounds latency, C39)."""
     cmd = [(bytes([0x00, 0xB0, 0x00, 0x05, 0x01]), b"")]
     host = IsoT0Host(cmd)
     words, card = await iso_model_run(dut, host, host_period=17000)
@@ -6618,6 +6638,23 @@ class IsoGapHost(IsoT0Host):
         return w
 
 
+async def iso_late_session(dut, host, answer, lags=None):
+    """One late answer on the model at 48 card clocks per etu: True if the log is right and nothing was violated."""
+    _, card = await iso_model_run(dut, host, prog=iso_reader_program(ISO_FAST), etu=48, atr_delay=400, answer_etu=answer,
+                                  probe=iso_lag_probe([] if lags is None else lags), max_clocks=1_500_000)
+    want = [("atr", ISO_ATR), (ISO_LATE_CMD[0][0], ISO_MEM0[5:6], b"\x90\x00")]
+    return host.log == want and card.violations == [] and host.signalled == 0
+
+
+async def iso_late_sweep(dut, gaps):
+    worst = []
+    for gap in gaps:
+        lags = []
+        assert await iso_late_session(dut, IsoT0Host(ISO_LATE_CMD, etu=48, gap=gap), 40, lags), gap
+        worst.append(max(lags))
+    return worst
+
+
 @cocotb.test()
 async def test_iso7816_reader_late_card_model(dut):
     """R158 (model): a card that answers a header late. The host listens in RECVs of `gap` card clocks, one after the
@@ -6625,26 +6662,28 @@ async def test_iso7816_reader_late_card_model(dut):
     answer's start edge (40 etu after the last header character's) crosses that hole: the edge is then taken at most
     127 clocks after it fell (15 when the program is polling), 0.02 of a 372-clock etu, and the command works at every
     step. Run at 48 card clocks per etu (the lag is in instructions, so it does not depend on the etu, and is 8 times
-    larger against the bit). An answer after 1000 etu, across more than 100 RECVs, works too. A host that leaves 1 etu
+    larger against the bit). The sweep's second half and the cases below are tests of their own since R175. An answer after 1000 etu, across more than 100 RECVs, works too. A host that leaves 1 etu
     between RECVs loses the answer when its start edge falls in that hole (gaps 1210 and 1230; at 1100 it does not)."""
-    prog, want = iso_reader_program(ISO_FAST), [("atr", ISO_ATR), (ISO_LATE_CMD[0][0], ISO_MEM0[5:6], b"\x90\x00")]
+    worst = await iso_late_sweep(dut, range(1229, 1235))
+    assert worst == [15, 15, 31, 47, 63, 79], worst
 
-    async def session(host, answer, lags=None):
-        _, card = await iso_model_run(dut, host, prog=prog, etu=48, atr_delay=400, answer_etu=answer,
-                                      probe=iso_lag_probe([] if lags is None else lags), max_clocks=1_500_000)
-        return host.log == want and card.violations == [] and host.signalled == 0
-    worst = []
-    for gap in range(1229, 1240):
-        lags = []
-        assert await session(IsoT0Host(ISO_LATE_CMD, etu=48, gap=gap), 40, lags), gap
-        worst.append(max(lags))
-    assert worst == [15, 15, 31, 47, 63, 79, 95, 111, 127, 15, 15], worst
+
+@cocotb.test()
+async def test_iso7816_reader_late_card_sweep2_model(dut):
+    """R158 (model): the second half of the sweep above, with the worst case: 127 clocks."""
+    worst = await iso_late_sweep(dut, range(1235, 1240))
+    assert worst == [95, 111, 127, 15, 15], worst
+
+
+@cocotb.test()
+async def test_iso7816_reader_late_card_gaps_model(dut):
+    """R158 (model): an answer after 1000 etu, and a host that leaves 1 etu between RECVs (see the sweep above)."""
     host = IsoT0Host(ISO_LATE_CMD, etu=48)
-    assert await session(host, 1000) and host.timeouts > 100, (host.log, host.timeouts)
+    assert await iso_late_session(dut, host, 1000) and host.timeouts > 100, (host.log, host.timeouts)
     ok = []
     for gap in (1100, 1210, 1230):
         try:
-            ok.append(await session(IsoGapHost(ISO_LATE_CMD, etu=48, gap=gap), 40))
+            ok.append(await iso_late_session(dut, IsoGapHost(ISO_LATE_CMD, etu=48, gap=gap), 40))
         except AssertionError:
             ok.append(False)
     assert ok == [True, False, False], f"a host that stops listening for 1 etu: {ok}"
