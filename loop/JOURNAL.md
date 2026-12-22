@@ -17,6 +17,30 @@ Template:
 
 ---
 
+## R155 · 2026-12-22 13:30 · WORK · B9 model 5: datasheet; a parallel suite runner (not yet proven)
+**Hypothesis:** If every test runs in its own simulation, 14 at a time, then D1's 38-minute suite takes about as long
+as its slowest test (R152: 448 s) with the same results.
+**Did:** INBOX empty; CI (curl): 84394c3 `test`, `docs`, `gds` green. Datasheet draft (`explore/pio/docs/info.md`):
+fifteen protocols, the smart card reader in the examples and the table, a "One thread" row in Known limits (the
+clock that must never pause, the host's 3-etu deadline), 130 tests in about 40 minutes. New `loop/ptest.sh` and
+`loop/ptest.py`: one simulation per test in private copies under /tmp, the test list read from the source, a test
+without a result counted as failed. `loop/test.sh` is unchanged and stays the reference and the gate.
+**Measured:** `test_info_md_examples` and `test_program_files` 2/2; `src/` 3/3; `git diff c09d6df --
+explore/pio/src` empty. The runner on `bench/selftest`: 91/91 in 63 s with 6 workers (87 committed tests + the 4 of
+the R156 draft). **On explore/pio it has no result:** the PC slept repeatedly, the last simulation had not finished after
+8.5 minutes of awake time, and it was not waited for. No claim is made for D1's suite; the last full run is R153's.
+**Result:** docs done; the runner works on the bench, unproven on D1. The session overran its 2 hours by the clock
+(00:02 to 13:30) because the PC slept about four times. The R156 review's bench additions were started at 01:31, inside
+the limit, but not finished: they are a patch in `loop/drafts/`, not merged, and count for nothing yet.
+Tool notes: `$(...)` and `$i` inside `wsl.exe -- bash -lc '...'` are mangled; send a script on stdin instead
+(`wsl.exe -d Ubuntu -- bash -s < file`). Copies of the tree need `PWD` set for the Makefiles (ptest.py does it).
+**Lesson:** none.
+**Inbox:** none open.
+**Next:** R156 review: apply `loop/drafts/R156-bench.patch` (model 6, HDMI CEC arbitration; a late-answering card),
+close model 5, decide C39-C41, correct FUNDAMENTALS item 11. Then run `ptest.sh explore/pio/test 14` and compare it with 130/130.
+
+---
+
 ## R154 · 2026-12-22 00:12 · WORK · B9 model 5 (ISO 7816-3 T=0 reader), step 5: the listing
 **Hypothesis:** If the 59 passing words are written out before the text moves to a file, then the ISO tests can load
 the shipped file itself and the listing cannot drift from the program that passed.

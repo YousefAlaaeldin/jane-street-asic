@@ -1073,6 +1073,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   (rule 5), not added.
 - **Progress:** model 5, step 5 (R154): `programs/iso7816_reader.pio`, the file the ISO tests now load, checked
   against the 59 words frozen before the move (a planted wrong operand fails it). R155 is the datasheet.
+- **Progress:** model 5, step 6 (R155): the datasheet draft has the reader and a "One thread" limit. Model 5's list is
+  done. Model 6's candidate (HDMI CEC arbitration) is a draft in `loop/drafts/` for the R156 review.
 - **Why:** held-out protocols are the top score item; models can be added only in reviews (rule 5), and reviews come
   every 6 steps, so one model per review is the pace. B8's stall (work steps with nothing left to score) is answered
   by defining every step in advance, including what follows once a model is done.

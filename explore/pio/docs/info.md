@@ -14,11 +14,11 @@ docs/info.md describes src/.)
 
 A protocol emulator: one small programmable engine that speaks a digital protocol by running a program, in the
 style of the RP2040's PIO. The chip is not built for any one protocol. UART, SPI and I2C are programs, and so are
-fourteen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
+fifteen protocols written only after the instruction set was frozen, with no hardware change: 1-Wire, WS2812, NEC
 infrared, PS/2 host, Manchester (transmit and receive), SWD host, JTAG host, DMX512, CAN 2.0A transmit, MDIO, I2S,
 Modbus RTU receive (frames delimited by silence on the chip), HDLC receive on an NRZI line (flags, bit stuffing
-and aborts on the chip), and SENT receive (there the chip timestamps the edges
-and the host decodes them).
+and aborts on the chip), an ISO 7816-3 T=0 smart card reader (it makes the card's clock while it times the data
+line in units of that clock), and SENT receive (there the chip timestamps the edges and the host decodes them).
 
 A host (for example the demo board's RP2350) talks to the chip over a serial SPI port. It loads a program of up to
 64 instructions, sets a few registers (which pins the program uses, shift directions, a clock divider), starts the
@@ -121,14 +121,15 @@ instruction set was frozen: a 1-Wire master (21), an NEC infrared transmitter (2
 transmitter (17), a Manchester receiver that recovers the clock from the data (14) and transmitter (29), an SWD debug
 host that branches on the target's ACK (29), a JTAG host that walks the TAP itself (26),
 a CAN 2.0A transmitter with bit stuffing (30), an MDIO station (26), an I2S controller (17), a Modbus RTU receiver
-that ends frames on silence (29), an HDLC receiver on an NRZI line (39) and a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
+that ends frames on silence (29), an HDLC receiver on an NRZI line (39), a smart card reader (ISO 7816-3 T=0, 59) and
+a SENT receiver that timestamps every falling edge for the host to decode (12)) are in `programs/`. Each file's header lists
 the register settings and the host's word format.
 
 ### What has been shown to work
 
 Every program is checked in simulation against a cycle-exact reference model of the engine and against
 independent protocol models (a UART receiver, SPI and I2C slaves, a 1-Wire device, a keyboard, a JTAG and an SWD
-target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
+target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver, a smart card and others).
 
 | Protocol | Instructions |
 |---|---|
@@ -150,6 +151,7 @@ target, a CAN node, an Ethernet PHY's MDIO, an I2S receiver and others).
 | SENT receiver (SAE J2716): the chip timestamps every falling edge, the host decodes nibbles and CRC | 12 |
 | Modbus RTU receiver: 11-bit characters, frames ended by 3.5 characters of silence, gaps over 1.5 flagged | 29 |
 | HDLC receiver on an NRZI line: clock recovered from edges, stuffed 0s removed, flags and aborts found; FCS on the host | 39 |
+| ISO 7816-3 T=0 smart card reader: card clock, reset, characters both ways, parity errors signalled and seen; the commands run on the host | 59 |
 
 ### Known limits
 
@@ -161,6 +163,7 @@ Measured, not guessed: each limit below was met by a real protocol and is record
 | **No division.** The engine counts, but cannot divide one length by another | lengths measured in a unit the sender sets (SENT: the tick comes from each sync pulse) | the chip timestamps every falling edge (12 words) and the host divides: SENT passes host-assisted. Lengths with fixed thresholds stay on the chip (Manchester receive, Modbus RTU's 1.5- and 3.5-character silences) |
 | **No XOR.** No exclusive-or, so no CRC on the chip | checking a CRC before acting on a frame | the host checks Modbus's CRC-16, HDLC's FCS-16 and SENT's CRC-4; the 64-word CAN receiver ACKs a frame before anyone has checked its CRC. NRZI, which is an XOR of two samples, is decoded by the program counter instead: one copy of the bit code per line level |
 | **Two counters, 64 words.** X and Y are the only counters | protocols that need a third counter at once | a counter can be traded for words: the full CAN receiver unrolls its edge search and uses 64 of 64 words; the HDLC receiver pushes the run length it already counts instead of packing octets (39 words) |
+| **One thread.** One program, so two jobs that run at once must share its instructions | a clock that must never pause while something else waits | the smart card reader makes the card's clock with a side-set pin that every instruction flips, so it uses no delays and no `WAIT`, and takes 59 words. Its clock stops only if `PULL` finds no word or `PUSH` finds no room, so the host must answer a sent character within 3 bit times (17856 clocks, 0.30 ms at 60 MHz): serving the FIFOs every 17000 clocks ran clean, every 24000 stopped the clock |
 | **Host port.** One 32-bit word per 256 clocks at best (32 bits at clk/8); the test bench's host, which polls the status byte before each word, takes about 408 | receive streams that make one word per bit at under about 408 clocks per bit | the HDLC receiver makes one word per 0 bit: a 256-octet frame ending in 56 zero octets arrives whole at 640 clocks per bit. A program that packs 32 bits per word is bounded by the port below 8 clocks per bit (256 / 32); the I2S controller measured 10 with the bench host |
 
 ### How it is verified
@@ -171,7 +174,7 @@ reuses directed tests that pass only when the netlist matches the model clock fo
 
 | Kind | What it checks | Size |
 |---|---|---|
-| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 124 tests (all kinds together take about 20 minutes) |
+| Directed | every program above, clock for clock against a cycle-exact model of the engine, and against independent models of the device on the other end of the wire | most of the suite's 130 tests (all kinds together take about 40 minutes) |
 | Random | random 64-word programs (random configuration, pins and FIFO words) against the model; random host-port frames (writes to a full FIFO, reads from an empty one, frames cut mid-word, restarts, program writes while running) against a model of the host port | 2000 programs and 3000 frames without a mismatch; 40 and 300 in every run |
 | Formal | proven for every input sequence, by induction with yosys's SAT solver: the FIFOs never overflow or underflow and the status byte always tells the truth; every word leaves a FIFO unchanged and in order; a stalled instruction changes nothing but its side-set pins, a stopped engine keeps its registers and pins, and only an executed instruction changes them | 3 property files, about 4 s, run with the tests |
 | Gate level | 14 model-exact tests, one per kind of program, on the netlist the IHP flow built | 14 of 14 pass |

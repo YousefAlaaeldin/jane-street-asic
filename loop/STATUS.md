@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R154 on 2026-12-22. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R155 on 2026-12-22 (session end). The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -10,22 +10,25 @@
 | Flexibility score | **D1: 15 held-out = 14 chip-handled + 1 host-assisted (SENT)**; Modbus RTU receiver passed in R134, HDLC/NRZI receiver in R140, ISO 7816-3 T=0 reader in R152; tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master) |
 | Tests | `src/` (D0) 3/3; explore/pru (D2, parked) 64/64 (R146); explore/pio **130/130** (R153, 38 min, 6 ISO tests included); bench self-tests 87/87 (R144); promotion rehearsal with the whole suite `promote_ok=1`, 124/124 (R148); formal: 3 property groups in the suite |
 | Programs as text | every held-out program and the designed examples: 22 `.pio` files checked word for word against the builders, the ISO reader against a frozen word list (R123-R154) |
-| CI on `main` | `test`, `docs`, `gds` green through 5c205c7 (R153) |
+| CI on `main` | `test`, `docs`, `gds` green through 84394c3 (R154) |
 
 ## Last runs
+- R155 (work): datasheet draft: smart card reader, "One thread" limit; `loop/ptest.sh` parallel runner: bench 91/91 in 63 s, no result yet on explore/pio.
 - R154 (work): `programs/iso7816_reader.pio`: the ISO tests load the file, checked against its 59 frozen words.
 - R153 (work): ISO reader margins: ATR delay 400 / 40000, CLKDIV 7 and 30 clean (6, 31 flagged), stall points exactly PULL and PUSH, host latency clean to 17000 clocks, CLK stops at 24000; full suite 130/130.
 - R152 (work): ISO 7816 reader **passed**: SEND in 10 words, a T=0 host (READ, UPDATE, unknown INS, errors both ways), RTL = model, no violations; held-out 14 -> 15. C41 candidate.
 - R151 (work): ISO 7816 reader on D1: activation and ATR, 49 words, CLK by side-set (static 2-colouring check), parity in the PC with the error signal; model and RTL equal, no card violations, bad-parity T0 repeated. C40 candidate.
 - R150 (review): model 5 continues (1 of 4 steps used); its program step now verifies with the new tests plus `test_program_files`, the full suite moves to the margins step; C39 candidate; FUNDAMENTALS item 11 gains R145's paper result.
-- R149 (fix): gds red on 8000566 after 2 min in Build GDS with `src/` unchanged; `src/` 3/3 locally; the rebuild 9d4750c went green.
 
 ## Next up
-1. **B9 model 5:** R155 the datasheet draft (and a parallel runner for the 38-minute suite); R156 review (bench: a
-   late-answering card, rule 5; FUNDAMENTALS item 11).
+1. **R156 review:** apply `loop/drafts/R156-bench.patch` (see `R156-review.md` beside it): model 6, HDMI CEC with
+   arbitration, and a late-answering card; close model 5; C39-C41; FUNDAMENTALS item 11. Then prove `loop/ptest.sh`
+   on explore/pio against R153's 130/130.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you
+- **The PC sleeps during runs** (2026-12-22: four times; a 2-hour session lasted until 13:30 and lost its review step).
+  Please set sleep to "Never" while plugged in, or schedule the runs for when the PC stays awake.
 - **`gh` is logged out** (since 2026-12-19: keyring token invalid, HTTP 401). `git push` works; reading CI and
   triggering gds_explore need `gh`. Please run `gh auth login -h github.com` in Git Bash. Meanwhile the loop reads CI
   with curl and cannot trigger gds_explore, read a failed log or record gds metrics. R149-R150: a red gds could not be read, so
