@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R201 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R202 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -8,21 +8,21 @@
 | Design | **D1** (`explore/pio`, PIO-style engine) is the Converge design; D2 parked. 64-word program memory, ISA frozen at `c09d6df`. Real build (R099): +3.63 ns slack at 60 MHz, 15765 cells, 23.2 %, GL 14/14. Local: 12553 cells (12524 promoted) |
 | Working on | Nothing open: **S1** (a self-test for the finished chip, through the host port alone: 23.6 ms, catches 311 of 326 faults) has finished its list. T1, H1 and V3 are closed. B9 (held-out models) stays paused |
 | Flexibility score | **D1: 17 held-out protocols = 16 chip-handled + 1 host-assisted (SENT)**, plus the second role of two of them (Manchester transmit, 1-Wire device). Tried and not passed: Wiegand (R127-R128). D2: 11 = 9 + 2. Designed protocols from programs: D1 5 (UART TX/RX, SPI master and slave modes 0-3, I2C master), and I2C target (R193-R194; masters must support clock stretching) |
-| Tests | `src/` (D0) 3/3; explore/pio **195/195** (R201, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R201); formal: 3 property groups in the suite; mutation sweep 326 of 361 caught, 35 explained (R190); the chip's own self-test alone catches 311 of the 326 (R200) |
+| Tests | `src/` (D0) 3/3; explore/pio **197/197** (R202, in the promoted tree, about 6 minutes with `loop/ptest.sh`); explore/pru (D2, parked) 64/64 (R184); bench self-tests 99/99 (R168); promotion rehearsal with the whole suite `promote_ok=1`, `docs_ok=1` (R202); formal: 3 property groups in the suite; mutation sweep 326 of 361 caught, 35 explained (R190); the chip's own self-test alone catches 311 of the 326 (R200) |
 | Programs as text | 29 `.pio` files, each checked word for word against its builder or a frozen word list, with its register settings as a `.config` line |
 | CI on `main` | `test`, `docs` and `gds` green through 81e8338 (R195); later runs still going |
 
 ## Last runs
+- R202 (work): the self-test's timing part no longer passes blindly when the host rarely polls; 197/197.
 - R201 (work): the self-test also checks how long every delay and divider bit lasts, by counting polls; 195/195.
 - R200 (work): the self-test alone catches 311 of the 326 faults (95.4 %; 90.2 % before three programs written for the misses); documented; 193/193.
 - R199 (work): a self-test for the finished chip through the host port alone passes on the RTL in 6.9 ms, at two host speeds, and reports every stuck or shorted pin; 193/193.
 - R198 (review): T1 closed, S1 (self-test) opened; L33 new, L7 and L32 extended.
 - R197 (work): cold read: a host for the I2C target written from the documents alone passes on the RTL first time; gaps in the texts filled; the library now recognises a dead chip; 186/186.
 - R196 (work): every wait of the host library ends, also with a dead chip; three faults fixed; 185/185.
-- R195 (work): the I2C target through the shipped host library, right after a UART program; 184/184; session ended.
 
 ## Next up
-1. R202-R203: small steps (a cold read of the self-test's texts). R204 review: close S1.
+1. R203: a cold read of the self-test's texts by a fresh reader. R204 review: close S1.
 2. Converge starts 2027-01-01: promote D1 to `src/` (`tools/promote.sh`, `loop/PROMOTION.md`).
 
 ## Needs you

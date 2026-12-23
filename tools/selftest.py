@@ -83,30 +83,34 @@ def program(chip, k, reset=False):
 def timing(chip, delays=range(8), dividers=range(16)):
     """32768 clocks, made up once from each bit of the delay and once from each bit of the divider: the host counts its status polls
     until the answer, and every way must take as many. No clock is needed, only a host whose polls are evenly spaced; how
-    fast the chip's clock is does not show."""
-    ways = []
-    for b in delays:                             # pull / out x, 16 / a: jmp x--, a [1 << b] / push / e: jmp e
-        d = 1 << b
-        ways.append(("delay %d" % d, (0x200000, 0x300050, 0x000042 | d << 12, 0x500000, 0x000004), 1, 32768 // (d + 1) - 1))
-    for b in dividers:
-        m = 32768 >> b                           # ticks
-        ways.append(("divider %d" % (1 << b),) + (
-            ((0x200000, 0x300050, 0x000042, 0x500000, 0x000004), 1 << b, m - 1) if m > 256 else
-            ((0x200000 | (m - 1) << 12, 0x500000, 0x000002), 1 << b, 0)))       # pull [m - 1] / push / e: jmp e
-    polls = []
-    for name, words, div, x in ways:
+    fast the chip's clock is does not show. A host that polls fewer than 32 times meanwhile takes 4 times the clocks."""
+    def polls(kind, b, r):
+        x, div = 0, 1 << b if kind == "divider" else 1
+        m = r * 32768 >> b                       # ticks, for a divider
+        if kind == "delay":                      # pull / out x, 16 / a: jmp x--, a [1 << b] / push / e: jmp e
+            words, x = (0x200000, 0x300050, 0x000042 | 1 << b + 12, 0x500000, 0x000004), r * 32768 // ((1 << b) + 1) - 1
+        elif m > 256:                            # the same with a delay of r - 1
+            words, x = (0x200000, 0x300050, 0x000042 | r - 1 << 12, 0x500000, 0x000004), m // r - 1
+        else:                                    # pull [m - 1] / push / e: jmp e
+            words = (0x200000 | m - 1 << 12, 0x500000, 0x000002)
         chip.run(words, RESET_REGISTERS[:6] + (div & 255, div >> 8), first=(x,))
         n = 0
         while not chip.status().rx_ready and n < 100000:
             n += 1
-        polls.append(n)
-    middle = sorted(polls)[len(polls) // 2]
-    return ["%s: 32768 clocks took %d polls, the others about %d" % (w[0], n, middle)
-            for w, n in zip(ways, polls) if not 0.8 * middle - 2 <= n <= 1.25 * middle + 2]
+        return n
+    ways = [("delay", b) for b in delays] + [("divider", b) for b in dividers]
+    r = 1 if polls("delay", 4, 1) >= 32 else 4
+    took = [polls(kind, b, r) for kind, b in ways]
+    mid = sorted(took)[len(took) // 2]
+    if mid < 8:
+        return ["timing: %d polls in %d clocks are too few to tell; poll faster" % (mid, r * 32768)]
+    return ["%s %d: %d clocks took %d polls, the others about %d" % (kind, 1 << b, r * 32768, n, mid)
+            for (kind, b), n in zip(ways, took) if not 0.8 * mid - 2 <= n <= 1.25 * mid + 2]
 
 
 def run(chip, stop=False):
-    """Everything, or with `stop` up to the first fault; what is wrong, as text. A chip that stops answering raises NoChip or HostTimeout (protoemu.py)."""
+    """Everything, or with `stop` up to the first fault; what is wrong, as text. A chip that stops answering raises NoChip or
+    HostTimeout (protoemu.py)."""
     bad = ["after a reset, " + b for b in program(chip, 0, reset=True)] + flags(chip)
     for k in range(len(PROGRAMS)):
         if bad and stop:

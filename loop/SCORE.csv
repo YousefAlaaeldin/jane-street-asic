@@ -191,3 +191,4 @@ R197,2026-12-23,e4a48f6,T1,explore/pio,186,186,,17,12524,2207,,,,,,"cold read: h
 R199,2026-12-23,4fb9202,S1,explore/pio,193,193,,17,12524,2207,,,,,,"self-test through the host port: 6.9 ms, passes at two host speeds; whole suite in the promoted tree, promote_ok=1"
 R200,2026-12-23,ef22cd4,S1,explore/pio,193,193,,17,12524,2207,,,,,,"self-test alone catches 311 of 326 RTL faults; whole suite in the promoted tree, promote_ok=1"
 R201,2026-12-23,4b83aa5,S1,explore/pio,195,195,,17,12524,2207,,,,,,"self-test also times delay and divider bits, 23.6 ms; whole suite in the promoted tree, promote_ok=1"
+R202,2026-12-23,a88234b,S1,explore/pio,197,197,,17,12524,2207,,,,,,"self-test timing with rare polls; whole suite in the promoted tree, promote_ok=1"

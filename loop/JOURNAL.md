@@ -50,6 +50,21 @@ tried. The whole self-test now takes 1417696 clocks, 23.6 ms (7.6 before).
 
 ---
 
+## R202 · 2026-12-23 05:22 · WORK · S1 follow-up: the timing part with a host that rarely polls
+**Hypothesis:** R201's tolerance (a fifth, and 2 polls) hides a stuck bit from a host that polls only a few times in 32768 clocks.
+**Did:** INBOX empty; CI: none red. Found by reading: under about 8 polls the check passed whatever the chip did. Now a host with fewer than 32 polls
+takes 4 times the clocks, and one with under 8 even then is told that it is too slow, not that the chip is good. The stuck-bit test is
+split in two, so that the halves run side by side.
+**Measured:** a host with about 10 polls in 32768 clocks: a good chip passes, a cleared divider bit is reported; a host with 6 or 7 in 131072 is told
+so. Both `selftest.py` and `protoemu.py` compile with MicroPython's compiler (not run on a board).
+`promote.sh --full`: **197/197** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked; the gap was real by arithmetic, and its first version was not run to show it.
+**Lesson:** candidate C49: a check with a tolerance must know when its measurement is too coarse for it, and say so.
+**Inbox:** none open.
+**Next:** nothing of S1 is left; R204 review closes it.
+
+---
+
 ## R199 · 2026-12-23 04:45 · WORK · S1 step 1: a self-test of the finished chip through its host port alone
 **Hypothesis:** Random programs can be found whose answers depend on nothing but the chip: not on the host's speed, not on pins nobody drives,
 not on what the registers held before.
