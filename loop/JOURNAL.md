@@ -35,6 +35,21 @@ run); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
 
 ---
 
+## R201 · 2026-12-23 05:13 · WORK · S1 step 3: how long a delay lasts, without a clock on the host's side
+**Hypothesis:** Counting the host's status polls is enough to find a delay or divider bit that does not count.
+**Did:** INBOX empty; CI: none red. `selftest.timing`: 32768 clocks made up once from each of the 8 delay bits and once from each of the 16 divider
+bits; the host counts polls until each answer, and every way must take about as many (within a fifth or so of the middle one).
+**Measured:** passes on the RTL with the fastest host and with one whose polls are about 9 times rarer. Each bit cleared in turn on its way
+to the chip: reported for all 23 that matter, and rightly not for divider bit 0 (0 and 1 are the same divider). Bits stuck at 1 were not
+tried. The whole self-test now takes 1417696 clocks, 23.6 ms (7.6 before).
+`promote.sh --full`: **195/195** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked; S1's four steps are done.
+**Lesson:** none beyond this program.
+**Inbox:** none open.
+**Next:** S1's list is done before a review (R204).
+
+---
+
 ## R199 · 2026-12-23 04:45 · WORK · S1 step 1: a self-test of the finished chip through its host port alone
 **Hypothesis:** Random programs can be found whose answers depend on nothing but the chip: not on the host's speed, not on pins nobody drives,
 not on what the registers held before.

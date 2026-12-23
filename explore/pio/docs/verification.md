@@ -77,9 +77,9 @@ registers 1-8, at the program memory after a reset, or at MISO between frames. T
 ## A self-test for the finished chip
 
 Everything above needs a simulator that sees the pins on every clock. A chip on a board can only be asked through its host port, so
-`tools/selftest.py` does that (R199, R200): a program that relies on the registers' reset values, the status byte while the FIFOs fill
+`tools/selftest.py` does that (R199-R201): a program that relies on the registers' reset values, the status byte while the FIFOs fill
 and empty, then 15 programs, 12 of them random, whose answers were worked out on the engine model. A pin the engine drives reads its own level back, so nothing
-has to be connected. It takes 7.6 ms at 60 MHz with the fastest host.
+has to be connected. It takes 23.6 ms at 60 MHz with the fastest host.
 
 Its answers may not depend on the host's speed, on the level of a pin nobody drives, or on what a register held before. The random programs
 were chosen for that: each gave the same answers in 60 runs of the model with all three random. In simulation the design passes at two host
@@ -97,8 +97,10 @@ The 15 it misses:
 | 2: a pin count written as 0, the OSR after `out` of 32 bits | no program in it does that |
 | 2: a program that starts late, by a clock or by what was left of the last one's delay | the host cannot tell to the clock when a program began |
 
-It says little about how *long* a delay is beyond a few clocks, since the host only sees that an answer came. A chip that passes at 60 MHz is not shown to have
-margin there. And it has only ever run in simulation.
+How long a delay lasts shows in no answer, so the last part makes up 32768 clocks once from each bit of the delay and once from each bit of the
+divider, and counts how often the host can poll meanwhile: every way must take about as many polls (R201). Each of these 23 bits
+stuck at 0 is reported (the lowest divider bit makes no difference: 0 and 1 mean the same). This needs a host whose polls are evenly
+spaced, not a clock, so it does not show how fast the chip's clock is, nor that a chip that passes at 60 MHz has margin there. And it has only ever run in simulation.
 
 ## What the checks found
 

@@ -1194,7 +1194,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
 - **Progress:** step 1 (R199): `tools/selftest.py`, 12 random programs and the status flags, passes on the RTL in 6.9 ms at two host speeds and
   reports every pin stuck or shorted to its neighbour.
 - **Progress:** step 2 (R200): 294 of 326 faults (90.2 %) with the random programs and flags; 311 (95.4 %) after three short programs and two
-  checks. The other 15 are listed in the verification page. Step 4 (documents) done with it. Left: step 3, delays.
+  checks. The other 15 are listed in the verification page. Step 4 (documents) done with it. Step 3 (R201): delay and
+  divider bits, compared by counting polls. **S1's list is done**; the R204 review closes it.
 - **Exit / park rule:** no RTL change. Under 70 % after step 2's additions: keep it as a smoke test, state the number, stop.
 - **Inherits:** R100's random programs, R187's library, V3's sweep, L7, L31 (raw registers and words).
 

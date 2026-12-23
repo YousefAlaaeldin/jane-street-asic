@@ -7,9 +7,9 @@
 Leave the engine pins unconnected: the programs drive them with random patterns, and read them back. It takes no other
 equipment, and any host speed the chip allows. Plain Python, as protoemu.py.
 
-Three parts: a short program that relies on the registers' reset values, before any is written; the FIFO levels and flags of the
+Four parts: a short program that relies on the registers' reset values, before any is written; the FIFO levels and flags of the
 status byte, step by step; then PROGRAMS, three short ones and twelve random ones with random registers, whose
-answers were worked out on the reference model by selftest_gen.py. An answer that differs says that the chip is not the
+answers were worked out on the reference model by selftest_gen.py; then how long delays and divider steps last. An answer that differs says that the chip is not the
 design, not which part is at fault. What this can and cannot see is in docs/verification.md.
 """
 
@@ -80,6 +80,31 @@ def program(chip, k, reset=False):
     return []
 
 
+def timing(chip, delays=range(8), dividers=range(16)):
+    """32768 clocks, made up once from each bit of the delay and once from each bit of the divider: the host counts its status polls
+    until the answer, and every way must take as many. No clock is needed, only a host whose polls are evenly spaced; how
+    fast the chip's clock is does not show."""
+    ways = []
+    for b in delays:                             # pull / out x, 16 / a: jmp x--, a [1 << b] / push / e: jmp e
+        d = 1 << b
+        ways.append(("delay %d" % d, (0x200000, 0x300050, 0x000042 | d << 12, 0x500000, 0x000004), 1, 32768 // (d + 1) - 1))
+    for b in dividers:
+        m = 32768 >> b                           # ticks
+        ways.append(("divider %d" % (1 << b),) + (
+            ((0x200000, 0x300050, 0x000042, 0x500000, 0x000004), 1 << b, m - 1) if m > 256 else
+            ((0x200000 | (m - 1) << 12, 0x500000, 0x000002), 1 << b, 0)))       # pull [m - 1] / push / e: jmp e
+    polls = []
+    for name, words, div, x in ways:
+        chip.run(words, RESET_REGISTERS[:6] + (div & 255, div >> 8), first=(x,))
+        n = 0
+        while not chip.status().rx_ready and n < 100000:
+            n += 1
+        polls.append(n)
+    middle = sorted(polls)[len(polls) // 2]
+    return ["%s: 32768 clocks took %d polls, the others about %d" % (w[0], n, middle)
+            for w, n in zip(ways, polls) if not 0.8 * middle - 2 <= n <= 1.25 * middle + 2]
+
+
 def run(chip, stop=False):
     """Everything, or with `stop` up to the first fault; what is wrong, as text. A chip that stops answering raises NoChip or HostTimeout (protoemu.py)."""
     bad = ["after a reset, " + b for b in program(chip, 0, reset=True)] + flags(chip)
@@ -87,6 +112,8 @@ def run(chip, stop=False):
         if bad and stop:
             return bad
         bad += program(chip, k)
+    if not (bad and stop):
+        bad += timing(chip)
     chip.flush()
     chip.release()
     return bad

@@ -8886,7 +8886,7 @@ async def selftest_run(dut, half=4, gap=0, fault=lambda t, v: v, only=None):
     chip = protoemu.Chip(xfer, polls=300)
     t0 = get_sim_time("ns")
     def parts(c):
-        return [e for k in only for e in (selftest.flags(c) if k == "flags" else selftest.program(c, k))]
+        return [e for k in only for e in (selftest.flags(c) if k == "flags" else selftest.timing(c) if k == "timing" else selftest.program(c, k))]
     got = await bridge((lambda c: selftest.run(c, stop=True)) if only is None else parts)(chip)
     board.cancel()
     return got, round((get_sim_time("ns") - t0) / (CLK_PERIOD_PS / 1000))
@@ -8956,3 +8956,40 @@ async def test_selftest_answers(dut):
         words, regs, tx, want = (selftest.unhex(s, n) for s, n in ((words, 6), (regs, 2), (tx, 8), (want, 8)))
         assert len(want) == selftest_gen.ANSWERS or len(words) < 64
         assert selftest_gen.steady(words, regs, tx, 20, seed="test", n=len(want)) == (want, len(tx))
+
+
+@cocotb.test()
+async def test_selftest_timing_slow_host(dut):
+    """S1 (R201): the timing part with the slow host, whose polls are 9 times rarer."""
+    await reset(dut)
+    got, _ = await selftest_run(dut, half=20, gap=300, only=["timing"])
+    assert got == [], got
+
+
+@cocotb.test()
+async def test_selftest_timing_sees_bits(dut):
+    """S1 (R201): a delay or divider bit stuck at 0 is reported, for every bit. The bit is cleared on its way to the chip, which is
+    the same as clearing it in the chip, in the one way that depends on it; two other ways stand beside it."""
+    host = await reset(dut)
+
+    @bridge
+    def session():
+        for b in range(24):
+            class Stuck(protoemu.Chip):
+                def load(self, words, address=0):
+                    super().load([w & ~(1 << (12 + b)) if b < 8 and len(words) == 5 else w for w in words], address)
+
+                def write_registers(self, index, values):
+                    values = list(values)
+                    if b >= 8 and index == 1:
+                        values[6 + (b - 8) // 8] &= ~(1 << (b - 8) % 8)
+                    super().write_registers(index, values)
+            others = dict(delays=[b, (b + 1) % 8, (b + 2) % 8], dividers=[]) if b < 8 else \
+                dict(delays=[4, 5], dividers=[b - 8])
+            said = selftest.timing(chip_on(host, Stuck), **others)
+            name = f"delay {1 << b}:" if b < 8 else f"divider {1 << (b - 8)}:"
+            if b == 8:                       # a divider of 0 is a divider of 1
+                assert said == [], said
+            else:
+                assert len(said) == 1 and said[0].startswith(name), (b, said)
+    await session()
