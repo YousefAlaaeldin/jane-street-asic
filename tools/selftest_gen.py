@@ -20,7 +20,79 @@ for d in ("test", os.path.join("explore", "pio", "test")):   # after promotion p
         break
 import pioasm as pa  # noqa: E402
 
-ANSWERS, LIMIT = 16, 6000          # words asked of each program, and the clocks it may take on the model
+ANSWERS, LIMIT = 16, 6000          # words asked of each random program, and the clocks it may take on the model
+
+# Short programs for what the random ones missed (R200). The first uses the registers' reset values: selftest.py runs it
+# before it writes any. Each: (text, words to send, number of answers).
+SHORT = (("""
+    set pindirs, 255
+    set pins, 0 [7]
+    set pins, 255             ; a pin is read back 3 clocks later: 0, 0, then 1. So delays of 0, 1 and 2 are told apart,
+    in pins, 8                ; and full speed from any divider
+    set pins, 0 [7]
+    set pins, 255 [1]
+    in pins, 8
+    set pins, 0 [7]
+    set pins, 255 [2]
+    in pins, 8
+    in null, 8
+    push
+    set pins, 1 [4]           ; windows from pin 0, 8 pins
+    in pins, 8
+    pull
+    out pins, 8 [4]           ; the word's low byte: OUT shifts right
+    in pins, 3
+    in pins, 5
+    out pins, 8 [4]
+    in pins, 8
+    set pins, 254 [4]
+    jmp pin, bad              ; the JMP pin is pin 0
+    in pins, 8
+    push
+    set y, 1                  ; counters at 1 and 0
+    jmp !y, bad
+    jmp y--, a
+bad:
+    push
+    jmp bad
+a:  set x, 1
+    jmp !x, bad
+    jmp x--, b
+    jmp bad
+b:  jmp !x, c
+    jmp bad
+c:  jmp !y, d
+    jmp bad
+d:  jmp x--, bad
+    jmp y--, bad
+    in x, 16
+    in y, 16
+    push
+e:  jmp e
+""", [0x00C5A369], 3), ("""
+.config out=2:3 in=0:left side=5:2:dirs
+    set pindirs, 255 side 3
+    pull side 3
+    out pindirs, 3 side 3     ; ones over ones: every pin must stay driven, and follow both patterns
+    set pins, 85 side 3 [5]
+    in pins, 8 side 3
+    set pins, 170 side 3 [5]
+    in pins, 8 side 3
+    set pins, 85 side 3 [5]
+    in pins, 8 side 3
+    set pins, 170 side 3 [5]
+    in pins, 8 side 3
+    push side 3
+e:  jmp e side 3
+""", [0xFFFFFFFF], 1), ("""
+.config div=256
+    set pindirs, 255
+    set pins, 0 [2]
+    set pins, 255             ; at a 256th of the speed the next instruction sees the pins already
+    in pins, 32
+    push
+e:  jmp e
+""", [], 1))
 
 
 def engine_args(regs):
@@ -31,8 +103,8 @@ def engine_args(regs):
                 clkdiv=lo | hi << 8)
 
 
-def answers(words, regs, tx, rng=None, seen=None, limit=LIMIT):
-    """(RX words, TX words used) of one run with looped-back pins, up to ANSWERS words. With `rng`, what a real host and board
+def answers(words, regs, tx, rng=None, seen=None, limit=LIMIT, n=ANSWERS):
+    """(RX words, TX words used) of one run with looped-back pins, up to n words. With `rng`, what a real host and board
     leave open is random: stalls at PULL and PUSH, undriven pins, X, Y and the OSR at the start."""
     hist, float_ = [], (lambda: rng.getrandbits(8)) if rng else (lambda: 0)
 
@@ -44,7 +116,7 @@ def answers(words, regs, tx, rng=None, seen=None, limit=LIMIT):
     if rng:
         eng.x, eng.y, eng.osr = rng.getrandbits(16), rng.getrandbits(16), rng.getrandbits(32)
     got, late = [], 0
-    for t in range(limit):
+    for t in range(limit * eng.div):
         level[0] = float_()
         w, acts = eng.imem[eng.pc], t % eng.div == 0 and not eng.delay
         op = w >> 20
@@ -63,7 +135,7 @@ def answers(words, regs, tx, rng=None, seen=None, limit=LIMIT):
             got += eng.rx
             eng.rx = []
         hist.append((eng.pins_out, eng.pins_oe))
-        if len(got) == ANSWERS:
+        if len(got) == n:
             break
     return got, len(tx) - len(eng.fifo)
 
@@ -113,13 +185,13 @@ def candidate(rng):
     return words, regs, [rng.getrandbits(32) for _ in range(40)]
 
 
-def steady(words, regs, tx, runs, seed=0):
+def steady(words, regs, tx, runs, seed=0, n=ANSWERS):
     """The answers, if they are complete and the same in `runs` random runs; else None."""
-    want, used = answers(words, regs, tx)
-    if len(want) < ANSWERS:
+    want, used = answers(words, regs, tx, n=n)
+    if len(want) < n:
         return None
     for k in range(runs):
-        if answers(words, regs, tx, random.Random(f"{seed}/{k}")) != (want, used):
+        if answers(words, regs, tx, random.Random(f"{seed}/{k}"), n=n) != (want, used):
             return None
     return want, used
 
@@ -145,6 +217,16 @@ def make(n, seed):
     return kept
 
 
+def short():
+    out = []
+    for text, tx, n in SHORT:
+        words, regs = pa.assemble_text(text)[0], pa.config_registers(text) or [0x80, 0x80, 3, 0, 0, 0, 0, 0]
+        want = steady(words, regs, tx, 60, n=n)
+        assert want and want[1] == len(tx), text
+        out.append((words, regs, tx, want[0]))
+    return out
+
+
 def table(programs):
     h = lambda ws, n: "".join(f"{w:0{n}x}" for w in ws)
     wrap = lambda s: "\n     ".join(f'"{s[i:i + 120]}"' for i in range(0, len(s), 120)) or '""'
@@ -155,6 +237,6 @@ def table(programs):
 if __name__ == "__main__":
     path = os.path.join(ROOT, "tools", "selftest.py")
     s = open(path, encoding="utf-8").read()
-    new, k = re.subn(r"^PROGRAMS = \(\n.*?^\)\n", lambda m: table(make(12, 199)), s, flags=re.S | re.M)
+    new, k = re.subn(r"^PROGRAMS = \(\n.*?^\)\n", lambda m: table(short() + make(12, 199)), s, flags=re.S | re.M)
     assert k == 1
     open(path, "w", encoding="utf-8", newline="\n").write(new)

@@ -290,6 +290,11 @@ drives `ui_in` and reads `uo_out`. Example: send "Hi" as UART at 115200 baud on 
 For a receiving program (UART RX, SPI, I2C reads), read words back with `04` followed by 4 bytes per word, and check
 the status byte's bit 5 (RX FIFO not empty) first.
 
+**Is the chip good?** `tools/selftest.py` answers that through the host port, with nothing connected to `uio[7:0]`: reset the chip, then
+`selftest.run(Chip(xfer))`, with `Chip` from `tools/protoemu.py`, returns an empty list, or says which answer was wrong. If it raises `NoChip`, look at the
+wiring, the clock and the reset first. [verification.md](https://github.com/YousefAlaaeldin/jane-street-asic/blob/main/docs/verification.md) says how much of the
+chip it checks.
+
 ## External hardware
 
 None to load and run programs: the host port is driven by the demo board. What the engine pins need depends on the

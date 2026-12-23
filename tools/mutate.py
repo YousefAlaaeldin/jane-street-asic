@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mutation sweep of the RTL (R190): how many small faults would the tests notice?
 
-Run in WSL from the repo root:   python tools/mutate.py <design_dir> [--workers N] [--seed S --sample K] [--list]
+Run in WSL from the repo root:   python tools/mutate.py <design_dir> [--workers N] [--seed S --sample K] [--tests NAMES] [--list]
 <design_dir> holds src/ and test/ (explore/pio; "." after promotion). Every place in src/*.v where one of the operators
 below applies gives one mutant: a copy of the RTL with that one change. The design itself is never touched: the mutants
 are built in copies under /tmp. Each mutant runs the test STAGES in order until one fails; a mutant that hangs, or does
@@ -82,7 +82,9 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--only", default="", help="file:line,file:line,...: only these lines' mutants")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--tests", default="", help="name,name,...: one stage of these tests in place of STAGES")
     a = ap.parse_args()
+    stages = [a.tests] if a.tests else STAGES
     root, design = pathlib.Path.cwd(), pathlib.PurePosixPath(a.design)
     todo = []
     for f in sorted((root / design / "src").glob("*.v")):
@@ -133,7 +135,7 @@ def main():
 
     t0 = time.time()
     clean = base / "w0" / design / "test"
-    assert all(run(clean, s) == "pass" for s in STAGES), "the unchanged design must pass every stage"
+    assert all(run(clean, s) == "pass" for s in stages), "the unchanged design must pass every stage"
     print(f"{len(todo)} mutants; the unchanged design passes every stage in {time.time() - t0:.0f} s", flush=True)
     q, results = queue.Queue(), []
     for t in todo:
@@ -152,7 +154,7 @@ def main():
             lines[no - 1] = line
             p.write_text("\n".join(lines), encoding="utf-8")
             how = "survived"
-            for k, s in enumerate(STAGES):
+            for k, s in enumerate(stages):
                 r = run(d / "test", s)
                 if r != "pass":
                     how = f"{r} in stage {k + 1}"

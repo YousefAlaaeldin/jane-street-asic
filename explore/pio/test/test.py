@@ -8887,7 +8887,7 @@ async def selftest_run(dut, half=4, gap=0, fault=lambda t, v: v, only=None):
     t0 = get_sim_time("ns")
     def parts(c):
         return [e for k in only for e in (selftest.flags(c) if k == "flags" else selftest.program(c, k))]
-    got = await bridge(selftest.run if only is None else parts)(chip)
+    got = await bridge((lambda c: selftest.run(c, stop=True)) if only is None else parts)(chip)
     board.cancel()
     return got, round((get_sim_time("ns") - t0) / (CLK_PERIOD_PS / 1000))
 
@@ -8906,7 +8906,7 @@ async def test_selftest(dut):
 async def test_selftest_slow_host_1(dut):
     """S1 (R199): and with a host 5 times slower that also pauses between frames: the flags and half of the programs."""
     await reset(dut)
-    got, _ = await selftest_run(dut, half=20, gap=300, only=["flags", *range(6)])
+    got, _ = await selftest_run(dut, half=20, gap=300, only=["flags", *range(9)])
     assert got == [], got
 
 
@@ -8914,7 +8914,7 @@ async def test_selftest_slow_host_1(dut):
 async def test_selftest_slow_host_2(dut):
     """S1 (R199): the slow host, the other half of the programs."""
     await reset(dut)
-    got, _ = await selftest_run(dut, half=20, gap=300, only=range(6, len(selftest.PROGRAMS)))
+    got, _ = await selftest_run(dut, half=20, gap=300, only=range(9, len(selftest.PROGRAMS)))
     assert got == [], got
 
 
@@ -8951,8 +8951,8 @@ async def test_selftest_sees_pins_shorted(dut):
 async def test_selftest_answers(dut):
     """S1 (R199): the self-test's words are what the reference model gives, whatever the host's timing, the undriven pins and
     the state the program starts from (20 random cases each; other cases than the generator's). No simulation."""
-    assert len(selftest.PROGRAMS) == 12
+    assert len(selftest.PROGRAMS) == 15
     for words, regs, tx, want in selftest.PROGRAMS:
         words, regs, tx, want = (selftest.unhex(s, n) for s, n in ((words, 6), (regs, 2), (tx, 8), (want, 8)))
-        assert len(words) == 64 and len(want) == selftest_gen.ANSWERS
-        assert selftest_gen.steady(words, regs, tx, 20, seed="test") == (want, len(tx))
+        assert len(want) == selftest_gen.ANSWERS or len(words) < 64
+        assert selftest_gen.steady(words, regs, tx, 20, seed="test", n=len(want)) == (want, len(tx))

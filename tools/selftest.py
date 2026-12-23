@@ -2,12 +2,13 @@
 
     from protoemu import Chip
     import selftest
-    selftest.run(Chip(xfer))       # [] if the chip is good, else a list of what was wrong
+    selftest.run(Chip(xfer))       # just after a reset; [] if the chip is good, else a list of what was wrong
 
 Leave the engine pins unconnected: the programs drive them with random patterns, and read them back. It takes no other
 equipment, and any host speed the chip allows. Plain Python, as protoemu.py.
 
-Two parts: the FIFO levels and flags of the status byte, step by step; then PROGRAMS, random programs with random registers whose
+Three parts: a short program that relies on the registers' reset values, before any is written; the FIFO levels and flags of the
+status byte, step by step; then PROGRAMS, three short ones and twelve random ones with random registers, whose
 answers were worked out on the reference model by selftest_gen.py. An answer that differs says that the chip is not the
 design, not which part is at fault. What this can and cannot see is in docs/verification.md.
 """
@@ -44,6 +45,8 @@ def flags(chip):
         expect("answer %d read" % n, byte)
     if chip.xfer(b"\x04" + bytes(4))[1:] != bytes(4):
         bad.append("an empty FIFO does not read as 0")
+    if chip.xfer(bytes(6))[1:] != bytes(5):
+        bad.append("MISO is not 0 after the status byte")
     chip.stop()
     expect("stopped", 0x02)
     return bad
@@ -53,10 +56,16 @@ def unhex(s, n):
     return [int(s[i:i + n], 16) for i in range(0, len(s), n)]
 
 
-def program(chip, k):
+def program(chip, k, reset=False):
+    """Program k. With `reset` it runs on the registers as they are, which is right for program 0 after a reset."""
     words, regs, tx, want = PROGRAMS[k]
     tx, want = unhex(tx, 8), unhex(want, 8)
-    chip.run(unhex(words, 6), unhex(regs, 2), first=tx[:4])
+    if reset:
+        chip.load(unhex(words, 6))
+        chip.send(tx[:4])
+        chip.start()
+    else:
+        chip.run(unhex(words, 6), unhex(regs, 2), first=tx[:4])
     got, tx, left = [], tx[4:], 200
     while len(got) < len(want) and left:
         new = chip.receive_ready(len(want) - len(got))
@@ -71,10 +80,12 @@ def program(chip, k):
     return []
 
 
-def run(chip):
-    """Everything; what is wrong, as text. A chip that stops answering raises NoChip or HostTimeout (protoemu.py)."""
-    bad = flags(chip)
+def run(chip, stop=False):
+    """Everything, or with `stop` up to the first fault; what is wrong, as text. A chip that stops answering raises NoChip or HostTimeout (protoemu.py)."""
+    bad = ["after a reset, " + b for b in program(chip, 0, reset=True)] + flags(chip)
     for k in range(len(PROGRAMS)):
+        if bad and stop:
+            return bad
         bad += program(chip, k)
     chip.flush()
     chip.release()
@@ -83,6 +94,20 @@ def run(chip):
 
 # (program, registers 1-8, words to send, words to expect), all in hex. Made by selftest_gen.py.
 PROGRAMS = (
+    ("1001ff1070001000ff4000081070001010ff4000081070001020ff400008400068500000104001400008200000304008400003400005304008400008"
+     "1040fe0000bb40000850000010030100007b00009d50000000001b10020100003b00014100001b00012300001b00016500001b00005b00009b400030"
+     "40005050000000010a",
+     "8080030000000000",
+     "00c5a369",
+     "00ff0000fea34901ffffffff"),
+    ("100dff200c00300c23105c55400c08105caa400c08105c55400c08105caa400c08500c00000c0c",
+     "80320100a5000000",
+     "ffffffff",
+     "55aa55aa"),
+    ("1001ff1020001000ff400000500000000005",
+     "8080030000000001",
+     "",
+     "000000ff"),
     ("100dff200000300450300c70503400402c0e40781940280c10000820140040143a407c5d20240040001240740330780040000e207c001012d6503c00"
      "100cf1102e1010160d30086f00fc400041ab40182a60080420040030000f103bcc20440030f80a400009407c1a600480402c06100fb30070bc0005aa"
      "40185b00f59e1074ac10054d30380250080040040b0070ac300891000d543008650014a1100d76407848000554500400001930000dfe504800101a10"

@@ -74,6 +74,32 @@ The other 35 were read one by one, and none can be seen from the pins of a chip 
 That is an argument, not a proof. The first sweep caught 318: eight more showed that no test looked at the reset values of
 registers 1-8, at the program memory after a reset, or at MISO between frames. Two tests were added for them.
 
+## A self-test for the finished chip
+
+Everything above needs a simulator that sees the pins on every clock. A chip on a board can only be asked through its host port, so
+`tools/selftest.py` does that (R199, R200): a program that relies on the registers' reset values, the status byte while the FIFOs fill
+and empty, then 15 programs, 12 of them random, whose answers were worked out on the engine model. A pin the engine drives reads its own level back, so nothing
+has to be connected. It takes 7.6 ms at 60 MHz with the fastest host.
+
+Its answers may not depend on the host's speed, on the level of a pin nobody drives, or on what a register held before. The random programs
+were chosen for that: each gave the same answers in 60 runs of the model with all three random. In simulation the design passes at two host
+speeds with random levels on undriven pins, and every pin stuck at 0, stuck at 1 or following its neighbour is reported.
+
+How much of the chip does it check? Run alone on the faulty designs of the sweep above, it catches **311 of the 326** that can be caught.
+The 15 it misses:
+
+| Faults missed | Why |
+|---|---|
+| 6: X, Y, OSR, ISR, pin values and directions after a reset | the self-test sets them before it uses them |
+| 2: a pin driven that should not be | the host cannot see a direction; an undriven pin may have any level |
+| 1: the seven unused outputs | not connected to anything the host reads |
+| 2 in the host port: MISO before a frame starts, a memory write during reset | outside any frame |
+| 2: a pin count written as 0, the OSR after `out` of 32 bits | no program in it does that |
+| 2: a program that starts late, by a clock or by what was left of the last one's delay | the host cannot tell to the clock when a program began |
+
+It says little about how *long* a delay is beyond a few clocks, since the host only sees that an answer came. A chip that passes at 60 MHz is not shown to have
+margin there. And it has only ever run in simulation.
+
 ## What the checks found
 
 Neither the random tests nor the proofs found a fault in the hardware; the proofs did correct one sentence of its
@@ -94,7 +120,8 @@ clocks 1 % apart.
 
 ## What is not covered
 
-- **No silicon and no FPGA.** Everything here is simulation, proof, and the flow's own timing analysis and precheck.
+- **No silicon and no FPGA.** Everything here is simulation, proof, and the flow's own timing analysis and precheck. The self-test above
+  is ready for the first chip.
 - **The gate-level run is a subset**: 14 tests, one per kind of program, without wire delays. Timing at 60 MHz rests on
   the flow's static analysis (3.63 ns of setup slack). It has no program with a two-way parallel bus yet.
 - **Models and programs come from the same author.** The models are separate code written from the standards, but a

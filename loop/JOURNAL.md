@@ -17,6 +17,24 @@ Template:
 
 ---
 
+## R200 · 2026-12-23 05:05 · WORK · S1 steps 2 and 4: how much of the chip the self-test checks, and the documents
+**Hypothesis:** The self-test alone catches at least 90 % of the 326 one-token RTL faults the whole suite catches.
+**Did:** INBOX empty; CI: none red. `tools/mutate.py --tests NAMES`: a sweep with these tests as its only stage. `selftest.run(stop=True)` ends at the
+first fault. Three short programs for what the first sweep missed: reset values of the registers (run before any is written), delays of
+0, 1 and 2, counters at 1 and 0, pin directions, divider 256; MISO after the status byte.
+**Measured:** random programs and flags as in R199: **294 of 326 (90.2 %)**. With the additions: **311 (95.4 %)**, 7.6 ms. Both are whole sweeps
+(361 mutants, 167 s and 156 s). The 50 survivors, run through the suite's stages: exactly R190's 35 that make no difference, and 15 real
+misses, each listed with its reason in the verification page (state after a reset, a pin wrongly driven, the unused outputs, a late start).
+The additions were written after seeing what was missed, so 95.4 % describes these faults; 90.2 % is the fairer guess for others.
+`promote.sh --full`: **193/193** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1` (one table row of the verification page corrected after that
+run); `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked. Datasheet, README and verification page describe the self-test and what it cannot see.
+**Lesson:** a generator's time limit must scale with the divider (it silently ran out at 256); too small for a candidate.
+**Inbox:** none open.
+**Next:** R201, S1 step 3: how long a delay lasts, compared by counting the host's polls.
+
+---
+
 ## R199 · 2026-12-23 04:45 · WORK · S1 step 1: a self-test of the finished chip through its host port alone
 **Hypothesis:** Random programs can be found whose answers depend on nothing but the chip: not on the host's speed, not on pins nobody drives,
 not on what the registers held before.
