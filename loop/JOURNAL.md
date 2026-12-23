@@ -65,6 +65,24 @@ so. Both `selftest.py` and `protoemu.py` compile with MicroPython's compiler (no
 
 ---
 
+## R203 · 2026-12-23 05:24 · FIX · R202 was pushed with an empty test file
+**Hypothesis:** none; repair.
+**What happened:** commit 6d5b6b6 (R202) emptied `explore/pio/test/test.py`. I had begun the next step in that file while R202's suite ran, and to commit
+only what the suite had tested I copied the file back from the promoted tree in /tmp. WSL had stopped in between and cleared /tmp, the
+copy failed, and the script went on: no `set -e`, no look at the diff before `git commit`, though it printed 8995 deletions.
+**Did:** rebuilt R202's file from the working copy by taking out the next step's edits. `main` stayed submittable: `src/` and `test/` (D0, what CI
+runs) were not touched.
+**Measured:** against R201 the file has only R202's changes; 197 tests; the 13 self-test, library and I2C example tests 13/13. The whole
+suite on the commit: started, its result goes into the next entry. R202's own result (197/197) was measured on the right file, before the accident.
+`src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** fixed.
+**Lesson:** candidate C50: commit from the tree that was tested; stage a step before starting the next (R199-R201 did), never restore a file from
+/tmp in WSL, and stop on the first failed command in any script that ends in a push.
+**Inbox:** none open.
+**Next:** R204 review.
+
+---
+
 ## R199 · 2026-12-23 04:45 · WORK · S1 step 1: a self-test of the finished chip through its host port alone
 **Hypothesis:** Random programs can be found whose answers depend on nothing but the chip: not on the host's speed, not on pins nobody drives,
 not on what the registers held before.

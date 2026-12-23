@@ -1,6 +1,6 @@
 # Status
 
-*Updated by run R202 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
+*Updated by run R203 on 2026-12-23. The loop rewrites this page every run. History: DIRECTIONS.md and JOURNAL.md.*
 
 | | |
 |---|---|
@@ -13,6 +13,7 @@
 | CI on `main` | `test`, `docs` and `gds` green through 81e8338 (R195); later runs still going |
 
 ## Last runs
+- R203 (fix): R202's commit had emptied D1's test file by a failed copy; restored, no test lost.
 - R202 (work): the self-test's timing part no longer passes blindly when the host rarely polls; 197/197.
 - R201 (work): the self-test also checks how long every delay and divider bit lasts, by counting polls; 195/195.
 - R200 (work): the self-test alone catches 311 of the 326 faults (95.4 %; 90.2 % before three programs written for the misses); documented; 193/193.
