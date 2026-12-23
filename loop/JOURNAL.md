@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R198 · 2026-12-23 04:31 · REVIEW · T1 closed; S1 (a self-test for the finished chip) opened
+**Hypothesis:** The best use of the last 8 days of Explore is something that Converge cannot do itself and that needs no `gh`.
+**Why a review now:** 198 is a multiple of 6.
+**Did:** INBOX empty; CI: `test` and `docs` green for R196, its `gds` running; none red. Read R193-R197. LESSONS: C47 merged into **L7** with R196;
+C46 and C35 became **L33** (two lines on one branch source: when one frames the other); **L32** has a third case. FUNDAMENTALS: what a
+stranger needs; the self-test question. DIRECTIONS: T1 closed, S1 written. Removed `out.txt`, a stray log of mine that R197 committed.
+**Decision:** T1 met its aim but for the address compare, which the host does. H1's follow-ups (R196, R197) found faults in the library, none in
+the design. Considered for the rest of Explore: a ninth held-out model (no: B9's reason stands, no primitive left that the frozen ISA
+reaches); a JMP on a second pin (Yousef's decision, STATUS); a demo-board port in MicroPython (no board and no interpreter here to try it);
+**a self-test (chosen, S1)**: measurable with V3's sweep, useful on the day a chip comes back, and it closes part of a gap the verification
+page admits.
+**Time against phases:** 8 days of Explore left; S1 needs about a session. Converge starts 2027-01-01 from a tree that passes 186/186.
+**Measured:** nothing new; no file of the design, tests or tools changed.
+**Result:** done.
+**Lesson:** L33 new; L7 and L32 extended.
+**Inbox:** none open.
+**Next:** R199, S1 step 1: the self-test on the RTL at two host speeds.
+
+---
+
 ## R197 · 2026-12-23 04:30 · WORK · H1/T1 follow-up: a cold read of the host-library and I2C target texts
 **Hypothesis:** A reader with only the documents (L32) can write a working host for the I2C target, and what they must guess is what is
 missing.

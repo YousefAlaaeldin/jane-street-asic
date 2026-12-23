@@ -1178,8 +1178,24 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   counts as tried; no RTL change (rule 6).
 - **Inherits:** B8's harness habits (align senders on the edge the design samples, C34), L18, L21, L25, L26, L28.
 
+## S1 a self-test for the finished chip, run by the host alone
+- **Status:** active from the R198 review.
+- **Hypothesis:** a self-test that uses only the host port, with nothing connected to the engine pins (each driven pin reads its own level
+  back), catches at least 90 % of the 326 one-token RTL faults the whole suite catches (R190), in under 100 ms of chip time.
+- **Why:** the first question about a chip that comes back from the fab is "does it work?". Every check so far needs a simulator: it watches
+  the pins on every clock. The demo board has the host port and little else. The verification page says "no silicon"; this is the part of that gap
+  that can be closed beforehand, with a number.
+- **What counts:** the program and its expected answers are data in a plain Python file over `protoemu.Chip`; the expected words come from the
+  reference model and a test recomputes them; answers must not depend on the host's speed, since a board's host has its own clock.
+- **Steps (budget 4):** (1) the self-test: random programs whose answers do not depend on when the host reads, all pins looped back, plus the status
+  flags and FIFO levels; passes on the RTL at two host speeds, the words equal the model's; (2) `tools/mutate.py` with the self-test as
+  its only stage: the share caught, and why the rest is missed; add what is cheap; (3) how long a delay lasts (delay and divider bits), which no
+  answer shows unless the host times it; (4) documents: a "first minutes with the chip" section.
+- **Exit / park rule:** no RTL change. Under 70 % after step 2's additions: keep it as a smoke test, state the number, stop.
+- **Inherits:** R100's random programs, R187's library, V3's sweep, L7, L31 (raw registers and words).
+
 ## T1 the chip as an I2C target
-- **Status:** active from the R192 review.
+- **Status:** done (R198 review): 3 steps of a budget of 4 (R193-R195) and the cold read (R197); 24 words, the host compares the address.
 - **Hypothesis:** D1 can be the addressed device on an I2C bus (START found, address compared on the chip, ACK, bytes both
   ways, STOP) within 64 words, using clock stretching where it needs time.
 - **Why:** UART and SPI work in both roles; I2C, the third protocol the competition names, only as master. It is the first

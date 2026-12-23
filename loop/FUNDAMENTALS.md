@@ -341,6 +341,11 @@ bits), its timing limit about 20 **[evidence: R095]**. Both cover CAN at 1 Mbit/
   deep from reset, past what a bounded check from reset reaches (100 steps exhaust the WebAssembly yosys's memory),
   so properties behind the port are proven by induction and their reachability shown by simulation, while a block
   proven alone with free inputs gets real counterexamples within 3 clocks **[evidence: R116, R117]** (L30).
+- What a user meets first (H1, T1, R187-R197): a program is usable by a stranger when its file carries registers, word formats and a
+  replayed example; a host written from the documents alone then ran on the RTL first time **[evidence: R197]**. Two lines on one
+  branch source: possible when one line frames the other **[evidence: R127, R193]** (L33).
+- Can the chip be checked with only its host port, as a finished chip must be? **[belief, to test in S1]** Most of the engine should be
+  visible, since a driven pin reads its own level back; how long a delay lasts should not be, without a clock on the host's side.
 - B3 showed that a passing suite is not the same as robust programs: 7 hidden faults (zero-margin reads, start-up
   pulses) in programs that passed every test, found only by checks the harnesses did not make (L24, L25)
   **[evidence: R058-R064]**.

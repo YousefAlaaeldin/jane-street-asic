@@ -47,7 +47,9 @@ generous bench defaults (two opening flags) give it a second chance and hide its
 ends on one clock hides a minimum time programmed at exactly its limit: run each program once with the partner's
 clock 1 % off either way (R160: CEC's wait of exactly 5 bit periods failed at 1 % fast). Faults chosen by hand miss what every
 test sets up the same way: a mechanical sweep of 361 one-token faults found 8 gaps (registers always written, never read from
-reset) that 17 chosen ones had not (R190). *Evidence: R001 (CPHA), R002
+reset) that 17 chosen ones had not (R190). A test's own host stays inside the range its author needed, and its chip always answers: try each
+documented limit at its edge (R194: 16 clocks per word written, 13 true) and each promise on a dead partner (R196: "every wait is bounded"
+was not). *Evidence: R001 (CPHA), R002
 (stretch 6 -> 20), R005 (3 limit mutations, 3 catches), R100 (random programs: gate and 3 mutants), R101 (random
 host frames: 2 of 4 mutants caught, 1 equivalent, 1 behind a guard, caught by a race sweep), R140-R141 (HDLC's
 re-timing delay 1 instead of 10 passed at the exact rate; the rate sweep rejected it), R142 (the hunt's delay 13
@@ -256,16 +258,18 @@ layer below the encoder: raw words, raw registers. *Evidence: R179, R185 (two ca
 **L32. To find what a document leaves out, take the source away from the reader and give them a job.** R179's cold reader
 had the RTL beside the datasheet and reported unclear wording; R185's had the datasheet alone and had to write a driver
 and encode words by hand: that showed no operand encodings, no way to empty a FIFO and a read that can lose a word.
-*Evidence: R179, R185 (same documents, two set-ups). Confidence: medium.*
+R197's had to write a host, which then ran on the RTL and passed: the job's result is the measure, its list of guesses the repair list. Any
+example in a text must be replayed by a test: one written by hand was wrong twice. *Evidence: R179, R185, R197. Confidence:
+medium-high.*
+
+**L33. With one pin-branch source, two lines can be watched only if one frames the other.** D1 branches on one pin and otherwise only
+blocks. Wiegand signals by *which* of two lines moves, and either may move first: out of reach on the chip. An I2C target must see SDA
+move while SCL is high, which looks the same, but SDA matters only around SCL's edges: branching on SCL, sampling SDA at both of its
+edges and a timeout for STOP does it in 24 words. Before choosing a branch mechanism, or giving a protocol up, ask when the second line
+matters. *Evidence: R127-R128 (paper and model, no), R193-R194 (RTL, yes). Confidence: medium.*
 
 ## Candidates (from work runs, to be judged in the next review)
 
-- **C47 (R194). A test's own host stays inside the range its author needed: test each documented limit at its edge.** The I2C
-  target's text allowed 16 clocks per word, but from 14 on a run of 1s reads like the mark for a STOP; the host in the tests never
-  used more than 9. *Evidence: R194 (one case, found by a reader). Confidence: low.*
-- **C46 (R193). When two lines must be watched and only one can be tested, look at when the second one matters.** D1's I2C target
-  branches on SCL and samples SDA at both of its edges; a timeout stands in for STOP. Softens C35: it helps where one line
-  frames the other, not where either may move alone (Wiegand). *Evidence: R193-R194 (one program). Confidence: low.*
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high
@@ -301,11 +305,6 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
   The same handover sets the fast-sender margin: R134's program decoded senders from 2 % fast only, because a fast
   sender's next start came before the first silence poll; sampling 3 ticks earlier gave 4 % (R135 model, R136 RTL).
   *Evidence: R134-R136 (one program, so one case; found and measured on the model). Confidence: low.*
-- **C35 (R127). One pin-branch source cannot watch two lines without blocking.** D1 branches on one pin (JMP PIN) and
-  otherwise only blocks (WAIT), so a protocol that signals by *which* wire moves (Wiegand: a 0 on DATA0, a 1 on
-  DATA1) is out of reach on the chip, though every timing in it is slow. Before choosing a branch mechanism, list
-  the protocols that need two-line decisions (Wiegand, quadrature encoders, two-wire handshakes). *Evidence: R127
-  (paper, one case). Confidence: low.*
 - **C39 (R145, R151-R153; C40 merged in R156). On a single engine that must keep a pin moving, forbid every
   instruction that can stall, prove it statically, and list the ones left.** WAIT, PULL on empty and PUSH on full hold
   the side-set pins, so they stop the moving pin (the smart card's CLK): find edges by polling and keep the FIFO ahead
@@ -313,6 +312,7 @@ and encode words by hand: that showed no operand encodings, no way to empty a FI
   every path, where a simulation covers only the paths it takes; it cannot cover PULL and PUSH, so measure the host
   latency those allow (3 etu, 17856 clocks). *Evidence: R145 (paper), R151-R153 (RTL, no violations). One program, so
   one case. Confidence: low.*
+- (R198: C47 (R194) merged into L7 with R196; C46 (R193) and C35 (R127) became L33: two cases, opposite outcomes. The others unchanged.)
 - (R192: C44 (R189, R191) merged into L25; C45 (R190) into L7. C25-C39 unchanged.)
 - (R186: C43 (R179) promoted to L31 with R185's second case; L32 new from the two cold reads. C25-C39 unchanged.)
 - (R162: C42 (R160, a limit met exactly) merged into L7 beside R142's hidden margin: two cases of one shape. None
