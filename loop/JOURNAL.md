@@ -17,6 +17,23 @@ Template:
 
 ---
 
+## R196 · 2026-12-23 04:20 · WORK · H1 follow-up: every wait of the host library ends
+**Hypothesis:** `tools/protoemu.py` says that every wait is bounded; read against a chip that does not answer, some wait is not.
+**Did:** INBOX empty; CI: `test`, `docs`, `gds` green on every run through R195 (read with curl; `gh` still logged out, so no gds metrics).
+A fake `xfer` with MISO stuck at 0 and at 1, and one with a slow steady stream. Three faults, all fixed in the library:
+(1) MISO stuck at 1: `flush()`, so also `run()`, polled for ever; now `HostTimeout` after 4 words. (2) `receive(n)` counted its
+polls over the whole call, so a stream that never stopped timed out after 10 of 40 words; now only polls that bring nothing in a row
+count, as `send()` already did. (3) A TX level over 4, which only a dead chip shows, became a negative slice, and `send()` sent 6 of 9 words;
+now none. `test_host_library_dead_chip` (no simulation), seen to fail on the old library and with each fix undone alone.
+**Measured:** `promote.sh --full`: **185/185** in the promoted tree (399 s), D0 3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff
+c09d6df -- explore/pio/src` empty.
+**Result:** worked: the claim was wrong in one place and loose in two.
+**Lesson:** more evidence for L7 (a documented limit tried at its edge); a library's tests all used a chip that works.
+**Inbox:** none open.
+**Next:** R197: the cold read of the host-library and I2C target texts, by a reader who has only the documents.
+
+---
+
 ## R195 · 2026-12-23 01:37 · WORK · T1, spare: the I2C target through the shipped host library; session end
 **Hypothesis:** The new program runs with `tools/protoemu.py` and its file alone, also right after a program that left SDA's pin at 1.
 **Did:** INBOX empty; CI: none red ; newest green gds b09b5b6 ; going 8. `test_i2c_target_host_library`: a UART program, then the target, no reset between them, served by a loop of

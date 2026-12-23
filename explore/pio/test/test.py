@@ -8156,6 +8156,44 @@ async def test_host_library_receive_race(dut):
 
 
 @cocotb.test()
+async def test_host_library_dead_chip(dut):
+    """R196: every wait of the library ends, whatever comes back: MISO stuck at 0 or at 1 (each frame bounded, HostTimeout),
+    while a stream that is slow but never stops is received whole, however many polls it takes in all. No simulation."""
+    def stuck(level):
+        frames = []
+
+        def xfer(data):
+            frames.append(bytes(data))
+            assert len(frames) < 1000, "the library polls for ever"
+            return bytes([level]) * len(data)
+        return protoemu.Chip(xfer, polls=50), frames
+    for level, what in ((0x00, "TX FIFO does not empty"), (0xFF, "RX FIFO does not empty")):
+        for act in (lambda c: c.flush(), lambda c: c.run([0], ECHO_REGS)):
+            chip, _ = stuck(level)
+            try:
+                act(chip)
+            except protoemu.HostTimeout as e:
+                assert what in str(e), (level, str(e))
+            else:
+                assert False, f"MISO stuck at {level:#x} went unnoticed"
+    chip, frames = stuck(0xFF)                      # a TX level of 7: no room, so nothing may be sent
+    try:
+        chip.send(range(9))
+    except protoemu.HostTimeout as e:
+        assert e.done == 0 and all(f == b"\x00" for f in frames), (e.done, frames[:3])
+    else:
+        assert False, "sent words to a full FIFO"
+    polls = [0]
+
+    def steady(data):                               # one word at every 5th poll
+        if data[0] == 0x00:
+            polls[0] += 1
+            return bytes([0xA2 if polls[0] % 5 == 0 else 0x82])
+        return b"\x82" + polls[0].to_bytes(4, "big")
+    assert protoemu.Chip(steady, polls=50).receive(40) == list(range(5, 201, 5))
+
+
+@cocotb.test()
 async def test_host_library_run_replaces(dut):
     """R187: run() after a program that was left with words in both FIFOs, bits in the ISR, side-set on and the slowest
     clock divider: the next program sees none of it. Without the flush it hangs behind them. The library's flush is the datasheet's."""

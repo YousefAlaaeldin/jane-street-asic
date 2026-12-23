@@ -10,7 +10,7 @@
 Plain Python with no imports, so that MicroPython can run it too. Tested in simulation against the chip's RTL
 (test_host_library*), not yet on a board. The frames and the reasons are in docs/info.md, "Host commands".
 
-Waiting is bounded by `polls` status reads, not by a clock; at the end of them HostTimeout is raised.
+Waiting is bounded by `polls` status reads that bring nothing, not by a clock; at the end of them HostTimeout is raised.
 """
 
 
@@ -76,7 +76,7 @@ class Chip:
         still there in the next frame."""
         words, done, left = list(words), 0, self.polls
         while done < len(words):
-            part = words[done:done + self.FIFO - self.status().tx_level]
+            part = words[done:done + max(0, self.FIFO - self.status().tx_level)]
             if part:
                 data = b""
                 for w in part:
@@ -93,8 +93,10 @@ class Chip:
         word its own status byte did not show."""
         out, left = [], self.polls
         while len(out) < n:
-            out += self.receive_ready(n - len(out)) or []
-            if len(out) < n:
+            got = self.receive_ready(n - len(out))
+            if got:
+                out, left = out + got, self.polls
+            else:
                 left -= 1
                 if left <= 0:
                     raise HostTimeout("no more words from the program", out)
@@ -123,8 +125,10 @@ class Chip:
             if left <= 0:
                 raise HostTimeout("the TX FIFO does not empty")
         self.stop()
-        while self.receive_ready():
-            pass
+        for _ in range(self.FIFO + 1):           # the engine is stopped: at most 4 words, then none
+            if not self.receive_ready():
+                return
+        raise HostTimeout("the RX FIFO does not empty")
 
     def release(self):
         """Make all eight pins inputs with the value 0, as after a reset. Leaves the engine stopped and registers 1-8 at
