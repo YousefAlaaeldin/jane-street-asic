@@ -11,6 +11,7 @@ Plain Python with no imports, so that MicroPython can run it too. Tested in simu
 (test_host_library*), not yet on a board. The frames and the reasons are in docs/info.md, "Host commands".
 
 Waiting is bounded by `polls` status reads that bring nothing, not by a clock; at the end of them HostTimeout is raised.
+NoChip is raised as soon as a status byte is one the chip cannot send, such as 0x00 or 0xFF from a dead or unplugged one.
 """
 
 
@@ -22,6 +23,10 @@ class HostTimeout(Exception):
         self.done = done
 
 
+class NoChip(Exception):
+    pass
+
+
 class Status:
     """The status byte, decoded."""
 
@@ -29,6 +34,9 @@ class Status:
         self.byte = byte
         self.tx_full, self.tx_empty, self.tx_level = bool(byte & 1), bool(byte & 2), (byte >> 2) & 7
         self.rx_ready, self.rx_full, self.running = bool(byte & 0x20), bool(byte & 0x40), bool(byte & 0x80)
+        # the flags repeat the level, in every state of the chip
+        self.possible = (self.tx_empty == (self.tx_level == 0) and self.tx_full == (self.tx_level == 4)
+                         and self.tx_level <= 4 and (self.rx_ready or not self.rx_full))
 
 
 class Chip:
@@ -43,7 +51,10 @@ class Chip:
     # ---- one frame each ----
 
     def status(self):
-        return Status(self.xfer(b"\x00")[0])
+        s = Status(self.xfer(b"\x00")[0])
+        if not s.possible:
+            raise NoChip("status byte 0x%02x: no chip answers" % s.byte)
+        return s
 
     def write_registers(self, index, values):
         self.xfer(bytes([0x02, index]) + bytes(values))
@@ -76,7 +87,7 @@ class Chip:
         still there in the next frame."""
         words, done, left = list(words), 0, self.polls
         while done < len(words):
-            part = words[done:done + max(0, self.FIFO - self.status().tx_level)]
+            part = words[done:done + self.FIFO - self.status().tx_level]
             if part:
                 data = b""
                 for w in part:
@@ -90,7 +101,8 @@ class Chip:
 
     def receive(self, n):
         """The next n words. Polls in one frame and reads in the next: a read of an empty FIFO returns 0, or removes a
-        word its own status byte did not show."""
+        word its own status byte did not show. HostTimeout may only mean that nothing happens on the wire: if
+        status().running still holds, call it again."""
         out, left = [], self.polls
         while len(out) < n:
             got = self.receive_ready(n - len(out))
@@ -137,6 +149,7 @@ class Chip:
         self.write_registers(1, [0x80, 0x80, 3, 0, 0, 0, 0, 0])
         self.start()
         self.stop()
+        self.status()                            # a dead chip released nothing
 
     def run(self, words, registers, first=(), keep_pins=False):
         """Replace whatever was running: empty the FIFOs, release the pins (an open-drain program switches directions

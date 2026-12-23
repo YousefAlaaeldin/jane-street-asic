@@ -8157,8 +8157,10 @@ async def test_host_library_receive_race(dut):
 
 @cocotb.test()
 async def test_host_library_dead_chip(dut):
-    """R196: every wait of the library ends, whatever comes back: MISO stuck at 0 or at 1 (each frame bounded, HostTimeout),
-    while a stream that is slow but never stops is received whole, however many polls it takes in all. No simulation."""
+    """R196, R197: every wait of the library ends, whatever comes back. MISO stuck at 0 or at 1: NoChip from every method that
+    talks to the program, at the first status byte, with no word reported sent. A status byte that is possible but never
+    changes: HostTimeout. A stream that is slow but never stops is received whole, however many polls it takes in all. Every
+    status byte the chip can send is accepted, and no other. No simulation."""
     def stuck(level):
         frames = []
 
@@ -8167,22 +8169,27 @@ async def test_host_library_dead_chip(dut):
             assert len(frames) < 1000, "the library polls for ever"
             return bytes([level]) * len(data)
         return protoemu.Chip(xfer, polls=50), frames
-    for level, what in ((0x00, "TX FIFO does not empty"), (0xFF, "RX FIFO does not empty")):
-        for act in (lambda c: c.flush(), lambda c: c.run([0], ECHO_REGS)):
-            chip, _ = stuck(level)
+    acts = {"flush": lambda c: c.flush(), "run": lambda c: c.run([0], ECHO_REGS), "release": lambda c: c.release(),
+            "send": lambda c: c.send(range(9)), "receive": lambda c: c.receive(1), "status": lambda c: c.status()}
+    for level in (0x00, 0xFF):
+        for tag, act in acts.items():
+            chip, frames = stuck(level)
             try:
                 act(chip)
-            except protoemu.HostTimeout as e:
-                assert what in str(e), (level, str(e))
+            except protoemu.NoChip:
+                assert frames.count(b"\x00") == 1 and not any(f[0] == 0x03 for f in frames), (tag, frames)
             else:
-                assert False, f"MISO stuck at {level:#x} went unnoticed"
-    chip, frames = stuck(0xFF)                      # a TX level of 7: no room, so nothing may be sent
-    try:
-        chip.send(range(9))
-    except protoemu.HostTimeout as e:
-        assert e.done == 0 and all(f == b"\x00" for f in frames), (e.done, frames[:3])
-    else:
-        assert False, "sent words to a full FIFO"
+                assert False, f"{tag}: MISO stuck at {level:#x} went unnoticed"
+    for level, tag, what in ((0x11, "flush", "TX FIFO does not empty"), (0x62, "flush", "RX FIFO does not empty"),
+                             (0x11, "send", "takes no more words"), (0x82, "receive", "no more words")):
+        try:
+            acts[tag](stuck(level)[0])
+        except protoemu.HostTimeout as e:
+            assert what in str(e), (level, str(e))
+        else:
+            assert False, f"{tag}: a status byte stuck at {level:#x} went unnoticed"
+    can = {(tx == 4) | (tx == 0) << 1 | tx << 2 | rx << 5 | run << 7 for tx in range(5) for rx in (0, 1, 3) for run in (0, 1)}
+    assert {b for b in range(256) if protoemu.Status(b).possible} == can and len(can) == 30
     polls = [0]
 
     def steady(data):                               # one word at every 5th poll
@@ -8771,6 +8778,7 @@ async def test_i2c_target_400khz(dut):
     answer: SCL waits for it."""
     await i2ct_cases(dut, {
         "400 kHz": dict(half=75, idle=50, gap=78), "short": dict(half=53, idle=50, gap=78),
+        "quick repeated START": dict(half=48, idle=50, gap=78),
         "long": dict(half=97, idle=50, gap=78), "late host": dict(half=75, idle=50, host_delay=8000)})
     assert max(i2ct_case.low) > 8000
 
@@ -8788,6 +8796,30 @@ async def test_i2c_target_limits(dut):
         err = await i2ct_case(dut, **kw)
         dut._log.info(f"I2C target, {tag}: {err}")
         assert err is not None, tag
+
+
+@cocotb.test()
+async def test_i2c_target_header_example(dut):
+    """R197: the example in i2c_target.pio's header, word for word, with a slow repeated START (100 kHz) and a quick one
+    (30 % faster): its TX words, sent in that order whatever comes back, bring its RX words from the RTL."""
+    import re
+    rows = [(int(t, 16), int(r, 16)) for t, r in re.findall(r"^;   ([0-9a-f]{4}) > ([0-9a-f]{8})  ", program_text("i2c_target.pio"), re.M)]
+    assert len(rows) == 8, rows
+
+    class Script:
+        def __init__(self, table):
+            self.table, self.reply, self.got, self.log = table, table[0][0], [], []
+
+        def take(self, w):
+            self.got.append(w)
+            return self.table[len(self.got)][0] if len(self.got) < len(self.table) else 0x7
+    for table, half, idle in ((rows[:6], 300, 240), (rows[:2] + rows[6:] + rows[4:6], 210, 240)):
+        tgt = Script(table)
+        m, end = await i2ct_setup(dut, tgt, half=half, idle=idle)
+        assert await m.write_read(0x50, [0x10], 1) == ([True] * 3, [0xDE]), [f"{w:08x}" for w in tgt.got]
+        await ClockCycles(dut.clk, 2000)
+        end()
+        assert tgt.got == [r for _, r in table], [f"{w:08x}" for w in tgt.got]
 
 
 @cocotb.test()

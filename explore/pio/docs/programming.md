@@ -153,7 +153,8 @@ chip.run(pa.assemble_text(text)[0], pa.config_registers(text))
 chip.send(b"Hi")
 ```
 
-The registers come from the program's `.config` line; write one in yours. `chip.receive(n)` waits for n words. The library also
+The registers come from the program's `.config` line; write one in yours. To replace a `.define`, as `-D IDLE=50` does on the command
+line, give both functions the new value: `pa.assemble_text(text, {"IDLE": 50})`, `pa.config_registers(text, {"IDLE": 50})`. `chip.receive(n)` waits for n words. A chip that does not answer raises `NoChip`. The library also
 compiles with MicroPython's compiler, for the demo board, but has not been tried on one; the assembler does not run there, so give the board the words
 and registers that `tools/d1asm.py` prints. In simulation one session ran SPI, UART, I2C, WS2812 and UART again on the same pins
 after a single reset, each against a model of its partner.

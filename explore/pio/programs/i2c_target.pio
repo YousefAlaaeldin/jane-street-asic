@@ -9,6 +9,23 @@
 ; One RX word back per TX word: two bits per clock, the first clock's highest: SDA as SCL rose, SDA as it fell. 11 is a 1, 00
 ; a 0, 10 a repeated START. A word with bits [27:12] all 1 says that SCL stayed high too long for a bit: bit 28 = 0 after a STOP,
 ; 1 in a slow repeated START. Either way a START comes next, and the next TX word begins with the first clock after it.
+; Such a word takes the place of the reply: the samples and the rest of the TX word it ends are lost, bits [31:29] may be left over, and
+; it needs a TX word in answer like any other.
+; A quick repeated START does not end a TX word: its clock is one of the n, and the clocks after it are the next address. So cover at
+; most 9 clocks after an ACK clock, other devices' frames too, and pull SDA in none where a repeated START may come.
+; The master: SCL high for less than IDLE in a bit (8 us; at 100 kHz it is about 5, a much slower bus reads as marks), and SDA kept for
+; 5 clocks (83 ns) after SCL falls.
+; Example, address 0x50, a write of 0x10, a repeated START, a read of one byte (0xDE), as TX word > RX word:
+;   0007 > 0000cc00  8 clocks, SDA left alone; the address byte came back, 11 00 11 00 00 00 00 00: 0xA0, a write to 0x50
+;   0028 > 00000300  9 clocks: pull in the first (ACK), then 8 left alone: 0x10
+;   0028 > 1ffff000  ACK, then the mark with bit 28 = 1: a slow repeated START, SCL high for longer than IDLE
+;   0007 > 0000cc03  the next address byte: 0xA1, a read
+;   2129 > 0003cff3  10 clocks: ACK, the data bits inverted (1 = pull) with the highest first, then one left alone: 11, a NACK
+;   0008 > 0ffff000  after a NACK leave SDA alone; the mark with bit 28 = 0: a STOP. Then 0007 again
+; A quick repeated START, SCL high for less than IDLE, shows in the samples; the third and fourth lines become as follows. A host
+; must take both: at 400 kHz with IDLE 50 a master within the specification may do either.
+;   0028 > 0000b300  ACK, then 10: the repeated START uses up a clock of the word, so only 7 address bits followed it
+;   0000 > 00000003  one clock more for the eighth: 0xA1
 ; How: JMP tests one pin, so SDA cannot be watched while SCL is high. A quick repeated START shows in the two samples. A STOP
 ; is known by its silence: SCL stays high for IDLE polls, longer than the high phase of a bit and shorter than STOP, bus free
 ; time and START together (12.7 us in standard mode, 2.5 us in fast mode).

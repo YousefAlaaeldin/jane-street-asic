@@ -17,6 +17,32 @@ Template:
 
 ---
 
+## R197 · 2026-12-23 04:30 · WORK · H1/T1 follow-up: a cold read of the host-library and I2C target texts
+**Hypothesis:** A reader with only the documents (L32) can write a working host for the I2C target, and what they must guess is what is
+missing.
+**Did:** INBOX empty; CI: none red. A fresh agent got the promoted README, `docs/`, `programs/`, `tools/` and `pioasm.py`, not the tests, the RTL or
+the journal, and the job of writing an I2C memory over `protoemu.Chip`. I read the texts against the RTL meanwhile. (The reader had help from a
+reviewer of its own on test cases, so "cold" holds for the documents, not for its method.)
+**Measured:** its host **passes on the RTL the first time**: writes, reads after a repeated START, pointer wrap, a foreign address, an
+address-only probe, at 100 and 400 kHz, each with a slow and a quick repeated START (scratch test, not kept in the suite).
+What it had to derive, or was wrong, now fixed:
+- `i2c_target.pio`: a word-by-word example, which a new test replays on the RTL for both kinds of repeated START; a mark takes the place
+  of a reply and must be answered; at most 9 clocks after an ACK clock; the slowest bus (SCL high under 8 us) and the SDA hold.
+  My own first example was wrong twice (a bit pattern; which kind of START is usual at 100 kHz), and the RTL said so.
+- The library called a dead chip healthy: `send()` returned as if all was sent with MISO stuck at 0, and `receive()` returned words of 1s with it stuck
+  at 1. The status byte repeats itself (flags and level), so 226 of its 256 values are impossible: `NoChip` is raised at the first. R196's
+  guard on the slice is replaced by it, and R196's test by a stronger one (six methods, both levels, and all 256 values).
+- Datasheet: the frame that releases the pins ends in a jump to itself (the text's two instructions alone would have run on into the
+  old program); 400 kHz needs `-D IDLE=50`. Guide: how to replace a `.define` from Python.
+- The quick repeated START was met by one test case only, never at 400 kHz: a case added.
+`promote.sh --full`: **186/186** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked.
+**Lesson:** L32, a third case: an example in a text should be replayed by a test; writing it down by hand was wrong twice.
+**Inbox:** none open.
+**Next:** R198 review: close T1, judge C46 and C47, choose the work for the last 8 days of Explore.
+
+---
+
 ## R196 · 2026-12-23 04:20 · WORK · H1 follow-up: every wait of the host library ends
 **Hypothesis:** `tools/protoemu.py` says that every wait is bounded; read against a chip that does not answer, some wait is not.
 **Did:** INBOX empty; CI: `test`, `docs`, `gds` green on every run through R195 (read with curl; `gh` still logged out, so no gds metrics).
