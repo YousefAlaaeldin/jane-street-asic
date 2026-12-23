@@ -8852,3 +8852,107 @@ async def test_i2c_target_host_library(dut):
     assert tgt.log[-1] == "stop" and tgt.log.count("restart") == 1, tgt.log
     for t in tasks:
         t.cancel()
+
+
+# ---- S1 (R199): the self-test of a finished chip, tools/selftest.py, through the host port alone ----
+
+from cocotb.utils import get_sim_time
+
+import selftest
+import selftest_gen
+
+
+async def float_pins(dut, rng, fault=lambda t, v: v):
+    """The board with nothing connected: a driven pin reads its own level, any other a random one, new on every clock."""
+    t = 0
+    while True:
+        await FallingEdge(dut.clk)
+        out, oe = pins(dut)
+        dut.uio_in.value = fault(t, out & oe | rng.getrandbits(8) & ~oe & 0xFF)
+        t += 1
+
+
+async def selftest_run(dut, half=4, gap=0, fault=lambda t, v: v, only=None):
+    """-> (what the self-test says, clocks it took). The caller resets the chip."""
+    host = SpiMaster(dut.clk, in_bit(dut, "ui_in", 0), in_bit(dut, "ui_in", 1), in_bit(dut, "ui_in", 2),
+                     out_bit(dut, "uo_out", 0), mode=0, half_period=half)
+    board = cocotb.start_soon(float_pins(dut, random.Random(half), fault))
+
+    @resume
+    async def xfer(data):
+        r = bytes(await host.transfer(list(data)))
+        await ClockCycles(dut.clk, gap + 1)
+        return r
+    chip = protoemu.Chip(xfer, polls=300)
+    t0 = get_sim_time("ns")
+    def parts(c):
+        return [e for k in only for e in (selftest.flags(c) if k == "flags" else selftest.program(c, k))]
+    got = await bridge(selftest.run if only is None else parts)(chip)
+    board.cancel()
+    return got, round((get_sim_time("ns") - t0) / (CLK_PERIOD_PS / 1000))
+
+
+@cocotb.test()
+async def test_selftest(dut):
+    """S1 (R199): the design passes its own self-test, with the fastest host allowed."""
+    await reset(dut)
+    got, clocks = await selftest_run(dut)
+    dut._log.info(f"self-test: {clocks} clocks, {clocks / 60e3:.1f} ms at 60 MHz")
+    assert got == [], got
+    assert pins(dut) == (0, 0)
+
+
+@cocotb.test()
+async def test_selftest_slow_host_1(dut):
+    """S1 (R199): and with a host 5 times slower that also pauses between frames: the flags and half of the programs."""
+    await reset(dut)
+    got, _ = await selftest_run(dut, half=20, gap=300, only=["flags", *range(6)])
+    assert got == [], got
+
+
+@cocotb.test()
+async def test_selftest_slow_host_2(dut):
+    """S1 (R199): the slow host, the other half of the programs."""
+    await reset(dut)
+    got, _ = await selftest_run(dut, half=20, gap=300, only=range(6, len(selftest.PROGRAMS)))
+    assert got == [], got
+
+
+async def selftest_sees(dut, make_fault):
+    """make_fault(i) on pin i is reported by some program, for every pin."""
+    await reset(dut)
+    for i in range(8):
+        for k in range(len(selftest.PROGRAMS)):
+            if (await selftest_run(dut, fault=make_fault(i), only=[k]))[0]:
+                break
+        else:
+            assert False, f"pin {i}: not noticed"
+
+
+@cocotb.test()
+async def test_selftest_sees_pin_low(dut):
+    """S1 (R199): any pin stuck at 0 is reported."""
+    await selftest_sees(dut, lambda i: lambda t, v: v & ~(1 << i))
+
+
+@cocotb.test()
+async def test_selftest_sees_pin_high(dut):
+    """S1 (R199): any pin stuck at 1 is reported."""
+    await selftest_sees(dut, lambda i: lambda t, v: v | 1 << i)
+
+
+@cocotb.test()
+async def test_selftest_sees_pins_shorted(dut):
+    """S1 (R199): any pin that follows its neighbour is reported."""
+    await selftest_sees(dut, lambda i: lambda t, v: v & ~(1 << i) | (v >> (i + 1) % 8 & 1) << i)
+
+
+@cocotb.test()
+async def test_selftest_answers(dut):
+    """S1 (R199): the self-test's words are what the reference model gives, whatever the host's timing, the undriven pins and
+    the state the program starts from (20 random cases each; other cases than the generator's). No simulation."""
+    assert len(selftest.PROGRAMS) == 12
+    for words, regs, tx, want in selftest.PROGRAMS:
+        words, regs, tx, want = (selftest.unhex(s, n) for s, n in ((words, 6), (regs, 2), (tx, 8), (want, 8)))
+        assert len(words) == 64 and len(want) == selftest_gen.ANSWERS
+        assert selftest_gen.steady(words, regs, tx, 20, seed="test") == (want, len(tx))

@@ -270,6 +270,9 @@ matters. *Evidence: R127-R128 (paper and model, no), R193-R194 (RTL, yes). Confi
 
 ## Candidates (from work runs, to be judged in the next review)
 
+- **C48 (R199). When a test must not depend on something, make that thing random and keep what stays the same.** The self-test's
+  programs were chosen by running each 60 times with random host stalls, floating pins and start values, not by rules for the
+  generator; all 12 then passed on the RTL at once. *Evidence: R199 (one case). Confidence: low.*
 - **C25 (R078). A check inside a short-circuiting expression runs only when it cannot matter.** The bench's
   open-drain line returned "low" as soon as a device pulled, without asking the design's puller, so the
   open-drain check (a raise inside that puller) never ran in the one case it was for: the design driving high

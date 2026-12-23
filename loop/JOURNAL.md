@@ -17,6 +17,26 @@ Template:
 
 ---
 
+## R199 · 2026-12-23 04:45 · WORK · S1 step 1: a self-test of the finished chip through its host port alone
+**Hypothesis:** Random programs can be found whose answers depend on nothing but the chip: not on the host's speed, not on pins nobody drives,
+not on what the registers held before.
+**Did:** INBOX empty; CI: none red. `tools/selftest.py`, plain Python over `protoemu.Chip`: the status byte's levels and flags step by step, then 12
+random programs of 64 words with random registers, 16 answers each, every driven pin read back. `tools/selftest_gen.py` makes them.
+Independence is not argued, it is tried: a candidate is kept only if its answers are the same in 60 runs of the reference model with random stalls at
+PULL and PUSH, random levels on undriven pins, and random X, Y and OSR at the start (12 kept from 4684, 22 s).
+**Measured:** **passes on the RTL**: all 12 programs right on the first run, 411764 clocks, **6.9 ms** at 60 MHz with the fastest host allowed; also with
+a host 5 times slower that pauses between frames. Undriven pins random on every clock. Any pin stuck at 0, stuck at 1 or following
+its neighbour is reported (24 cases). `test_selftest_answers` recomputes the words on the model with other random cases.
+One mistake, in my flag check: it took the status 8 clocks after the start, before four echoes were done; a frame in between, whatever the host's speed.
+`promote.sh --full`: **193/193** in the promoted tree, D0 3/3, `docs_ok=1`, `promote_ok=1`; `src/` 3/3; `git diff c09d6df -- explore/pio/src` empty.
+**Result:** worked.
+**Lesson:** candidate C48: when a test must not depend on something, make that thing random and keep what stays the same, instead of
+arguing rules for the generator.
+**Inbox:** none open.
+**Next:** R200, S1 step 2: the share of the RTL faults it catches.
+
+---
+
 ## R198 · 2026-12-23 04:31 · REVIEW · T1 closed; S1 (a self-test for the finished chip) opened
 **Hypothesis:** The best use of the last 8 days of Explore is something that Converge cannot do itself and that needs no `gh`.
 **Why a review now:** 198 is a multiple of 6.

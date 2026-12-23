@@ -1191,6 +1191,8 @@ Status values: `candidate` (not started), `active`, `parked` (stopped, may come 
   flags and FIFO levels; passes on the RTL at two host speeds, the words equal the model's; (2) `tools/mutate.py` with the self-test as
   its only stage: the share caught, and why the rest is missed; add what is cheap; (3) how long a delay lasts (delay and divider bits), which no
   answer shows unless the host times it; (4) documents: a "first minutes with the chip" section.
+- **Progress:** step 1 (R199): `tools/selftest.py`, 12 random programs and the status flags, passes on the RTL in 6.9 ms at two host speeds and
+  reports every pin stuck or shorted to its neighbour.
 - **Exit / park rule:** no RTL change. Under 70 % after step 2's additions: keep it as a smoke test, state the number, stop.
 - **Inherits:** R100's random programs, R187's library, V3's sweep, L7, L31 (raw registers and words).
 

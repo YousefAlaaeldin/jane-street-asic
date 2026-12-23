@@ -188,3 +188,4 @@ R194,2026-12-23,1889e67,T1,explore/pio,183,183,,17,12524,2207,,,,,,"I2C target m
 R195,2026-12-23,a116acc,T1,explore/pio,184,184,,17,12524,2207,,,,,,"I2C target through the host library; whole suite in the promoted tree, promote_ok=1"
 R196,2026-12-23,81e8338,H1,explore/pio,185,185,,17,12524,2207,,,,,,"host library: every wait bounded; whole suite in the promoted tree, promote_ok=1"
 R197,2026-12-23,e4a48f6,T1,explore/pio,186,186,,17,12524,2207,,,,,,"cold read: host written from the documents passes on the RTL; NoChip; whole suite in the promoted tree, promote_ok=1"
+R199,2026-12-23,4fb9202,S1,explore/pio,193,193,,17,12524,2207,,,,,,"self-test through the host port: 6.9 ms, passes at two host speeds; whole suite in the promoted tree, promote_ok=1"
